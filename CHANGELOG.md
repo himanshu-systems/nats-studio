@@ -12,6 +12,17 @@ All notable changes to this project are documented here. Format follows
   connect to servers running in operator (decentralized JWT) mode. Seeds go
   to the OS keychain like other secrets; the `.creds` file is read on every
   connect, so a rotated file is picked up. (#38)
+- Streams and Consumers redesigned for day-to-day developer use: a sortable,
+  filterable table (arrow keys move the selection) with a detail pane that
+  has Overview, Config, JSON and CLI tabs. The JSON tab is in JetStream API
+  format, and the CLI tab is a paste-ready `nats … add --config` recipe.
+  Consumers show a plain-language health verdict (no puller, redelivering,
+  backlog, …), a "Needs attention" filter, and a position-in-stream bar.
+  Cross-links: stream → Message Browser / its consumers; consumer → Consumer
+  Lab / Live Tail / its stream. Create forms open in a drawer, accept human
+  units (`7d`, `1h30m`, `512MiB`, `1_000_000`), expose discard, replicas,
+  max message size, duplicate window and description, and preview the
+  result as JSON/CLI.
 - Every split view is resizable: drag the divider between the panes in Live
   Tail, Sessions, Message Browser, Publisher, Request/Reply, Streams,
   Consumers, Key-Value, Object Store, and Connections. The nav sidebar
