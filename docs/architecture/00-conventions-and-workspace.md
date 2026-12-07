@@ -587,6 +587,7 @@ Each ADR lives in `docs/architecture/adr/NNNN-*.md`. Summary below; teams may no
 | ADR-0017 | Terminal = PTY running `nats` CLI | `ns-terminal` spawns the `nats` CLI over `portable-pty`, streamed to xterm.js via a Channel; raw shell mode gated behind a setting. | Purpose-built NATS terminal by default, cross-platform PTY, safe scoping with an opt-in escape hatch. |
 | ADR-0018 | Cancellation & task model | Every stream/long op gets a `CancellationToken` in `CancellationRegistry` keyed by the id returned to the UI; drop-detection cancels leaked streams; tasks tracked in `TaskRegistry`. | Async-everywhere with guaranteed cleanup; no orphaned subscriptions/tasks; UI thread never blocks. |
 | ADR-0019 | Telemetry opt-in + layered logging | Logging via layered `tracing-subscriber` (file + in-app buffer + EnvFilter); OTLP/analytics strictly opt-in. | Rich diagnostics and an in-app Logs view without compromising privacy by default. |
+| ADR-0020 | Per-connection session authority (**PROPOSED**, [adr/0020](./adr/0020-session-authority.md)) | `READ` / `WRITE` / `READ_WRITE` per connection, derived from user-JWT claims per operation class; a profile override may only narrow it; one `require()` guard in the command layer + disabled UI controls. | Prevents accidental destructive actions for observers with an up-front explanation; the NATS server stays the real security boundary. |
 
 ---
 
