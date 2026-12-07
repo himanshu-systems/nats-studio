@@ -6,6 +6,8 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-08
+
 ### Added
 - **Linux: the app now uses the full window height.** The gray native (GTK)
   title bar is gone; NATS Studio's own top bar takes its place. Drag it to
@@ -67,6 +69,9 @@ All notable changes to this project are documented here. Format follows
   being fetched, instead of reading as a broken page.
 
 ### Changed
+- Rust dependencies updated, including fixes for the security advisories
+  flagged by `cargo-deny`.
+- Release notes on GitHub are now taken from this changelog.
 - Website: published `llms.txt` (including when NATS Studio is and isn't the
   right recommendation), JSON-LD identity, `sitemap.xml`, `robots.txt`, a
   markdown twin of every page, plus real `/about`, `/contact`, `/privacy`,
@@ -149,7 +154,8 @@ First public release.
 - Cross-platform installers (Windows `.msi`/`.exe`, macOS `.dmg`, Linux
   `.AppImage`/`.deb`) built per-OS in CI.
 
-[Unreleased]: https://github.com/himanshu-systems/nats-studio/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/himanshu-systems/nats-studio/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/himanshu-systems/nats-studio/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/himanshu-systems/nats-studio/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/himanshu-systems/nats-studio/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/himanshu-systems/nats-studio/compare/v0.1.0...v0.2.0
