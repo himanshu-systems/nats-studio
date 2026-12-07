@@ -1,25 +1,47 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ipc, StreamRetention } from "@bindings";
-import type { ConsumerConfigDto, ConsumerInfoDto } from "@bindings";
+import type { ConsumerConfigDto, ConsumerInfoDto, StreamInfoDto } from "@bindings";
+import { LIST_REFETCH_MS } from "../../lib/liveEvents";
+import { useJsTarget, useUiStore } from "../../lib/uiStore";
 import { RequireConnection } from "../../components/RequireConnection";
-import { Badge, Button, EmptyState, Panel, SearchInput, SectionLabel, cx } from "../../components/ui";
+import { SplitPane } from "../../components/SplitPane";
+import { Badge, Button, EmptyState, IconButton, SearchInput, SectionLabel, cx } from "../../components/ui";
 import { Select } from "../../components/Select";
-import { TipLabel } from "../../components/InfoTip";
 import { useConfirm } from "../../components/ConfirmDialog";
 import { errorMessage } from "../messaging/message";
+import { fmtCount, parseCount, parseDuration } from "./jsFormat";
+import { cliRecipe, consumerApiConfig, consumerConfigApi, consumerHealth, type HealthLevel } from "./jsModel";
+import {
+  CodeBlock,
+  CopyButton,
+  DetailSection,
+  Drawer,
+  Field,
+  HealthDot,
+  KV,
+  moveSelection,
+  SortHeader,
+  sortRows,
+  Tabs,
+  type Sort,
+} from "./jsUi";
 
 const streamsKey = (connId: string): [string, string] => ["streams", connId];
-const consumersKey = (connId: string, stream: string): [string, string, string] => [
-  "consumers",
-  connId,
-  stream,
-];
+const consumersKey = (connId: string, stream: string): [string, string, string] => ["consumers", connId, stream];
 
-interface StreamConsumer {
+interface Row {
+  key: string;
   stream: string;
   info: ConsumerInfoDto;
+  health: ReturnType<typeof consumerHealth>;
 }
+
+const ALL = "__all__";
+const HEALTH_RANK: Record<HealthLevel, number> = { warn: 0, info: 1, ok: 2 };
+type Col = "health" | "name" | "stream" | "filter" | "pending" | "ackPending" | "redelivered" | "waiting";
+const TABS = ["Overview", "Config", "JSON", "CLI"] as const;
+type Tab = (typeof TABS)[number];
 
 export function ConsumersView(): JSX.Element {
   return <RequireConnection>{(connId) => <Consumers connId={connId} />}</RequireConnection>;
@@ -27,46 +49,55 @@ export function ConsumersView(): JSX.Element {
 
 function Consumers({ connId }: { connId: string }): JSX.Element {
   const qc = useQueryClient();
+  const confirm = useConfirm();
   const streams = useQuery({
     queryKey: streamsKey(connId),
     queryFn: () => ipc.jetstream.listStreams({ connectionId: connId }),
+    refetchInterval: LIST_REFETCH_MS,
   });
   const streamList = streams.data?.streams ?? [];
   const streamNames = streamList.map((s) => s.config.name);
 
-  // JetStream's own API only lists consumers per stream (no "all consumers"
-  // endpoint) — fan out one query per stream and merge, so this reads like
-  // Streams: every consumer, across every stream, in one flat list.
+  // JetStream only lists consumers per stream (there is no "all consumers"
+  // API), so fan out one query per stream and merge them into one table.
   const consumerQueries = useQueries({
     queries: streamNames.map((name) => ({
       queryKey: consumersKey(connId, name),
       queryFn: () => ipc.jetstream.listConsumers({ connectionId: connId, streamName: name }),
+      refetchInterval: LIST_REFETCH_MS,
     })),
   });
-  const allConsumers: StreamConsumer[] = streamNames.flatMap(
-    (stream, i) => (consumerQueries[i]?.data?.consumers ?? []).map((info) => ({ stream, info })),
+  const allRows: Row[] = streamNames.flatMap((stream, i) =>
+    (consumerQueries[i]?.data?.consumers ?? []).map((info) => ({
+      key: `${stream}::${info.name}`,
+      stream,
+      info,
+      health: consumerHealth(info),
+    })),
   );
-  const consumersLoading = streams.isLoading || consumerQueries.some((q) => q.isLoading);
-  const consumersFetching = consumerQueries.some((q) => q.isFetching);
-  const firstConsumerError = consumerQueries.find((q) => q.isError)?.error;
+  const loading = streams.isLoading || consumerQueries.some((q) => q.isLoading);
+  const fetching = streams.isFetching || consumerQueries.some((q) => q.isFetching);
+  const firstError = streams.error ?? consumerQueries.find((q) => q.isError)?.error;
   const refetchAll = (): void => {
+    void streams.refetch();
     consumerQueries.forEach((q) => void q.refetch());
   };
 
   const remove = useMutation({
     mutationFn: ({ stream, name }: { stream: string; name: string }) =>
       ipc.jetstream.deleteConsumer({ connectionId: connId, streamName: stream, name }),
-    onSettled: (_data, _err, vars) => qc.invalidateQueries({ queryKey: consumersKey(connId, vars.stream) }),
+    onSettled: (_d, _e, vars) => {
+      void qc.invalidateQueries({ queryKey: consumersKey(connId, vars.stream) });
+      void qc.invalidateQueries({ queryKey: streamsKey(connId) });
+    },
   });
-
-  const confirm = useConfirm();
-  const confirmDelete = (stream: string, info: ConsumerInfoDto): void => {
+  const askDelete = (stream: string, info: ConsumerInfoDto): void => {
     void confirm({
       title: `Delete consumer "${info.name}"?`,
       description: `On stream "${stream}". This cannot be undone.`,
       consequences: [
-        info.numPending > 0
-          ? `${info.numPending.toLocaleString()} pending message(s) will stop being delivered to it.`
+        (info.numPending ?? 0) > 0
+          ? `${(info.numPending ?? 0).toLocaleString()} pending message(s) will stop being delivered to it.`
           : "Any messages published after this will never reach it.",
         "Anything relying on its delivery/ack progress will lose that state.",
       ],
@@ -78,144 +109,396 @@ function Consumers({ connId }: { connId: string }): JSX.Element {
   };
 
   const [q, setQ] = useState("");
-  const needle = q.trim().toLowerCase();
-  const filtered =
-    needle === ""
-      ? allConsumers
-      : allConsumers.filter(
-          ({ stream, info }) =>
-            info.name.toLowerCase().includes(needle) ||
-            (info.filterSubject ?? "").toLowerCase().includes(needle) ||
-            stream.toLowerCase().includes(needle),
-        );
+  const [streamFilter, setStreamFilter] = useState(ALL);
+  const [onlyIssues, setOnlyIssues] = useState(false);
+  const [sort, setSort] = useState<Sort<Col>>({ key: "health", dir: "asc" });
+  const [selected, setSelected] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  useJsTarget("consumers", (t) => {
+    setStreamFilter(t.stream);
+    setSelected(t.consumer ? `${t.stream}::${t.consumer}` : null);
+  });
 
-  // Group by the subject each consumer filters on — the same flat data, just
-  // organized by "who's listening to what" instead of one long list.
-  // Consumers with no filter (listening to every subject in the stream) get
-  // their own bucket, sorted last.
-  const [groupBy, setGroupBy] = useState<"none" | "subject">("none");
-  const bySubject = useMemo(() => {
-    const groups = new Map<string, StreamConsumer[]>();
-    for (const c of filtered) {
-      const key = c.info.filterSubject?.trim() || "";
-      const arr = groups.get(key);
-      if (arr) arr.push(c);
-      else groups.set(key, [c]);
+  const needle = q.trim().toLowerCase();
+  const filtered = allRows.filter(
+    (r) =>
+      (streamFilter === ALL || r.stream === streamFilter) &&
+      (!onlyIssues || r.health.level === "warn") &&
+      (needle === "" ||
+        r.info.name.toLowerCase().includes(needle) ||
+        r.stream.toLowerCase().includes(needle) ||
+        (r.info.filterSubject ?? "").toLowerCase().includes(needle) ||
+        (r.info.deliverSubject ?? "").toLowerCase().includes(needle)),
+  );
+  const rows = sortRows(filtered, sort, (r, key) => {
+    switch (key) {
+      case "health":
+        return HEALTH_RANK[r.health.level] * 1e12 - (r.info.numPending ?? 0);
+      case "name":
+        return r.info.name;
+      case "stream":
+        return r.stream;
+      case "filter":
+        return r.info.filterSubject ?? "";
+      case "pending":
+        return r.info.numPending ?? 0;
+      case "ackPending":
+        return r.info.numAckPending ?? 0;
+      case "redelivered":
+        return r.info.numRedelivered ?? 0;
+      case "waiting":
+        return r.info.numWaiting ?? 0;
     }
-    return [...groups.entries()].sort(([a], [b]) => {
-      if (a === "" || b === "") return a === b ? 0 : a === "" ? 1 : -1;
-      return a.localeCompare(b);
-    });
-  }, [filtered]);
+  });
+  const current = rows.find((r) => r.key === selected) ?? rows[0] ?? null;
+  const issues = allRows.filter((r) => r.health.level === "warn").length;
+  const streamOf = (name: string): StreamInfoDto | undefined => streamList.find((s) => s.config.name === name);
 
   return (
-    <div className="grid h-full grid-rows-[1fr] gap-4 overflow-auto p-4 lg:grid-cols-[1fr_320px]">
-      <div className="min-w-0 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <SectionLabel>
-            Consumers ({filtered.length}
-            {needle && ` / ${allConsumers.length}`})
-          </SectionLabel>
-          <div className="flex items-center gap-2">
-            <div className="inline-flex rounded-lg border border-border bg-surface-2 p-0.5">
-              {(
-                [
-                  ["none", "All"],
-                  ["subject", "By subject"],
-                ] as [typeof groupBy, string][]
-              ).map(([mode, label]) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => setGroupBy(mode)}
-                  className={cx(
-                    "rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors",
-                    groupBy === mode ? "bg-accent text-accent-content shadow-sm" : "text-muted hover:text-content",
-                  )}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <Button
-              size="sm"
-              variant="outline"
-              icon="replay"
-              onClick={refetchAll}
-              disabled={streamNames.length === 0 || consumersFetching}
-            >
-              {consumersFetching ? "Refreshing…" : "Refresh"}
-            </Button>
-          </div>
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex flex-wrap items-center gap-3 border-b border-border bg-surface px-4 py-2.5">
+        <SectionLabel>
+          Consumers {allRows.length > 0 && `(${filtered.length !== allRows.length ? `${filtered.length} / ` : ""}${allRows.length})`}
+        </SectionLabel>
+        <div className="w-full max-w-xs">
+          <SearchInput value={q} onChange={setQ} placeholder="Filter by name, stream, subject…" />
         </div>
-
-        {allConsumers.length > 0 && (
-          <SearchInput value={q} onChange={setQ} placeholder="Search consumer, subject, or stream…" />
-        )}
-
-        {streams.isError && <p className="text-xs text-danger">{errorMessage(streams.error)}</p>}
-        {firstConsumerError && <p className="text-xs text-danger">{errorMessage(firstConsumerError)}</p>}
-        {remove.isError && <p className="text-xs text-danger">{errorMessage(remove.error)}</p>}
-
-        {streamNames.length === 0 && !streams.isLoading ? (
-          <EmptyState icon="database" title="No streams">
-            Create a JetStream stream first — consumers belong to a stream.
-          </EmptyState>
-        ) : allConsumers.length === 0 && !consumersLoading ? (
-          <EmptyState icon="users" title="No consumers">
-            No stream has any consumers yet. Create one with the form on the right.
-          </EmptyState>
-        ) : filtered.length === 0 ? (
-          <p className="px-1 py-6 text-center text-xs text-muted">No consumers match “{q}”.</p>
-        ) : groupBy === "none" ? (
-          <ul className="space-y-2.5">
-            {filtered.map(({ stream, info }) => (
-              <ConsumerCard
-                key={`${stream}::${info.name}`}
-                stream={stream}
-                info={info}
-                onDelete={() => confirmDelete(stream, info)}
-              />
-            ))}
-          </ul>
-        ) : (
-          <div className="space-y-4">
-            {bySubject.map(([subject, items]) => (
-              <div key={subject || "__all_subjects__"}>
-                <div className="mb-2 flex items-center gap-2">
-                  <span className="font-mono text-xs text-content">{subject || "(all subjects)"}</span>
-                  <Badge tone="neutral">{items.length}</Badge>
-                </div>
-                <ul className="space-y-2.5">
-                  {items.map(({ stream, info }) => (
-                    <ConsumerCard
-                      key={`${stream}::${info.name}`}
-                      stream={stream}
-                      info={info}
-                      onDelete={() => confirmDelete(stream, info)}
-                    />
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </div>
-        )}
+        <Select
+          className="w-44"
+          value={streamFilter}
+          onChange={setStreamFilter}
+          options={[{ value: ALL, label: "All streams" }, ...streamNames.map((n) => ({ value: n, label: n }))]}
+        />
+        <button
+          type="button"
+          onClick={() => setOnlyIssues((v) => !v)}
+          aria-pressed={onlyIssues}
+          className={cx(
+            "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors",
+            onlyIssues ? "border-warning/40 bg-warning/10 text-warning" : "border-border text-muted hover:text-content",
+          )}
+        >
+          <HealthDot level="warn" />
+          Needs attention ({issues})
+        </button>
+        <div className="ml-auto flex items-center gap-1.5">
+          <IconButton
+            icon="replay"
+            label="Refresh"
+            className={fetching ? "[&_svg]:animate-spin" : undefined}
+            onClick={refetchAll}
+            disabled={fetching}
+          />
+          <Button size="sm" icon="plus" onClick={() => setCreating(true)} disabled={streamNames.length === 0}>
+            New consumer
+          </Button>
+        </div>
       </div>
 
-      <CreateConsumerForm
-        connId={connId}
-        streams={streamList.map((s) => ({ name: s.config.name, retention: s.config.retention, subjects: s.config.subjects }))}
-      />
+      {(firstError || remove.isError) && (
+        <p className="border-b border-border px-4 py-2 text-xs text-danger">{errorMessage(firstError ?? remove.error)}</p>
+      )}
+
+      {streamNames.length === 0 && !streams.isLoading ? (
+        <EmptyState icon="database" title="No streams">
+          Consumers read from a stream. Create a stream first.
+        </EmptyState>
+      ) : allRows.length === 0 && !loading ? (
+        <EmptyState
+          icon="users"
+          title="No consumers"
+          action={
+            <Button icon="plus" onClick={() => setCreating(true)}>
+              New consumer
+            </Button>
+          }
+        >
+          A consumer tracks a reader's position in a stream and what it has acknowledged.
+        </EmptyState>
+      ) : (
+        <SplitPane id="consumers-table" className="min-h-0 flex-1" initial={58} min={32} max={78} stackBelow={1024}>
+          <div
+            className="h-full min-h-0 overflow-auto outline-none"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              const next = moveSelection(rows.map((r) => r.key), current?.key ?? null, e.key);
+              if (next !== (current?.key ?? null)) {
+                e.preventDefault();
+                setSelected(next);
+              }
+            }}
+          >
+            {rows.length === 0 ? (
+              <p className="px-4 py-8 text-center text-xs text-muted">No consumers match the current filters.</p>
+            ) : (
+              <table className="w-full min-w-[700px] text-left text-xs">
+                <thead className="sticky top-0 z-10 border-b border-border bg-surface">
+                  <tr>
+                    <SortHeader label="" col="health" sort={sort} onSort={setSort} className="w-6 pl-4" />
+                    <SortHeader label="Name" col="name" sort={sort} onSort={setSort} />
+                    <SortHeader label="Stream" col="stream" sort={sort} onSort={setSort} />
+                    <SortHeader label="Filter" col="filter" sort={sort} onSort={setSort} />
+                    <SortHeader label="Pending" col="pending" sort={sort} onSort={setSort} align="right" />
+                    <SortHeader label="Ack pend." col="ackPending" sort={sort} onSort={setSort} align="right" />
+                    <SortHeader label="Redeliv." col="redelivered" sort={sort} onSort={setSort} align="right" />
+                    <SortHeader label="Waiting" col="waiting" sort={sort} onSort={setSort} align="right" className="pr-4" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((r) => {
+                    const active = current?.key === r.key;
+                    return (
+                      <tr
+                        key={r.key}
+                        onClick={() => setSelected(r.key)}
+                        aria-selected={active}
+                        className={cx(
+                          "cursor-pointer border-b border-border/50 transition-colors",
+                          active ? "bg-accent/10" : "hover:bg-surface-2/60",
+                        )}
+                      >
+                        <td className="py-2 pl-4 pr-1">
+                          <HealthDot level={r.health.level} title={`${r.health.label}: ${r.health.reason}`} />
+                        </td>
+                        <td className={cx("px-2 py-2 font-mono font-medium", active ? "text-accent" : "text-content")}>
+                          {r.info.name}
+                          <span className="ml-1.5 font-sans text-[10px] font-normal uppercase text-faint">
+                            {r.info.isPull ? "pull" : "push"}
+                            {!r.info.durableName && " · eph"}
+                          </span>
+                        </td>
+                        <td className="px-2 py-2 font-mono text-muted">{r.stream}</td>
+                        <td className="max-w-[180px] px-2 py-2 font-mono text-muted">
+                          <span className="block truncate">{r.info.filterSubject ?? <span className="text-faint">all</span>}</span>
+                        </td>
+                        <Num v={r.info.numPending} />
+                        <Num v={r.info.numAckPending} />
+                        <Num v={r.info.numRedelivered} warn />
+                        <Num v={r.info.isPull ? r.info.numWaiting : undefined} className="pr-4" />
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </div>
+
+          {current ? (
+            <ConsumerDetail
+              key={current.key}
+              row={current}
+              streamInfo={streamOf(current.stream)}
+              onDelete={() => askDelete(current.stream, current.info)}
+            />
+          ) : (
+            <div />
+          )}
+        </SplitPane>
+      )}
+
+      <Drawer title="New consumer" open={creating} onClose={() => setCreating(false)}>
+        <CreateConsumerForm
+          connId={connId}
+          initialStream={streamFilter !== ALL ? streamFilter : current?.stream}
+          streams={streamList.map((s) => ({ name: s.config.name, retention: s.config.retention, subjects: s.config.subjects }))}
+          onCreated={(stream, name) => {
+            setCreating(false);
+            setSelected(`${stream}::${name}`);
+          }}
+        />
+      </Drawer>
     </div>
   );
 }
 
-/** Parse an optional positive integer field; blank / non-positive -> undefined. */
-function parseOptInt(raw: string): number | undefined {
-  const t = raw.trim();
-  if (t === "") return undefined;
-  const n = Number(t);
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : undefined;
+function Num({ v, warn, className }: { v?: number; warn?: boolean; className?: string }): JSX.Element {
+  return (
+    <td
+      className={cx(
+        "px-2 py-2 text-right font-mono tabular-nums",
+        v === undefined || v === 0 ? "text-faint" : warn ? "text-warning" : "text-content",
+        className,
+      )}
+      title={v?.toLocaleString()}
+    >
+      {v === undefined ? "—" : fmtCount(v)}
+    </td>
+  );
+}
+
+const HEALTH_BANNER: Record<HealthLevel, string> = {
+  ok: "border-positive/25 bg-positive/10",
+  info: "border-accent/25 bg-accent/10",
+  warn: "border-warning/30 bg-warning/10",
+};
+
+function ConsumerDetail(props: { row: Row; streamInfo?: StreamInfoDto; onDelete: () => void }): JSX.Element {
+  const { info, stream, health } = props.row;
+  const openJetStream = useUiStore((s) => s.openJetStream);
+  const openLiveTail = useUiStore((s) => s.openLiveTail);
+  const [tab, setTab] = useState<Tab>("Overview");
+  const exp = consumerApiConfig(info);
+  const lastSeq = props.streamInfo?.state.lastSeq ?? 0;
+  const firstSeq = props.streamInfo?.state.firstSeq ?? 0;
+  const span = Math.max(1, lastSeq - firstSeq + 1);
+  const pct = (seq: number): number => Math.min(100, Math.max(0, ((seq - firstSeq + 1) / span) * 100));
+
+  return (
+    <div className="flex h-full min-h-0 flex-col border-l border-border bg-surface">
+      <div className="space-y-2.5 px-4 pb-3 pt-3">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1">
+              <h2 className="truncate font-mono text-base font-semibold text-content">{info.name}</h2>
+              <CopyButton text={info.name} label="Copy consumer name" />
+            </div>
+            <p className="font-mono text-xs text-muted">on {stream}</p>
+          </div>
+          <div className="flex shrink-0 flex-wrap justify-end gap-1">
+            <Badge tone={info.isPull ? "neutral" : "accent"}>{info.isPull ? "Pull" : "Push"}</Badge>
+            <Badge tone={info.durableName ? "neutral" : "warning"}>{info.durableName ? "Durable" : "Ephemeral"}</Badge>
+          </div>
+        </div>
+
+        <div className={cx("flex items-start gap-2 rounded-lg border px-3 py-2 text-xs", HEALTH_BANNER[health.level])}>
+          <HealthDot level={health.level} />
+          <p className="-mt-0.5 text-content">
+            <span className="font-medium">{health.label}.</span> {health.reason}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          {info.isPull ? (
+            <Button size="sm" variant="outline" icon="beaker" onClick={() => openJetStream({ view: "consumerlab", stream, consumer: info.name })}>
+              Open in Consumer Lab
+            </Button>
+          ) : (
+            info.deliverSubject && (
+              <Button size="sm" variant="outline" icon="signal" onClick={() => openLiveTail(info.deliverSubject!)}>
+                Watch in Live Tail
+              </Button>
+            )
+          )}
+          <Button size="sm" variant="outline" icon="database" onClick={() => openJetStream({ view: "streams", stream })}>
+            View stream
+          </Button>
+          <Button size="sm" variant="danger" icon="x" className="ml-auto" onClick={props.onDelete}>
+            Delete
+          </Button>
+        </div>
+      </div>
+
+      <Tabs tabs={TABS} value={tab} onChange={setTab} />
+
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
+        {tab === "Overview" && (
+          <>
+            <DetailSection title="Counters">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <Stat label="Pending" value={info.numPending} hint="In the stream, not yet delivered to this consumer." />
+                <Stat label="Ack pending" value={info.numAckPending} hint="Delivered, waiting for an ack." />
+                <Stat label="Redelivered" value={info.numRedelivered} warn hint="Delivered more than once (nak or ack timeout)." />
+                <Stat
+                  label="Waiting pulls"
+                  value={info.isPull ? info.numWaiting : undefined}
+                  hint="Open pull requests from clients. 0 with a backlog means nobody is fetching."
+                />
+              </div>
+            </DetailSection>
+            <DetailSection title="Position in stream">
+              {props.streamInfo ? (
+                <div className="space-y-2">
+                  <div className="relative h-2 rounded-full bg-surface-2">
+                    <div className="absolute inset-y-0 left-0 rounded-full bg-positive/60" style={{ width: `${pct(info.ackFloorStreamSeq ?? 0)}%` }} />
+                    <div
+                      className="absolute inset-y-0 rounded-full bg-accent/60"
+                      style={{ left: `${pct(info.ackFloorStreamSeq ?? 0)}%`, width: `${Math.max(0, pct(info.deliveredStreamSeq ?? 0) - pct(info.ackFloorStreamSeq ?? 0))}%` }}
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted">
+                    <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-positive/60" />acked</span>
+                    <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-accent/60" />delivered, unacked</span>
+                    <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-surface-2 ring-1 ring-border" />not delivered</span>
+                  </div>
+                  <KV
+                    rows={[
+                      ["Ack floor", `#${(info.ackFloorStreamSeq ?? 0).toLocaleString()}`, "Every message up to here is acknowledged."],
+                      ["Last delivered", `#${(info.deliveredStreamSeq ?? 0).toLocaleString()}`],
+                      ["Stream range", `#${firstSeq.toLocaleString()} → #${lastSeq.toLocaleString()}`],
+                    ]}
+                  />
+                </div>
+              ) : (
+                <p className="text-xs text-faint">Stream info unavailable.</p>
+              )}
+            </DetailSection>
+          </>
+        )}
+
+        {tab === "Config" && (
+          <KV
+            rows={[
+              ["Stream", stream],
+              ["Durable name", info.durableName ?? "— (ephemeral)"],
+              ["Type", info.isPull ? "pull" : "push"],
+              ["Filter subject", info.filterSubject ?? "— (all subjects)"],
+              ["Deliver policy", info.deliverPolicy],
+              ["Ack policy", info.ackPolicy],
+              ["Deliver subject", info.deliverSubject ?? "—"],
+            ]}
+          />
+        )}
+
+        {tab === "JSON" && (
+          <>
+            <CodeBlock
+              code={JSON.stringify(exp.config, null, 2)}
+              note={exp.caveat ?? "Config in JetStream API format, from what the server's consumer listing reports."}
+            />
+            <CodeBlock
+              code={JSON.stringify(
+                {
+                  num_pending: info.numPending,
+                  num_ack_pending: info.numAckPending,
+                  num_redelivered: info.numRedelivered,
+                  num_waiting: info.numWaiting,
+                  ack_floor_stream_seq: info.ackFloorStreamSeq,
+                  delivered_stream_seq: info.deliveredStreamSeq,
+                },
+                null,
+                2,
+              )}
+              note="State snapshot."
+            />
+          </>
+        )}
+
+        {tab === "CLI" && (
+          <CodeBlock
+            code={cliRecipe("consumer", `${info.name}.json`, exp.config, stream)}
+            note={exp.caveat ?? "Recreates this consumer with the nats CLI."}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Stat(props: { label: string; value?: number; warn?: boolean; hint: string }): JSX.Element {
+  const v = props.value;
+  return (
+    <div className="rounded-lg border border-border px-3 py-2" title={props.hint}>
+      <div className="text-[11px] text-muted">{props.label}</div>
+      <div
+        className={cx(
+          "font-mono text-lg font-semibold tabular-nums",
+          v === undefined ? "text-faint" : props.warn && v > 0 ? "text-warning" : "text-content",
+        )}
+      >
+        {v === undefined ? "—" : v.toLocaleString()}
+      </div>
+    </div>
+  );
 }
 
 /** Could some concrete subject match both `a` and `b`? Used to warn when a
@@ -242,13 +525,19 @@ export function subjectsOverlap(a: string, b: string): boolean {
 function CreateConsumerForm({
   connId,
   streams,
+  initialStream,
+  onCreated,
 }: {
   connId: string;
   streams: { name: string; retention: StreamRetention; subjects: string[] }[];
+  initialStream?: string;
+  onCreated: (stream: string, name: string) => void;
 }): JSX.Element {
   const qc = useQueryClient();
   const streamNames = streams.map((s) => s.name);
-  const [pickedStream, setPickedStream] = useState<string | null>(null);
+  const [pickedStream, setPickedStream] = useState<string | null>(
+    initialStream && streamNames.includes(initialStream) ? initialStream : null,
+  );
   const stream = pickedStream ?? streamNames[0] ?? null;
   const streamSubjects = streams.find((s) => s.name === stream)?.subjects ?? [];
   // Work Queue streams enforce "exactly one consumer per message": the server
@@ -268,7 +557,7 @@ function CreateConsumerForm({
   const [deliverSubject, setDeliverSubject] = useState("");
   const [deliverGroup, setDeliverGroup] = useState("");
   const [maxDeliver, setMaxDeliver] = useState("");
-  const [ackWaitSec, setAckWaitSec] = useState("");
+  const [ackWait, setAckWait] = useState("");
   const effectiveAckPolicy = isWorkQueue ? "explicit" : ackPolicy;
 
   // Doesn't overlap anything the stream carries -> the consumer creates fine
@@ -289,304 +578,184 @@ function CreateConsumerForm({
     deliverSubjectTrimmed !== "" &&
     streamSubjects.some((s) => subjectsOverlap(s, deliverSubjectTrimmed));
 
+  const nMaxDeliver = parseCount(maxDeliver);
+  const nAckWaitMs = parseDuration(ackWait);
+  const nStartSeq = parseCount(startSeq);
+
   const create = useMutation({
     mutationFn: (config: ConsumerConfigDto) =>
       ipc.jetstream.createConsumer({ connectionId: connId, streamName: stream ?? "", config }),
-    onSuccess: () => {
-      setDurableName("");
-      setFilterSubject("");
-      setStartSeq("");
-      setStartTime("");
-      setDeliverSubject("");
-      setDeliverGroup("");
-      setMaxDeliver("");
-      setAckWaitSec("");
+    onSuccess: (_d, config) => {
       void qc.invalidateQueries({ queryKey: consumersKey(connId, stream ?? "") });
+      void qc.invalidateQueries({ queryKey: streamsKey(connId) });
+      onCreated(stream ?? "", config.durableName);
     },
   });
 
-  const submit = (): void => {
-    const filter = filterSubject.trim();
-    const config: ConsumerConfigDto = {
-      durableName: durableName.trim(),
-      filterSubject: filter === "" ? undefined : filter,
-      ackPolicy: effectiveAckPolicy,
-      deliverPolicy,
-      optStartSeq: deliverPolicy === "byStartSequence" ? parseOptInt(startSeq) : undefined,
-      // <input type="datetime-local"> has no timezone — treat it as local time.
-      optStartTime:
-        deliverPolicy === "byStartTime" && startTime !== ""
-          ? new Date(startTime).toISOString()
-          : undefined,
-      deliverSubject: consumerType === "push" ? deliverSubject.trim() : undefined,
-      deliverGroup: consumerType === "push" && deliverGroup.trim() !== "" ? deliverGroup.trim() : undefined,
-      maxDeliver: parseOptInt(maxDeliver),
-      ackWaitSeconds: parseOptInt(ackWaitSec),
-    };
-    create.mutate(config);
+  const config: ConsumerConfigDto = {
+    durableName: durableName.trim(),
+    filterSubject: filterTrimmed === "" ? undefined : filterTrimmed,
+    ackPolicy: effectiveAckPolicy,
+    deliverPolicy,
+    optStartSeq: deliverPolicy === "byStartSequence" ? (nStartSeq ?? undefined) : undefined,
+    // <input type="datetime-local"> has no timezone — treat it as local time.
+    optStartTime: deliverPolicy === "byStartTime" && startTime !== "" ? new Date(startTime).toISOString() : undefined,
+    deliverSubject: consumerType === "push" ? deliverSubjectTrimmed : undefined,
+    deliverGroup: consumerType === "push" && deliverGroup.trim() !== "" ? deliverGroup.trim() : undefined,
+    maxDeliver: nMaxDeliver ?? undefined,
+    ackWaitSeconds: typeof nAckWaitMs === "number" ? Math.max(1, Math.ceil(nAckWaitMs / 1000)) : undefined,
   };
 
   const canSubmit =
     stream !== null &&
     durableName.trim() !== "" &&
+    !/[\s.*>]/.test(durableName.trim()) &&
     !create.isPending &&
-    (deliverPolicy !== "byStartSequence" || parseOptInt(startSeq) !== undefined) &&
+    (deliverPolicy !== "byStartSequence" || typeof nStartSeq === "number") &&
     (deliverPolicy !== "byStartTime" || startTime !== "") &&
-    (consumerType !== "push" || deliverSubject.trim() !== "") &&
-    !deliverSubjectCycle;
+    (consumerType !== "push" || deliverSubjectTrimmed !== "") &&
+    !deliverSubjectCycle &&
+    nMaxDeliver !== null &&
+    nAckWaitMs !== null;
 
   return (
-    <Panel className="h-fit space-y-3 p-4">
-      <SectionLabel>Create consumer</SectionLabel>
-      <label className="block space-y-1.5">
-        <TipLabel tip="Which stream this consumer reads from.">Stream</TipLabel>
-        <Select
-          value={stream ?? ""}
-          onChange={setPickedStream}
-          options={streamNames.map((n) => ({ value: n, label: n }))}
-          disabled={streamNames.length === 0}
-          placeholder="No streams"
-        />
-      </label>
-      <label className="block space-y-1.5">
-        <TipLabel tip="Pull: the client fetches batches on demand (Consumer Lab) — good for workers processing at their own pace. Push: the server delivers messages to a subject as they arrive — watch it with Live Tail, like a live subscription with JetStream's durability/replay on top.">
-          Consumer type
-        </TipLabel>
-        <Select
-          value={consumerType}
-          onChange={(v) => setConsumerType(v as "pull" | "push")}
-          options={[
-            { value: "pull", label: "Pull — fetch batches on demand" },
-            { value: "push", label: "Push — server delivers to a subject" },
-          ]}
-        />
-      </label>
-      {consumerType === "push" && (
-        <>
-          <label className="block space-y-1.5">
-            <TipLabel tip="The subject the server delivers messages to as they arrive. Subscribe to this exact subject in Live Tail to watch them. Must NOT overlap this stream's own subjects — delivering back into a subject the stream captures is a loop, and the server rejects it.">
-              Deliver subject
-            </TipLabel>
-            <input
-              className="field font-mono"
-              value={deliverSubject}
-              onChange={(e) => setDeliverSubject(e.target.value)}
-              placeholder="orders.pushed"
-            />
-            {deliverSubjectCycle && (
-              <p className="rounded-lg border border-danger/25 bg-danger/10 px-3 py-2 text-[11px] text-content">
-                <span className="font-medium">Not allowed:</span> "{deliverSubjectTrimmed}" overlaps this stream's own
-                subjects ({streamSubjects.join(", ")}) — delivering back into a subject the stream captures forms a
-                loop. The server rejects this outright; pick a deliver subject outside the stream's subject space.
-              </p>
-            )}
-          </label>
-          <label className="block space-y-1.5">
-            <TipLabel tip="Optional: share this consumer across multiple subscribers to the deliver subject — the server load-balances between them instead of delivering to all of them.">
-              Queue group (optional)
-            </TipLabel>
-            <input
-              className="field font-mono"
-              value={deliverGroup}
-              onChange={(e) => setDeliverGroup(e.target.value)}
-              placeholder="workers"
-            />
-          </label>
-        </>
-      )}
+    <form
+      className="space-y-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (canSubmit) create.mutate(config);
+      }}
+    >
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Stream">
+          <Select
+            value={stream ?? ""}
+            onChange={setPickedStream}
+            options={streamNames.map((n) => ({ value: n, label: n }))}
+            disabled={streamNames.length === 0}
+            placeholder="No streams"
+          />
+        </Field>
+        <Field label="Type" hint={consumerType === "pull" ? "Clients fetch batches (Consumer Lab)." : "Server pushes to a subject (Live Tail)."}>
+          <Select
+            value={consumerType}
+            onChange={(v) => setConsumerType(v as "pull" | "push")}
+            options={[
+              { value: "pull", label: "Pull" },
+              { value: "push", label: "Push" },
+            ]}
+          />
+        </Field>
+      </div>
+
+      <Field
+        label="Durable name"
+        hint="Survives restarts and remembers its position."
+        error={/[\s.*>]/.test(durableName.trim()) ? "No spaces, dots, * or >." : null}
+      >
+        <input className="field font-mono" value={durableName} onChange={(e) => setDurableName(e.target.value)} placeholder="worker" autoFocus spellCheck={false} />
+      </Field>
+
       {isWorkQueue && (
         <p className="rounded-lg border border-warning/25 bg-warning/10 px-3 py-2 text-[11px] text-content">
-          <span className="font-medium">Work Queue stream:</span> each message goes to exactly one
-          consumer. Ack policy is forced to Explicit. If another consumer already covers these
-          subjects, creation will still be rejected by the server — use a non-overlapping filter
-          subject or reuse the existing consumer.
+          <span className="font-medium">Work queue stream:</span> each message goes to exactly one consumer, so ack policy is
+          locked to Explicit. If another consumer already covers these subjects the server rejects this one; use a
+          non-overlapping filter.
         </p>
       )}
-      <label className="block space-y-1.5">
-        <TipLabel tip="Durable name — a persistent consumer that survives restarts and remembers its position. Pull it from Consumer Lab by this name.">
-          Durable name
-        </TipLabel>
-        <input
-          className="field"
-          value={durableName}
-          onChange={(e) => setDurableName(e.target.value)}
-          placeholder="worker"
-        />
-      </label>
-      <label className="block space-y-1.5">
-        <TipLabel tip="Only receive messages whose subject matches this filter (a subset of the stream's subjects). Blank = all subjects in the stream. Wildcards * and > allowed.">
-          Filter subject (optional)
-        </TipLabel>
-        <input
-          className="field font-mono"
-          value={filterSubject}
-          onChange={(e) => setFilterSubject(e.target.value)}
-          placeholder="orders.>"
-        />
-        {filterMismatch && (
-          <p className="rounded-lg border border-warning/25 bg-warning/10 px-3 py-2 text-[11px] text-content">
-            <span className="font-medium">Heads up:</span> "{filterTrimmed}" doesn't match any of this stream's
-            subjects ({streamSubjects.join(", ")}). It'll create fine but never receive anything until you fix the
-            filter — this is a NATS quirk: mismatched filters aren't rejected at creation time.
-          </p>
-        )}
-      </label>
-      <div className="grid grid-cols-2 gap-3">
-        <label className="block space-y-1.5">
-          <TipLabel
-            tip={
-              isWorkQueue
-                ? "Work Queue streams require Explicit ack — locked for this stream."
-                : "How messages must be acknowledged. Explicit = ack each one (needed for retries/redelivery). All = an ack confirms all prior. None = no acks (fire-and-forget)."
+
+      <Field
+        label="Filter subject (optional)"
+        hint={streamSubjects.length > 0 ? `Stream carries: ${streamSubjects.join(", ")}` : "Blank = every subject in the stream."}
+      >
+        <input className="field font-mono" value={filterSubject} onChange={(e) => setFilterSubject(e.target.value)} placeholder="orders.eu.>" spellCheck={false} />
+      </Field>
+      {filterMismatch && (
+        <p className="rounded-lg border border-warning/25 bg-warning/10 px-3 py-2 text-[11px] text-content">
+          <span className="font-medium">Heads up:</span> “{filterTrimmed}” matches none of the stream's subjects. NATS accepts it,
+          but the consumer will never receive anything.
+        </p>
+      )}
+
+      {consumerType === "push" && (
+        <div className="grid grid-cols-2 gap-3">
+          <Field
+            label="Deliver subject"
+            error={
+              deliverSubjectCycle
+                ? `Overlaps the stream's own subjects (${streamSubjects.join(", ")}): a delivery loop the server rejects.`
+                : null
             }
           >
-            Ack policy
-          </TipLabel>
+            <input className="field font-mono" value={deliverSubject} onChange={(e) => setDeliverSubject(e.target.value)} placeholder="deliver.orders" spellCheck={false} />
+          </Field>
+          <Field label="Queue group (optional)" hint="Load-balance across subscribers.">
+            <input className="field font-mono" value={deliverGroup} onChange={(e) => setDeliverGroup(e.target.value)} placeholder="workers" spellCheck={false} />
+          </Field>
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Deliver from">
+          <Select
+            value={deliverPolicy}
+            onChange={setDeliverPolicy}
+            options={[
+              { value: "all", label: "All (replay everything)" },
+              { value: "new", label: "New only" },
+              { value: "last", label: "Last message" },
+              { value: "lastPerSubject", label: "Last per subject" },
+              { value: "byStartSequence", label: "Sequence…" },
+              { value: "byStartTime", label: "Time…" },
+            ]}
+          />
+        </Field>
+        <Field label="Ack policy" hint={isWorkQueue ? "Locked for work queues." : effectiveAckPolicy === "none" ? "Fire and forget, no redelivery." : undefined}>
           <Select
             value={effectiveAckPolicy}
             onChange={setAckPolicy}
             disabled={isWorkQueue}
             options={[
               { value: "explicit", label: "Explicit" },
-              { value: "all", label: "All" },
+              { value: "all", label: "All (cumulative)" },
               { value: "none", label: "None" },
             ]}
           />
-        </label>
-        <label className="block space-y-1.5">
-          <TipLabel tip="Where delivery starts. All = from the first message (replay the whole stream). New = only messages arriving from now. Last = start at the last message. Last per subject = the newest message of each subject. From sequence / From time = replay starting at a specific point in the stream's history.">
-            Deliver policy
-          </TipLabel>
-          <Select
-            value={deliverPolicy}
-            onChange={setDeliverPolicy}
-            options={[
-              { value: "all", label: "All" },
-              { value: "last", label: "Last" },
-              { value: "new", label: "New" },
-              { value: "lastPerSubject", label: "Last per subject" },
-              { value: "byStartSequence", label: "From sequence" },
-              { value: "byStartTime", label: "From time" },
-            ]}
-          />
-        </label>
+        </Field>
       </div>
       {deliverPolicy === "byStartSequence" && (
-        <label className="block space-y-1.5">
-          <TipLabel tip="Replay starts at this stream sequence number (inclusive) and delivers forward from there, like it's live traffic. Pair with Consumer Lab's batch size to bound how far you pull — e.g. start at 233 and fetch a batch of ~4767 to land around seq 5000.">
-            Start sequence
-          </TipLabel>
-          <input
-            className="field tabular-nums"
-            value={startSeq}
-            onChange={(e) => setStartSeq(e.target.value)}
-            placeholder="233"
-            inputMode="numeric"
-          />
-        </label>
+        <Field label="Start sequence" error={nStartSeq === null ? "Not a valid sequence." : null}>
+          <input className="field font-mono" value={startSeq} onChange={(e) => setStartSeq(e.target.value)} placeholder="233" inputMode="numeric" />
+        </Field>
       )}
       {deliverPolicy === "byStartTime" && (
-        <label className="block space-y-1.5">
-          <TipLabel tip="Replay starts at the first message timestamped at or after this moment (your local timezone) and delivers forward from there.">
-            Start time
-          </TipLabel>
-          <input
-            type="datetime-local"
-            className="field tabular-nums"
-            value={startTime}
-            onChange={(e) => setStartTime(e.target.value)}
-          />
-        </label>
+        <Field label="Start time (local)">
+          <input type="datetime-local" className="field font-mono" value={startTime} onChange={(e) => setStartTime(e.target.value)} />
+        </Field>
       )}
+
       <div className="grid grid-cols-2 gap-3">
-        <label className="block space-y-1.5">
-          <TipLabel tip="Max redelivery attempts before a message is considered failed (and a poison advisory fires — see Dead Letters). Blank = unlimited (∞).">
-            Max deliver
-          </TipLabel>
-          <input
-            className="field tabular-nums"
-            value={maxDeliver}
-            onChange={(e) => setMaxDeliver(e.target.value)}
-            placeholder="∞"
-            inputMode="numeric"
-          />
-        </label>
-        <label className="block space-y-1.5">
-          <TipLabel tip="How long the server waits for an ack before redelivering the message (seconds). Blank = server default (30s).">
-            Ack wait (s)
-          </TipLabel>
-          <input
-            className="field tabular-nums"
-            value={ackWaitSec}
-            onChange={(e) => setAckWaitSec(e.target.value)}
-            placeholder="default"
-            inputMode="numeric"
-          />
-        </label>
+        <Field label="Max deliver" error={nMaxDeliver === null ? "Not a valid count." : null} hint="Attempts before giving up. Blank = ∞.">
+          <input className="field font-mono" value={maxDeliver} onChange={(e) => setMaxDeliver(e.target.value)} placeholder="5" />
+        </Field>
+        <Field label="Ack wait" error={nAckWaitMs === null ? "Not a valid duration." : null} hint="Before redelivery. Default 30s.">
+          <input className="field font-mono" value={ackWait} onChange={(e) => setAckWait(e.target.value)} placeholder="30s" />
+        </Field>
       </div>
-      <Button icon="plus" className="w-full" onClick={submit} disabled={!canSubmit}>
+
+      <details className="rounded-lg border border-border">
+        <summary className="cursor-pointer select-none px-3 py-2 text-xs font-medium text-muted hover:text-content">
+          Preview as JSON / CLI
+        </summary>
+        <div className="border-t border-border p-3">
+          <CodeBlock code={cliRecipe("consumer", `${config.durableName || "CONSUMER"}.json`, consumerConfigApi(config), stream ?? "STREAM")} />
+        </div>
+      </details>
+
+      {create.isError && <p className="text-xs text-danger">{errorMessage(create.error)}</p>}
+      <Button type="submit" icon="plus" className="w-full" disabled={!canSubmit}>
         {create.isPending ? "Creating…" : "Create consumer"}
       </Button>
-      {create.isError && <p className="text-xs text-danger">{errorMessage(create.error)}</p>}
-    </Panel>
-  );
-}
-
-function ConsumerCard({
-  stream,
-  info,
-  onDelete,
-}: {
-  stream: string;
-  info: ConsumerInfoDto;
-  onDelete: () => void;
-}): JSX.Element {
-  return (
-    <Panel className="p-4">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="truncate text-sm font-medium text-content">{info.name}</span>
-            <Badge tone="accent">{stream}</Badge>
-            <Badge tone={info.durableName ? "accent" : "neutral"}>
-              {info.durableName ? "Durable" : "Ephemeral"}
-            </Badge>
-            <Badge tone={info.isPull ? "neutral" : "accent"}>{info.isPull ? "Pull" : "Push"}</Badge>
-            <Badge tone="neutral">deliver: {info.deliverPolicy}</Badge>
-            <Badge tone="neutral">ack: {info.ackPolicy}</Badge>
-          </div>
-          <div className="mt-1 truncate font-mono text-xs text-muted">
-            {info.filterSubject ? info.filterSubject : "(all subjects)"}
-          </div>
-          {info.deliverSubject && (
-            <div className="mt-0.5 truncate font-mono text-[11px] text-faint">
-              delivers to: {info.deliverSubject} — watch it in Live Tail
-            </div>
-          )}
-        </div>
-        <Button
-          size="sm"
-          variant="danger"
-          icon="x"
-          onClick={onDelete}
-          aria-label="Delete consumer"
-          className="shrink-0"
-        />
-      </div>
-      <dl className="mt-3 grid grid-cols-3 gap-x-4 gap-y-1 border-t border-border/60 pt-3 text-xs">
-        <Metric label="Pending" value={info.numPending.toLocaleString()} />
-        <Metric label="Ack pending" value={info.numAckPending.toLocaleString()} />
-        <Metric label="Redelivered" value={info.numRedelivered.toLocaleString()} />
-      </dl>
-    </Panel>
-  );
-}
-
-function Metric({ label, value }: { label: string; value: string }): JSX.Element {
-  return (
-    <div className="min-w-0">
-      <dt className="text-muted">{label}</dt>
-      <dd className="truncate font-medium tabular-nums text-content">{value}</dd>
-    </div>
+    </form>
   );
 }

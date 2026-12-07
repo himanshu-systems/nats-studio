@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ipc } from "@bindings";
 import type { KvEntryDto } from "@bindings";
+import { LIST_REFETCH_MS } from "../../lib/liveEvents";
 import { RequireConnection } from "../../components/RequireConnection";
+import { SplitPane } from "../../components/SplitPane";
 import { Badge, Button, EmptyState, Panel, SectionLabel, cx } from "../../components/ui";
 import { Select } from "../../components/Select";
 import { useConfirm } from "../../components/ConfirmDialog";
@@ -43,6 +45,7 @@ function Kv({ connId }: { connId: string }): JSX.Element {
   const buckets = useQuery({
     queryKey: bucketsKey(connId),
     queryFn: () => ipc.jetstream.listBuckets({ connectionId: connId }),
+    refetchInterval: LIST_REFETCH_MS,
   });
   const bucketNames = (buckets.data?.buckets ?? []).map((b) => b.bucket);
 
@@ -55,11 +58,17 @@ function Kv({ connId }: { connId: string }): JSX.Element {
     queryKey: keysKey(connId, bucket ?? ""),
     queryFn: () => ipc.jetstream.listKeys({ connectionId: connId, bucket: bucket ?? "" }),
     enabled: bucket !== null,
+    refetchInterval: LIST_REFETCH_MS,
   });
   const keyList = keys.data?.keys ?? [];
+  const isRefreshing = buckets.isFetching || keys.isFetching;
+  const refetchAll = (): void => {
+    void buckets.refetch();
+    if (bucket !== null) void keys.refetch();
+  };
 
   return (
-    <div className="grid h-full gap-4 overflow-hidden p-4 lg:grid-cols-[1fr_300px]">
+    <SplitPane id="kv" className="h-full gap-4 p-4" initial={72} min={40} max={85} stackBelow={1024}>
       <div className="grid min-h-0 grid-rows-[auto_1fr] gap-3 overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <SectionLabel>Key-Value{bucket ? ` — ${bucket} (${keyList.length})` : ""}</SectionLabel>
@@ -79,10 +88,11 @@ function Kv({ connId }: { connId: string }): JSX.Element {
               size="sm"
               variant="outline"
               icon="replay"
-              onClick={() => void keys.refetch()}
-              disabled={bucket === null || keys.isFetching}
+              iconClassName={isRefreshing ? "animate-spin" : undefined}
+              onClick={refetchAll}
+              disabled={isRefreshing}
             >
-              {keys.isFetching ? "…" : "Refresh"}
+              {isRefreshing ? "Refreshing…" : "Refresh"}
             </Button>
           </div>
         </div>
@@ -142,7 +152,7 @@ function Kv({ connId }: { connId: string }): JSX.Element {
         />
         {bucket && <NewKeyForm connId={connId} bucket={bucket} onCreated={setSelectedKey} />}
       </div>
-    </div>
+    </SplitPane>
   );
 }
 
@@ -357,10 +367,11 @@ function KeyDetail({
           size="sm"
           variant="outline"
           icon="replay"
+          iconClassName={entry.isFetching ? "animate-spin" : undefined}
           onClick={() => void entry.refetch()}
           disabled={entry.isFetching}
         >
-          Reload
+          {entry.isFetching ? "Reloading…" : "Reload"}
         </Button>
       </div>
       {save.isError && <p className="text-xs text-danger">{errorMessage(save.error)}</p>}

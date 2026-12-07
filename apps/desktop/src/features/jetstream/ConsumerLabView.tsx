@@ -2,6 +2,8 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ipc, NatsStudioError, PayloadEncoding } from "@bindings";
 import type { FetchedMessageDto, MessageView } from "@bindings";
+import { LIST_REFETCH_MS } from "../../lib/liveEvents";
+import { useJsTarget, useUiStore } from "../../lib/uiStore";
 import { RequireConnection } from "../../components/RequireConnection";
 import { Badge, Button, EmptyState, Panel, SectionLabel, cx } from "../../components/ui";
 import { Select } from "../../components/Select";
@@ -53,9 +55,12 @@ export function ConsumerLabView(): JSX.Element {
 
 function ConsumerLab({ connId }: { connId: string }): JSX.Element {
   const qc = useQueryClient();
+  const setView = useUiStore((s) => s.setView);
+  const openLiveTail = useUiStore((s) => s.openLiveTail);
   const streams = useQuery({
     queryKey: streamsKey(connId),
     queryFn: () => ipc.jetstream.listStreams({ connectionId: connId }),
+    refetchInterval: LIST_REFETCH_MS,
   });
   const streamNames = (streams.data?.streams ?? []).map((s) => s.config.name);
 
@@ -66,6 +71,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
     queryKey: consumersKey(connId, stream ?? ""),
     queryFn: () => ipc.jetstream.listConsumers({ connectionId: connId, streamName: stream ?? "" }),
     enabled: stream !== null,
+    refetchInterval: LIST_REFETCH_MS,
   });
   const consumerList = consumers.data?.consumers ?? [];
   const consumerNames = consumerList.map((c) => c.name);
@@ -75,6 +81,11 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
   const consumerInfo = consumerList.find((c) => c.name === consumer) ?? null;
   const pending = consumerInfo?.numPending ?? null;
   const isPushConsumer = consumerInfo !== null && !consumerInfo.isPull;
+  const isRefreshing = streams.isFetching || consumers.isFetching;
+  const refetchAll = (): void => {
+    void streams.refetch();
+    if (stream) void consumers.refetch();
+  };
   const refreshConsumers = (): void => {
     void qc.invalidateQueries({ queryKey: consumersKey(connId, stream ?? "") });
   };
@@ -83,17 +94,29 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
   const [messages, setMessages] = useState<FetchedMessageDto[]>([]);
   const [acted, setActed] = useState<Record<number, AckAction>>({});
   const [actErrors, setActErrors] = useState<Record<number, unknown>>({});
+  const [actingSeq, setActingSeq] = useState<number | null>(null);
   const [lastFetch, setLastFetch] = useState<{ requested: number; received: number } | null>(null);
 
   const pickStream = (v: string | null): void => {
     setPickedStream(v);
     setPickedConsumer(null);
     setLastFetch(null);
+    setMessages([]);
+    setActed({});
+    setActErrors({});
   };
   const pickConsumer = (v: string | null): void => {
     setPickedConsumer(v);
     setLastFetch(null);
+    setMessages([]);
+    setActed({});
+    setActErrors({});
   };
+  // "Open in Consumer Lab" from the Consumers view.
+  useJsTarget("consumerlab", (t) => {
+    pickStream(t.stream);
+    if (t.consumer) setPickedConsumer(t.consumer);
+  });
 
   const fetch = useMutation({
     mutationFn: () =>
@@ -132,6 +155,8 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
   });
 
   const act = (msg: FetchedMessageDto, action: AckAction): void => {
+    if (!msg.ackSubject) return;
+    setActingSeq(msg.streamSeq);
     setActErrors((e) => {
       if (!(msg.streamSeq in e)) return e;
       const next = { ...e };
@@ -147,6 +172,9 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
         },
         onError: (err) => {
           setActErrors((e) => ({ ...e, [msg.streamSeq]: err }));
+        },
+        onSettled: () => {
+          setActingSeq(null);
         },
       },
     );
@@ -172,11 +200,21 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
             options={consumerList.map((c) => ({
               value: c.name,
               label: c.name,
-              hint: c.isPull ? `${c.numPending} pending` : "push — can't fetch",
+              hint: c.isPull ? `${(c.numPending ?? 0)} pending` : "push — can't fetch",
             }))}
             disabled={consumerList.length === 0}
             placeholder="No consumers"
           />
+          <Button
+            size="sm"
+            variant="outline"
+            icon="replay"
+            iconClassName={isRefreshing ? "animate-spin" : undefined}
+            onClick={refetchAll}
+            disabled={isRefreshing}
+          >
+            {isRefreshing ? "Refreshing…" : "Refresh"}
+          </Button>
           {consumer && isPushConsumer && <Badge tone="warning">push consumer</Badge>}
           {consumer && !isPushConsumer && pending != null && (
             <Badge tone={pending > 0 ? "positive" : "neutral"}>{pending} pending</Badge>
@@ -205,24 +243,83 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
       {consumers.isError && <ErrorNote error={consumers.error} />}
       {fetch.isError && <ErrorNote error={fetch.error} />}
 
+      {consumerInfo && (
+        <Panel className="p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium text-content">{consumerInfo.name}</span>
+              <Badge tone={consumerInfo.isPull ? "neutral" : "warning"}>
+                {consumerInfo.isPull ? "Pull" : "Push"}
+              </Badge>
+              <Badge tone="neutral">Deliver: {consumerInfo.deliverPolicy}</Badge>
+              <Badge tone="neutral">Ack: {consumerInfo.ackPolicy}</Badge>
+              <span className="font-mono text-muted">
+                {consumerInfo.filterSubject ? `filter: ${consumerInfo.filterSubject}` : "(all subjects)"}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 text-muted">
+              <span>Ack floor: <strong className="tabular-nums text-content">#{consumerInfo.ackFloorStreamSeq}</strong></span>
+              <span>Last delivered: <strong className="tabular-nums text-content">#{consumerInfo.deliveredStreamSeq}</strong></span>
+              <span>Pending: <strong className="tabular-nums text-content">{consumerInfo.numPending}</strong></span>
+              {consumerInfo.numAckPending > 0 && (
+                <span>Un-acked: <strong className="tabular-nums text-warning">{consumerInfo.numAckPending}</strong></span>
+              )}
+            </div>
+          </div>
+        </Panel>
+      )}
+
       {messages.length === 0 ? (
         isPushConsumer ? (
-          <EmptyState icon="alert" title="Push consumer selected">
-            “{consumer}” delivers to a subject instead of being pulled — Consumer Lab only fetches from
-            pull consumers.{" "}
-            {consumerInfo?.deliverSubject
-              ? `Watch its messages in Live Tail instead — subscribe to "${consumerInfo.deliverSubject}".`
-              : "Pick a different one, or create a pull consumer on the Consumers page."}
+          <EmptyState
+            icon="alert"
+            title="Push consumer — messages arrive on a subject"
+            action={
+              consumerInfo?.deliverSubject ? (
+                <Button icon="signal" onClick={() => openLiveTail(consumerInfo.deliverSubject!)}>
+                  Watch “{consumerInfo.deliverSubject}” in Live Tail
+                </Button>
+              ) : undefined
+            }
+          >
+            The server pushes this consumer’s messages to its deliver subject as they arrive, so there
+            is nothing to fetch here — that’s how NATS works, not a limit of this app. Pull consumers
+            hand you a batch on request; push consumers deliver on their own, and you read them by
+            subscribing to that subject.
           </EmptyState>
-        ) : lastFetch !== null ? (
-          <EmptyState icon="beaker" title="Fetch completed — nothing came back">
-            Requested {lastFetch.requested}, received 0. Either nothing is pending right now, another
-            puller already claimed it, or the wait expired before anything arrived. Safe to try again.
+        ) : lastFetch !== null && lastFetch.received === 0 ? (
+          <EmptyState
+            icon="beaker"
+            title="Fetch completed — 0 messages returned"
+            action={
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="outline" icon="inbox" onClick={() => setView("browser")}>
+                  Check stream in Message Browser
+                </Button>
+                <Button size="sm" icon="replay" onClick={() => fetch.mutate()} disabled={fetch.isPending}>
+                  Try fetching again
+                </Button>
+              </div>
+            }
+          >
+            Requested {lastFetch.requested}, received 0. Either nothing is pending right now for this consumer (all messages up to #{consumerInfo?.deliveredStreamSeq ?? 0} have been delivered), another puller claimed them, or the 2s wait expired.
           </EmptyState>
         ) : consumer !== null && pending === 0 ? (
-          <EmptyState icon="beaker" title="No pending messages">
-            Consumer “{consumer}” has nothing waiting to pull. Publish to its stream, or pick a
-            consumer that shows a pending count.
+          <EmptyState
+            icon="beaker"
+            title="No pending messages for this consumer"
+            action={
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="outline" icon="inbox" onClick={() => setView("browser")}>
+                  View all stream messages in Message Browser
+                </Button>
+                <Button size="sm" icon="send" onClick={() => setView("publisher")}>
+                  Publish to stream
+                </Button>
+              </div>
+            }
+          >
+            Consumer “{consumer}” is caught up (ack floor #{consumerInfo?.ackFloorStreamSeq ?? 0}, last delivered #{consumerInfo?.deliveredStreamSeq ?? 0}). All existing messages matching filter “{consumerInfo?.filterSubject || "*"}” have been delivered. Publish a new message or check Message Browser to see stream history.
           </EmptyState>
         ) : (
           <EmptyState icon="beaker" title="No messages fetched yet">
@@ -232,11 +329,12 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
         )
       ) : (
         <ul className="space-y-2.5">
-          {messages.map((m) => (
+          {messages.map((m, i) => (
             <MessageRow
-              key={m.streamSeq}
+              key={`${m.streamSeq}-${i}`}
               msg={m}
               acted={acted[m.streamSeq]}
+              acting={actingSeq === m.streamSeq}
               error={actErrors[m.streamSeq]}
               onAct={act}
             />
@@ -257,11 +355,13 @@ const ACTED_TONE: Record<AckAction, "positive" | "warning" | "danger"> = {
 function MessageRow({
   msg,
   acted,
+  acting,
   error,
   onAct,
 }: {
   msg: FetchedMessageDto;
   acted: AckAction | undefined;
+  acting?: boolean;
   error: unknown;
   onAct: (msg: FetchedMessageDto, action: AckAction) => void;
 }): JSX.Element {
@@ -272,7 +372,7 @@ function MessageRow({
     <Panel className={acted ? "space-y-3 p-4 opacity-60" : "space-y-3 p-4"}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
-          <Badge tone="neutral">#{msg.streamSeq}</Badge>
+          <Badge tone="neutral">{msg.streamSeq > 0 ? `#${msg.streamSeq}` : "#—"}</Badge>
           <Badge tone={msg.numDelivered > 1 ? "warning" : "neutral"}>
             delivered ×{msg.numDelivered}
           </Badge>
@@ -281,18 +381,21 @@ function MessageRow({
         </div>
         {acted ? (
           <Badge tone={ACTED_TONE[acted]}>{ACTED_LABEL[acted]}</Badge>
+        ) : !msg.ackSubject ? (
+          <Badge tone="neutral">Ack not required</Badge>
         ) : (
           <div className="flex shrink-0 items-center gap-1.5">
-            <Button size="sm" icon="check" onClick={() => onAct(msg, "ack")}>
+            <Button size="sm" icon="check" onClick={() => onAct(msg, "ack")} disabled={acting}>
               Ack
             </Button>
-            <Button size="sm" variant="outline" icon="alert" onClick={() => onAct(msg, "nak")}>
+            <Button size="sm" variant="outline" icon="alert" onClick={() => onAct(msg, "nak")} disabled={acting}>
               Nak
             </Button>
             <Button
               size="sm"
               variant="danger"
               icon="x"
+              disabled={acting}
               onClick={() => {
                 void confirm({
                   title: `Terminate message #${msg.streamSeq}?`,

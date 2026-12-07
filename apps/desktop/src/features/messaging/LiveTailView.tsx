@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { ipc, PayloadEncoding, type MessageView, type SubStreamEvent } from "@bindings";
+import { useUiStore } from "../../lib/uiStore";
 import { RequireConnection } from "../../components/RequireConnection";
+import { SplitPane } from "../../components/SplitPane";
 import { Button, Badge, Panel, SectionLabel, cx } from "../../components/ui";
 import { Icon } from "../../components/Icon";
 import { ErrorNote } from "../../components/ErrorNote";
@@ -39,6 +41,16 @@ function LiveTail({ connId }: { connId: string }): JSX.Element {
   // null = show all subscriptions; otherwise a subscription's client id.
   const [filter, setFilter] = useState<string | null>(null);
   const [downloaded, flash] = useFlash();
+
+  // Another view (e.g. a push consumer in Consumer Lab) asked us to watch a
+  // specific subject — pre-fill the input and hand the request back.
+  const tailSubject = useUiStore((s) => s.tailSubject);
+  const clearTailSubject = useUiStore((s) => s.clearTailSubject);
+  useEffect(() => {
+    if (tailSubject === null) return;
+    setSubject(tailSubject);
+    clearTailSubject();
+  }, [tailSubject, clearTailSubject]);
 
   const pausedRef = useRef(false);
   pausedRef.current = paused;
@@ -183,7 +195,7 @@ function LiveTail({ connId }: { connId: string }): JSX.Element {
         </div>
       </div>
 
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(0,1fr)] divide-x divide-border">
+      <SplitPane id="livetail" className="min-h-0 flex-1" initial={50} min={20} max={80}>
         <ul className="min-h-0 overflow-auto">
           {shown.length === 0 && (
             <li className="p-4 text-xs text-muted">
@@ -230,7 +242,7 @@ function LiveTail({ connId }: { connId: string }): JSX.Element {
             </div>
           )}
         </div>
-      </div>
+      </SplitPane>
     </div>
   );
 }

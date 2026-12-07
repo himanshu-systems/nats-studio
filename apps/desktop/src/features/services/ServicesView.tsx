@@ -257,39 +257,63 @@ function Services({ connId }: { connId: string }): JSX.Element {
   // Tear down any in-flight scan on unmount / connection switch.
   useEffect(() => cleanup, []);
 
-  /** Scatter-gather one `$SRV.*` request: subscribe an inbox, publish, collect until quiet. */
-  const scatter = <T,>(subject: string): Promise<T[]> =>
-    new Promise((resolve) => {
-      const inbox = `_INBOX.svc.${crypto.randomUUID()}`;
-      const collected: T[] = [];
-      ipc.pubsub
-        .subscribe({ connectionId: connId, subject: inbox }, (event: SubStreamEvent) => {
-          if (event.kind === "message") {
-            const v = decodeJson<T>(event.data.payloadBase64);
-            if (v) collected.push(v);
-          } else if (event.kind === "error") {
-            setError(`${event.data.code}: ${event.data.message}`);
-          }
-        })
-        .then((handle) => {
-          activeRef.current.handles.push(handle.subscriptionId);
-          return ipc.pubsub.publish({
-            connectionId: connId,
-            subject,
-            payload: "",
-            encoding: PayloadEncoding.Utf8,
-            headers: [],
-            reply: inbox,
-          });
-        })
-        .then(() => {
-          activeRef.current.timers.push(setTimeout(() => resolve(collected), SCAN_WINDOW_MS));
-        })
-        .catch((e) => {
-          setError(e instanceof Error ? e.message : String(e));
-          resolve(collected);
-        });
+  // Scan once when the page is first opened for a connection, so it shows the
+  // services that are running instead of an empty panel until you find the
+  // Discover button. `App` keeps views mounted and keys them by connection,
+  // so this fires once per connection rather than on every visit.
+  const autoScanned = useRef(false);
+  useEffect(() => {
+    if (autoScanned.current) return;
+    autoScanned.current = true;
+    void discover();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /**
+   * Scatter-gather one `$SRV.*` request: subscribe a unique inbox, publish the
+   * request with that inbox as the reply subject, wait SCAN_WINDOW_MS for all
+   * running instances to reply, then return everything collected.
+   *
+   * Written as a plain async function (not the Promise-constructor antipattern)
+   * so any error always surfaces and the promise always settles — previously a
+   * subscribe/publish failure would silently hang Promise.all forever, leaving
+   * the UI stuck in "Scanning…" on every platform.
+   */
+  const scatter = async <T,>(subject: string): Promise<T[]> => {
+    const inbox = `_INBOX.svc.${crypto.randomUUID()}`;
+    const collected: T[] = [];
+
+    // Open the inbox subscription first, then publish — the service flushes
+    // after subscribe so the SUB is live on the server before we send the request.
+    const handle = await ipc.pubsub.subscribe(
+      { connectionId: connId, subject: inbox },
+      (event: SubStreamEvent) => {
+        if (event.kind === "message") {
+          const v = decodeJson<T>(event.data.payloadBase64);
+          if (v) collected.push(v);
+        } else if (event.kind === "error") {
+          setError(`${event.data.code}: ${event.data.message}`);
+        }
+      },
+    );
+    activeRef.current.handles.push(handle.subscriptionId);
+
+    await ipc.pubsub.publish({
+      connectionId: connId,
+      subject,
+      payload: "",
+      encoding: PayloadEncoding.Utf8,
+      headers: [],
+      reply: inbox,
     });
+
+    // Collect replies for the scan window, then resolve.
+    await new Promise<void>((res) => {
+      activeRef.current.timers.push(setTimeout(res, SCAN_WINDOW_MS));
+    });
+
+    return collected;
+  };
 
   const discover = async (): Promise<void> => {
     cleanup();
@@ -345,7 +369,7 @@ function Services({ connId }: { connId: string }): JSX.Element {
             </Badge>
           )}
         </div>
-        <Button icon="grid" onClick={() => void discover()} disabled={scanning}>
+        <Button icon="grid" iconClassName={scanning ? "animate-spin" : undefined} onClick={() => void discover()} disabled={scanning}>
           {scanning ? "Scanning…" : "Discover"}
         </Button>
       </div>
@@ -364,13 +388,22 @@ function Services({ connId }: { connId: string }): JSX.Element {
             title={scanned ? "No services responded" : "Discover NATS micro-services"}
             action={
               <Button icon="grid" onClick={() => void discover()}>
-                Discover
+                {scanned ? "Scan again" : "Discover"}
               </Button>
             }
           >
-            {scanned
-              ? "No services responded — is anyone running a NATS micro service?"
-              : "Send $SRV.PING / STATS / INFO / SCHEMA and list every micro-service, its instances, per-endpoint stats and schema."}
+            {scanned ? (
+              <>
+                Nothing answered <span className="font-mono">$SRV.PING</span> within{" "}
+                {SCAN_WINDOW_MS / 1000}s. This page only finds services built with the NATS{" "}
+                <span className="font-medium">micro</span> framework — those register themselves and
+                reply to <span className="font-mono">$SRV.*</span>. A plain subscriber, even one doing
+                request–reply, won&apos;t appear here. To try it against a real one, run{" "}
+                <span className="font-mono">nats micro serve demo</span>, then scan again.
+              </>
+            ) : (
+              "Send $SRV.PING / STATS / INFO / SCHEMA and list every micro-service, its instances, per-endpoint stats and schema."
+            )}
           </EmptyState>
         ) : (
           <ul className="space-y-2">

@@ -3,7 +3,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { ipc } from "@bindings";
 import type { ObjectInfoDto, ObjectProgress } from "@bindings";
+import { LIST_REFETCH_MS } from "../../lib/liveEvents";
 import { RequireConnection } from "../../components/RequireConnection";
+import { SplitPane } from "../../components/SplitPane";
 import { Badge, Button, EmptyState, Panel, SectionLabel, cx } from "../../components/ui";
 import { Select } from "../../components/Select";
 import { useConfirm } from "../../components/ConfirmDialog";
@@ -92,6 +94,7 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
   const buckets = useQuery({
     queryKey: bucketsKey(connId),
     queryFn: () => ipc.jetstream.listObjectBuckets({ connectionId: connId }),
+    refetchInterval: LIST_REFETCH_MS,
   });
   const bucketNames = (buckets.data?.buckets ?? []).map((b) => b.bucket);
 
@@ -104,9 +107,15 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
     queryKey: objectsKey(connId, bucket ?? ""),
     queryFn: () => ipc.jetstream.listObjects({ connectionId: connId, bucket: bucket ?? "" }),
     enabled: bucket !== null,
+    refetchInterval: LIST_REFETCH_MS,
   });
   const objectList = objects.data?.objects ?? [];
   const selectedObject = objectList.find((o) => o.name === selected) ?? null;
+  const isRefreshing = buckets.isFetching || objects.isFetching;
+  const refetchAll = (): void => {
+    void buckets.refetch();
+    if (bucket !== null) void objects.refetch();
+  };
 
   const fileRef = useRef<HTMLInputElement>(null);
   const upload = useMutation({
@@ -151,7 +160,7 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
   }
 
   return (
-    <div className="grid h-full gap-4 overflow-hidden p-4 lg:grid-cols-[1fr_300px]">
+    <SplitPane id="objectstore" className="h-full gap-4 p-4" initial={72} min={40} max={85} stackBelow={1024}>
       <div className="grid min-h-0 grid-rows-[auto_1fr] gap-3 overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <SectionLabel>Object Store{bucket ? ` — ${bucket} (${objectList.length})` : ""}</SectionLabel>
@@ -198,10 +207,11 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
               size="sm"
               variant="outline"
               icon="replay"
-              onClick={() => void objects.refetch()}
-              disabled={bucket === null || objects.isFetching}
+              iconClassName={isRefreshing ? "animate-spin" : undefined}
+              onClick={refetchAll}
+              disabled={isRefreshing}
             >
-              {objects.isFetching ? "…" : "Refresh"}
+              {isRefreshing ? "Refreshing…" : "Refresh"}
             </Button>
           </div>
         </div>
@@ -273,7 +283,7 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
           }}
         />
       </div>
-    </div>
+    </SplitPane>
   );
 }
 

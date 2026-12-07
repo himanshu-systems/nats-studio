@@ -2,7 +2,10 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ipc } from "@bindings";
 import type { MessageView, StoredMessageDto } from "@bindings";
+import { LIST_REFETCH_MS } from "../../lib/liveEvents";
+import { useJsTarget } from "../../lib/uiStore";
 import { RequireConnection } from "../../components/RequireConnection";
+import { SplitPane } from "../../components/SplitPane";
 import { Badge, Button, EmptyState, Panel, SectionLabel, cx } from "../../components/ui";
 import { Select } from "../../components/Select";
 import { ErrorNote } from "../../components/ErrorNote";
@@ -53,6 +56,7 @@ function Browser({ connId }: { connId: string }): JSX.Element {
   const streams = useQuery({
     queryKey: streamsKey(connId),
     queryFn: () => ipc.jetstream.listStreams({ connectionId: connId }),
+    refetchInterval: LIST_REFETCH_MS,
   });
   const streamNames = (streams.data?.streams ?? []).map((s) => s.config.name);
 
@@ -88,8 +92,18 @@ function Browser({ connId }: { connId: string }): JSX.Element {
     setStartSeq(seq);
     setSelected(null);
   };
+  // "Browse messages" from the Streams view.
+  useJsTarget("browser", (t) => {
+    setPickedStream(t.stream);
+    resetTo(1);
+  });
 
   const selectedMsg = messages.find((m) => m.seq === selected) ?? null;
+  const isRefreshing = streams.isFetching || page.isFetching;
+  const refetchAll = (): void => {
+    void streams.refetch();
+    if (stream !== null) void page.refetch();
+  };
 
   return (
     <div className="grid h-full grid-rows-[auto_1fr] gap-4 overflow-hidden p-4">
@@ -114,10 +128,11 @@ function Browser({ connId }: { connId: string }): JSX.Element {
             size="sm"
             variant="outline"
             icon="replay"
-            onClick={() => void page.refetch()}
-            disabled={stream === null || page.isFetching}
+            iconClassName={isRefreshing ? "animate-spin" : undefined}
+            onClick={refetchAll}
+            disabled={isRefreshing}
           >
-            {page.isFetching ? "Refreshing…" : "Refresh"}
+            {isRefreshing ? "Refreshing…" : "Refresh"}
           </Button>
           <Button
             size="sm"
@@ -148,7 +163,7 @@ function Browser({ connId }: { connId: string }): JSX.Element {
           This account has no JetStream streams to browse.
         </EmptyState>
       ) : (
-        <div className="grid min-h-0 gap-4 lg:grid-cols-[1fr_360px]">
+        <SplitPane id="browser" className="min-h-0 gap-4" initial={70} min={40} max={85} stackBelow={1024}>
           <Panel className="flex min-h-0 flex-col">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 p-2">
               <div className="flex items-center gap-1.5">
@@ -225,7 +240,7 @@ function Browser({ connId }: { connId: string }): JSX.Element {
               </Panel>
             )}
           </div>
-        </div>
+        </SplitPane>
       )}
     </div>
   );

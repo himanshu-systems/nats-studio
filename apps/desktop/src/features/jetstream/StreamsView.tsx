@@ -2,28 +2,33 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ipc, StreamDiscard, StreamRetention, StreamStorage } from "@bindings";
 import type { StreamConfigDto, StreamInfoDto } from "@bindings";
+import { LIST_REFETCH_MS } from "../../lib/liveEvents";
+import { useJsTarget, useUiStore } from "../../lib/uiStore";
 import { RequireConnection } from "../../components/RequireConnection";
-import { Badge, Button, EmptyState, Panel, SearchInput, SectionLabel, cx } from "../../components/ui";
+import { SplitPane } from "../../components/SplitPane";
+import { Badge, Button, EmptyState, IconButton, Panel, SearchInput, SectionLabel, cx } from "../../components/ui";
 import { Icon } from "../../components/Icon";
 import { Select } from "../../components/Select";
-import { TipLabel } from "../../components/InfoTip";
 import { useConfirm } from "../../components/ConfirmDialog";
 import { errorMessage } from "../messaging/message";
+import { fmtAge, fmtBytes, fmtCount, fmtDuration, parseCount, parseDuration, parseSize } from "./jsFormat";
+import { cliRecipe, streamApiConfig } from "./jsModel";
+import {
+  CodeBlock,
+  CopyButton,
+  DetailSection,
+  Drawer,
+  Field,
+  KV,
+  moveSelection,
+  SortHeader,
+  sortRows,
+  Tabs,
+  UsageBar,
+  type Sort,
+} from "./jsUi";
 
 const streamsKey = (connId: string): [string, string] => ["streams", connId];
-
-/** Format a byte count with binary units. */
-function fmtBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  const units = ["KiB", "MiB", "GiB", "TiB"];
-  let v = n / 1024;
-  let i = 0;
-  while (v >= 1024 && i < units.length - 1) {
-    v /= 1024;
-    i += 1;
-  }
-  return `${v.toFixed(1)} ${units[i]}`;
-}
 
 /** Parse an optional positive integer field; blank / non-positive -> undefined. */
 function parseOptInt(raw: string): number | undefined {
@@ -41,6 +46,16 @@ function parseSubjects(raw: string): string[] {
     .filter((s) => s.length > 0);
 }
 
+const RETENTION_LABEL: Record<StreamRetention, string> = {
+  [StreamRetention.Limits]: "Limits",
+  [StreamRetention.Interest]: "Interest",
+  [StreamRetention.WorkQueue]: "Work queue",
+};
+
+type Col = "name" | "subjects" | "messages" | "bytes" | "consumers" | "lastSeq";
+const TABS = ["Overview", "Config", "JSON", "CLI"] as const;
+type Tab = (typeof TABS)[number];
+
 export function StreamsView(): JSX.Element {
   return <RequireConnection>{(connId) => <Streams connId={connId} />}</RequireConnection>;
 }
@@ -51,6 +66,7 @@ function Streams({ connId }: { connId: string }): JSX.Element {
   const streams = useQuery({
     queryKey: streamsKey(connId),
     queryFn: () => ipc.jetstream.listStreams({ connectionId: connId }),
+    refetchInterval: LIST_REFETCH_MS,
   });
 
   const remove = useMutation({
@@ -58,8 +74,12 @@ function Streams({ connId }: { connId: string }): JSX.Element {
     onSettled: () => qc.invalidateQueries({ queryKey: streamsKey(connId) }),
   });
 
-  const [purgeTarget, setPurgeTarget] = useState<string | null>(null);
   const [q, setQ] = useState("");
+  const [sort, setSort] = useState<Sort<Col>>({ key: "name", dir: "asc" });
+  const [selected, setSelected] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [purgeTarget, setPurgeTarget] = useState<string | null>(null);
+  useJsTarget("streams", (t) => setSelected(t.stream));
 
   const items = streams.data?.streams ?? [];
   const needle = q.trim().toLowerCase();
@@ -69,68 +89,188 @@ function Streams({ connId }: { connId: string }): JSX.Element {
       : items.filter(
           (s) =>
             s.config.name.toLowerCase().includes(needle) ||
+            (s.config.description ?? "").toLowerCase().includes(needle) ||
             s.config.subjects.some((subj) => subj.toLowerCase().includes(needle)),
         );
+  const rows = sortRows(filtered, sort, (s, key) => {
+    switch (key) {
+      case "name":
+        return s.config.name;
+      case "subjects":
+        return s.config.subjects.join(",");
+      case "messages":
+        return s.state.messages ?? 0;
+      case "bytes":
+        return s.state.bytes ?? 0;
+      case "consumers":
+        return s.state.consumerCount ?? 0;
+      case "lastSeq":
+        return s.state.lastSeq ?? 0;
+    }
+  });
+  // Keep the selection while it exists; otherwise show the first row.
+  const current = rows.find((s) => s.config.name === selected) ?? rows[0] ?? null;
+
+  const askDelete = (s: StreamInfoDto): void => {
+    void confirm({
+      title: `Delete stream "${s.config.name}"?`,
+      description: "This cannot be undone.",
+      consequences: [
+        `All ${(s.state.messages ?? 0).toLocaleString()} stored message(s) will be permanently deleted.`,
+        `Its ${(s.state.consumerCount ?? 0).toLocaleString()} consumer(s) will be deleted along with it.`,
+      ],
+      confirmLabel: "Delete stream",
+      confirmIcon: "x",
+    }).then((ok) => {
+      if (ok) remove.mutate(s.config.name);
+    });
+  };
 
   return (
-    <div className="grid h-full grid-rows-[1fr] gap-4 overflow-auto p-4 lg:grid-cols-[1fr_340px]">
-      <div className="min-w-0 space-y-3">
-        <div className="flex items-center justify-between gap-3">
-          <SectionLabel>
-            Streams ({filtered.length}
-            {needle && ` / ${items.length}`})
-          </SectionLabel>
-          <Button
-            size="sm"
-            variant="outline"
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex flex-wrap items-center gap-3 border-b border-border bg-surface px-4 py-2.5">
+        <SectionLabel>
+          Streams {items.length > 0 && `(${needle ? `${filtered.length} / ` : ""}${items.length})`}
+        </SectionLabel>
+        <div className="w-full max-w-xs">
+          <SearchInput value={q} onChange={setQ} placeholder="Filter by name, subject, description…" />
+        </div>
+        <div className="ml-auto flex items-center gap-1.5">
+          <IconButton
             icon="replay"
+            label="Refresh"
+            className={streams.isFetching ? "[&_svg]:animate-spin" : undefined}
             onClick={() => void streams.refetch()}
             disabled={streams.isFetching}
-          >
-            {streams.isFetching ? "Refreshing…" : "Refresh"}
+          />
+          <Button size="sm" icon="plus" onClick={() => setCreating(true)}>
+            New stream
           </Button>
         </div>
-        <SearchInput value={q} onChange={setQ} placeholder="Search name or subject…" />
-
-        {streams.isError && (
-          <p className="text-xs text-danger">{errorMessage(streams.error)}</p>
-        )}
-
-        {items.length === 0 && !streams.isLoading ? (
-          <EmptyState icon="database" title="No streams">
-            This account has no JetStream streams yet. Create one with the form on the right.
-          </EmptyState>
-        ) : filtered.length === 0 ? (
-          <p className="px-1 py-6 text-center text-xs text-muted">No streams match “{q}”.</p>
-        ) : (
-          <ul className="space-y-2.5">
-            {filtered.map((s) => (
-              <StreamCard
-                key={s.config.name}
-                info={s}
-                onDelete={() => {
-                  void confirm({
-                    title: `Delete stream "${s.config.name}"?`,
-                    description: "This cannot be undone.",
-                    consequences: [
-                      `All ${s.state.messages.toLocaleString()} stored message(s) will be permanently deleted.`,
-                      `Its ${s.state.consumerCount.toLocaleString()} consumer(s) will be deleted along with it.`,
-                    ],
-                    confirmLabel: "Delete stream",
-                    confirmIcon: "x",
-                  }).then((ok) => {
-                    if (ok) remove.mutate(s.config.name);
-                  });
-                }}
-                onPurge={() => setPurgeTarget(s.config.name)}
-              />
-            ))}
-          </ul>
-        )}
-        {remove.isError && <p className="text-xs text-danger">{errorMessage(remove.error)}</p>}
       </div>
 
-      <CreateStreamForm connId={connId} />
+      {(streams.isError || remove.isError) && (
+        <p className="border-b border-border px-4 py-2 text-xs text-danger">
+          {errorMessage(streams.error ?? remove.error)}
+        </p>
+      )}
+
+      {items.length === 0 && !streams.isLoading ? (
+        <EmptyState
+          icon="database"
+          title="No streams"
+          action={
+            <Button icon="plus" onClick={() => setCreating(true)}>
+              New stream
+            </Button>
+          }
+        >
+          A stream stores the messages published to its subjects. Create one to start persisting traffic.
+        </EmptyState>
+      ) : (
+        <SplitPane id="streams-table" className="min-h-0 flex-1" initial={56} min={32} max={78} stackBelow={1024}>
+          <div
+            className="h-full min-h-0 overflow-auto outline-none"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              const next = moveSelection(
+                rows.map((r) => r.config.name),
+                current?.config.name ?? null,
+                e.key,
+              );
+              if (next !== (current?.config.name ?? null)) {
+                e.preventDefault();
+                setSelected(next);
+              }
+            }}
+          >
+            {rows.length === 0 ? (
+              <p className="px-4 py-8 text-center text-xs text-muted">No streams match “{q}”.</p>
+            ) : (
+              <table className="w-full min-w-[620px] text-left text-xs">
+                <thead className="sticky top-0 z-10 border-b border-border bg-surface">
+                  <tr>
+                    <SortHeader label="Name" col="name" sort={sort} onSort={setSort} className="pl-4" />
+                    <SortHeader label="Subjects" col="subjects" sort={sort} onSort={setSort} />
+                    <th className="px-2 py-2 font-medium text-faint">Type</th>
+                    <SortHeader label="Messages" col="messages" sort={sort} onSort={setSort} align="right" />
+                    <SortHeader label="Size" col="bytes" sort={sort} onSort={setSort} align="right" />
+                    <SortHeader label="Last seq" col="lastSeq" sort={sort} onSort={setSort} align="right" />
+                    <SortHeader label="Cons." col="consumers" sort={sort} onSort={setSort} align="right" className="pr-4" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((s) => {
+                    const active = current?.config.name === s.config.name;
+                    return (
+                      <tr
+                        key={s.config.name}
+                        onClick={() => setSelected(s.config.name)}
+                        aria-selected={active}
+                        className={cx(
+                          "cursor-pointer border-b border-border/50 transition-colors",
+                          active ? "bg-accent/10" : "hover:bg-surface-2/60",
+                        )}
+                      >
+                        <td className={cx("py-2 pl-4 pr-2 font-medium", active ? "text-accent" : "text-content")}>
+                          <span className="font-mono">{s.config.name}</span>
+                        </td>
+                        <td className="max-w-[220px] px-2 py-2 font-mono text-muted">
+                          <span className="block truncate" title={s.config.subjects.join("\n")}>
+                            {s.config.subjects[0] ?? "—"}
+                            {s.config.subjects.length > 1 && (
+                              <span className="text-faint"> +{s.config.subjects.length - 1}</span>
+                            )}
+                          </span>
+                        </td>
+                        <td className="whitespace-nowrap px-2 py-2 text-muted">
+                          {s.config.storage === StreamStorage.Memory ? (
+                            <span className="text-warning">mem</span>
+                          ) : (
+                            "file"
+                          )}
+                          <span className="text-faint"> · </span>
+                          {RETENTION_LABEL[s.config.retention] ?? s.config.retention}
+                        </td>
+                        <td className="px-2 py-2 text-right font-mono tabular-nums text-content" title={(s.state.messages ?? 0).toLocaleString()}>
+                          {fmtCount(s.state.messages ?? 0)}
+                        </td>
+                        <td className="px-2 py-2 text-right font-mono tabular-nums text-muted">{fmtBytes(s.state.bytes ?? 0)}</td>
+                        <td className="px-2 py-2 text-right font-mono tabular-nums text-muted">
+                          {(s.state.lastSeq ?? 0).toLocaleString()}
+                        </td>
+                        <td className="py-2 pl-2 pr-4 text-right font-mono tabular-nums text-muted">{s.state.consumerCount ?? 0}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </div>
+
+          {current ? (
+            <StreamDetail
+              key={current.config.name}
+              info={current}
+              onPurge={() => setPurgeTarget(current.config.name)}
+              onDelete={() => askDelete(current)}
+            />
+          ) : (
+            <div />
+          )}
+        </SplitPane>
+      )}
+
+      <Drawer title="New stream" open={creating} onClose={() => setCreating(false)}>
+        <CreateStreamForm
+          connId={connId}
+          existing={items.map((s) => s.config.name)}
+          onCreated={(name) => {
+            setCreating(false);
+            setSelected(name);
+          }}
+        />
+      </Drawer>
 
       {purgeTarget !== null && (
         <PurgeModal
@@ -147,129 +287,208 @@ function Streams({ connId }: { connId: string }): JSX.Element {
   );
 }
 
-function StreamCard({
-  info,
-  onDelete,
-  onPurge,
-}: {
-  info: StreamInfoDto;
-  onDelete: () => void;
-  onPurge: () => void;
-}): JSX.Element {
-  const { config, state } = info;
+function StreamDetail(props: { info: StreamInfoDto; onPurge: () => void; onDelete: () => void }): JSX.Element {
+  const { config, state } = props.info;
+  const openJetStream = useUiStore((s) => s.openJetStream);
+  const [tab, setTab] = useState<Tab>("Overview");
+  const api = streamApiConfig(config);
+  const limit = (v?: number): string | undefined => (v && v > 0 ? undefined : "unlimited");
+
   return (
-    <Panel className="p-4">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="truncate text-sm font-medium text-content">{config.name}</span>
+    <div className="flex h-full min-h-0 flex-col border-l border-border bg-surface">
+      <div className="space-y-2 px-4 pb-3 pt-3">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1">
+              <h2 className="truncate font-mono text-base font-semibold text-content">{config.name}</h2>
+              <CopyButton text={config.name} label="Copy stream name" />
+            </div>
+            {config.description && <p className="text-xs text-muted">{config.description}</p>}
+          </div>
+          <div className="flex shrink-0 flex-wrap justify-end gap-1">
             <Badge tone={config.storage === StreamStorage.Memory ? "warning" : "neutral"}>
               {config.storage === StreamStorage.Memory ? "Memory" : "File"}
             </Badge>
-            <Badge tone="accent">{config.retention}</Badge>
-          </div>
-          <div className="mt-1 truncate font-mono text-xs text-muted">
-            {config.subjects.length > 0 ? config.subjects.join(", ") : "(no subjects)"}
+            <Badge tone="accent">{RETENTION_LABEL[config.retention] ?? config.retention}</Badge>
+            <Badge tone="neutral">R{config.numReplicas || 1}</Badge>
+            {props.info.cluster && <Badge tone="neutral">{props.info.cluster}</Badge>}
           </div>
         </div>
-        <div className="flex shrink-0 gap-1.5">
-          <Button size="sm" variant="outline" icon="trash" onClick={onPurge}>
-            Purge
+        <div className="flex flex-wrap gap-1.5">
+          <Button size="sm" variant="outline" icon="inbox" onClick={() => openJetStream({ view: "browser", stream: config.name })}>
+            Browse messages
           </Button>
-          <Button size="sm" variant="danger" icon="x" onClick={onDelete} aria-label="Delete stream" />
+          <Button size="sm" variant="outline" icon="users" onClick={() => openJetStream({ view: "consumers", stream: config.name })}>
+            Consumers ({state.consumerCount ?? 0})
+          </Button>
+          <div className="ml-auto flex gap-1.5">
+            <Button size="sm" variant="outline" icon="trash" onClick={props.onPurge}>
+              Purge
+            </Button>
+            <Button size="sm" variant="danger" icon="x" onClick={props.onDelete}>
+              Delete
+            </Button>
+          </div>
         </div>
       </div>
-      <dl className="mt-3 grid grid-cols-4 gap-x-4 gap-y-1 border-t border-border/60 pt-3 text-xs">
-        <Metric label="Messages" value={state.messages.toLocaleString()} />
-        <Metric label="Bytes" value={fmtBytes(state.bytes)} />
-        <Metric label="Subjects" value={state.numSubjects.toLocaleString()} />
-        <Metric label="Consumers" value={state.consumerCount.toLocaleString()} />
-      </dl>
-    </Panel>
-  );
-}
 
-function Metric({ label, value }: { label: string; value: string }): JSX.Element {
-  return (
-    <div className="min-w-0">
-      <dt className="text-muted">{label}</dt>
-      <dd className="truncate font-medium tabular-nums text-content">{value}</dd>
+      <Tabs tabs={TABS} value={tab} onChange={setTab} />
+
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
+        {tab === "Overview" && (
+          <>
+            <DetailSection title="Usage">
+              <UsageBar label="Messages" used={state.messages ?? 0} limit={config.maxMessages} fmt={(n) => n.toLocaleString()} />
+              <UsageBar label="Size" used={state.bytes ?? 0} limit={config.maxBytes} fmt={fmtBytes} />
+            </DetailSection>
+            <DetailSection title="State">
+              <KV
+                rows={[
+                  ["Sequence", `#${(state.firstSeq ?? 0).toLocaleString()} → #${(state.lastSeq ?? 0).toLocaleString()}`],
+                  ["Deleted", (state.numDeleted ?? 0).toLocaleString(), "Messages removed from the middle of the sequence range (interior deletes)."],
+                  ["Unique subjects", (state.numSubjects ?? 0).toLocaleString()],
+                  ["Consumers", (state.consumerCount ?? 0).toLocaleString()],
+                  [
+                    "Created",
+                    <span key="c" title={props.info.createdRfc3339}>
+                      {fmtAge(props.info.createdRfc3339)}
+                    </span>,
+                  ],
+                ]}
+              />
+            </DetailSection>
+            <DetailSection title="Subjects">
+              <div className="flex flex-wrap gap-1.5">
+                {config.subjects.map((s) => (
+                  <span key={s} className="inline-flex items-center rounded-md border border-border bg-surface-2 pl-2 font-mono text-[11px] text-content">
+                    {s}
+                    <CopyButton text={s} label={`Copy ${s}`} />
+                  </span>
+                ))}
+              </div>
+            </DetailSection>
+          </>
+        )}
+
+        {tab === "Config" && (
+          <KV
+            rows={[
+              ["Subjects", config.subjects.join(", ") || "—"],
+              ["Retention", RETENTION_LABEL[config.retention] ?? config.retention],
+              ["Storage", config.storage],
+              ["Discard", config.discard === StreamDiscard.New ? "new (reject when full)" : "old (drop oldest when full)"],
+              ["Replicas", String(config.numReplicas || 1)],
+              ["Max messages", limit(config.maxMessages) ?? config.maxMessages!.toLocaleString()],
+              ["Max bytes", limit(config.maxBytes) ?? fmtBytes(config.maxBytes!)],
+              ["Max age", limit(config.maxAgeMs) ?? fmtDuration(config.maxAgeMs!)],
+              ["Max message size", limit(config.maxMessageSize) ?? fmtBytes(config.maxMessageSize!)],
+              ["Duplicate window", config.duplicateWindowMs ? fmtDuration(config.duplicateWindowMs) : "server default"],
+              ["Description", config.description || "—"],
+              ["Cluster", props.info.cluster ?? "—"],
+            ]}
+          />
+        )}
+
+        {tab === "JSON" && (
+          <>
+            <CodeBlock
+              code={JSON.stringify(api, null, 2)}
+              note={
+                <>
+                  Config in JetStream API format: what <span className="font-mono">$JS.API.STREAM.CREATE</span> and{" "}
+                  <span className="font-mono">nats stream add --config</span> accept.
+                </>
+              }
+            />
+            <CodeBlock code={JSON.stringify(state, null, 2)} note="State snapshot (as reported by the server)." />
+          </>
+        )}
+
+        {tab === "CLI" && (
+          <CodeBlock
+            code={cliRecipe("stream", `${config.name}.json`, api)}
+            note="Recreates this stream on another server or account with the nats CLI."
+          />
+        )}
+      </div>
     </div>
   );
 }
 
-function CreateStreamForm({ connId }: { connId: string }): JSX.Element {
+const NAME_RE = /^[^\s.*>/\\]+$/;
+
+function CreateStreamForm(props: { connId: string; existing: string[]; onCreated: (name: string) => void }): JSX.Element {
   const qc = useQueryClient();
   const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
   const [subjectsRaw, setSubjectsRaw] = useState("");
   const [storage, setStorage] = useState<StreamStorage>(StreamStorage.File);
   const [retention, setRetention] = useState<StreamRetention>(StreamRetention.Limits);
+  const [discard, setDiscard] = useState<StreamDiscard>(StreamDiscard.Old);
+  const [replicas, setReplicas] = useState("1");
   const [maxMessages, setMaxMessages] = useState("");
   const [maxBytes, setMaxBytes] = useState("");
-  const [maxAgeSec, setMaxAgeSec] = useState("");
+  const [maxAge, setMaxAge] = useState("");
+  const [maxMsgSize, setMaxMsgSize] = useState("");
+  const [dupWindow, setDupWindow] = useState("");
 
   const create = useMutation({
-    mutationFn: (config: StreamConfigDto) =>
-      ipc.jetstream.createStream({ connectionId: connId, config }),
-    onSuccess: () => {
-      setName("");
-      setSubjectsRaw("");
-      setMaxMessages("");
-      setMaxBytes("");
-      setMaxAgeSec("");
-      void qc.invalidateQueries({ queryKey: streamsKey(connId) });
+    mutationFn: (config: StreamConfigDto) => ipc.jetstream.createStream({ connectionId: props.connId, config }),
+    onSuccess: (_d, config) => {
+      void qc.invalidateQueries({ queryKey: streamsKey(props.connId) });
+      props.onCreated(config.name);
     },
   });
 
+  const trimmed = name.trim();
+  const nameError =
+    trimmed === ""
+      ? null
+      : !NAME_RE.test(trimmed)
+        ? "No spaces, dots, *, >, / or \\."
+        : props.existing.includes(trimmed)
+          ? "A stream with this name already exists."
+          : null;
   const subjects = parseSubjects(subjectsRaw);
-  const ageSec = parseOptInt(maxAgeSec);
+  const nMsgs = parseCount(maxMessages);
+  const nBytes = parseSize(maxBytes);
+  const nAge = parseDuration(maxAge);
+  const nMsgSize = parseSize(maxMsgSize);
+  const nDup = parseDuration(dupWindow);
+  const bad = (v: number | undefined | null, what: string): string | null => (v === null ? `Not a valid ${what}.` : null);
 
-  const submit = (): void => {
-    const config: StreamConfigDto = {
-      name: name.trim(),
-      subjects,
-      storage,
-      retention,
-      discard: StreamDiscard.Old,
-      maxMessages: parseOptInt(maxMessages),
-      maxBytes: parseOptInt(maxBytes),
-      maxAgeMs: ageSec === undefined ? undefined : ageSec * 1000,
-      maxMessageSize: undefined,
-      numReplicas: 1,
-      duplicateWindowMs: undefined,
-      description: undefined,
-    };
-    create.mutate(config);
+  const config: StreamConfigDto = {
+    name: trimmed,
+    subjects,
+    storage,
+    retention,
+    discard,
+    maxMessages: nMsgs ?? undefined,
+    maxBytes: nBytes ?? undefined,
+    maxAgeMs: nAge ?? undefined,
+    maxMessageSize: nMsgSize ?? undefined,
+    numReplicas: Number(replicas),
+    duplicateWindowMs: nDup ?? undefined,
+    description: description.trim() || undefined,
   };
-
-  const canSubmit = name.trim() !== "" && subjects.length > 0 && !create.isPending;
+  const valid =
+    trimmed !== "" &&
+    nameError === null &&
+    subjects.length > 0 &&
+    [nMsgs, nBytes, nAge, nMsgSize, nDup].every((v) => v !== null);
 
   return (
-    <Panel className="h-fit space-y-3 p-4">
-      <SectionLabel>Create stream</SectionLabel>
-      <label className="block space-y-1.5">
-        <TipLabel tip="Unique stream name. Letters, digits, dash or underscore; no spaces or dots.">
-          Name
-        </TipLabel>
-        <input
-          className="field"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="ORDERS"
-        />
-      </label>
-      <label className="block space-y-1.5">
-        <TipLabel
-          tip={
-            <>
-              Which subjects this stream captures. Wildcards: <code className="font-mono">*</code> =
-              one token, <code className="font-mono">&gt;</code> = the rest (e.g.{" "}
-              <code className="font-mono">orders.&gt;</code>).
-            </>
-          }
-        >
-          Subjects (comma or newline separated)
-        </TipLabel>
+    <form
+      className="space-y-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (valid) create.mutate(config);
+      }}
+    >
+      <Field label="Name" error={nameError} hint="Unique per account, e.g. ORDERS.">
+        <input className="field font-mono" value={name} onChange={(e) => setName(e.target.value)} placeholder="ORDERS" autoFocus spellCheck={false} />
+      </Field>
+      <Field label="Subjects" hint={<>One per line or comma separated. Wildcards: <span className="font-mono">*</span> one token, <span className="font-mono">&gt;</span> the rest.</>}>
         <textarea
           className="field-mono min-h-[64px]"
           value={subjectsRaw}
@@ -277,12 +496,13 @@ function CreateStreamForm({ connId }: { connId: string }): JSX.Element {
           placeholder={"orders.>\norders.eu.*"}
           spellCheck={false}
         />
-      </label>
+      </Field>
+      <Field label="Description (optional)">
+        <input className="field" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Order lifecycle events" />
+      </Field>
+
       <div className="grid grid-cols-2 gap-3">
-        <label className="block space-y-1.5">
-          <TipLabel tip="File = messages persist on disk (durable). Memory = kept in RAM only (fast, but cleared when the server restarts).">
-            Storage
-          </TipLabel>
+        <Field label="Storage" hint={storage === StreamStorage.Memory ? "Lost on server restart." : "Persisted to disk."}>
           <Select
             value={storage}
             onChange={(v) => setStorage(v as StreamStorage)}
@@ -291,73 +511,81 @@ function CreateStreamForm({ connId }: { connId: string }): JSX.Element {
               { value: StreamStorage.Memory, label: "Memory" },
             ]}
           />
-        </label>
-        <label className="block space-y-1.5">
-          <TipLabel
-            tip={
-              <>
-                Limits — keep messages until a max (age / size / count) is hit. Interest — keep only
-                while a consumer is subscribed. Work Queue — each message is delivered to exactly one
-                consumer, then removed.
-              </>
-            }
-          >
-            Retention
-          </TipLabel>
+        </Field>
+        <Field
+          label="Retention"
+          hint={
+            retention === StreamRetention.Limits
+              ? "Keep until a limit is hit."
+              : retention === StreamRetention.Interest
+                ? "Keep while consumers still need it."
+                : "Each message goes to one consumer, then is removed."
+          }
+        >
           <Select
             value={retention}
             onChange={(v) => setRetention(v as StreamRetention)}
             options={[
               { value: StreamRetention.Limits, label: "Limits" },
               { value: StreamRetention.Interest, label: "Interest" },
-              { value: StreamRetention.WorkQueue, label: "Work Queue" },
+              { value: StreamRetention.WorkQueue, label: "Work queue" },
             ]}
           />
-        </label>
+        </Field>
+        <Field label="When full" hint={discard === StreamDiscard.Old ? "Drop the oldest messages." : "Reject new publishes."}>
+          <Select
+            value={discard}
+            onChange={(v) => setDiscard(v as StreamDiscard)}
+            options={[
+              { value: StreamDiscard.Old, label: "Discard old" },
+              { value: StreamDiscard.New, label: "Discard new" },
+            ]}
+          />
+        </Field>
+        <Field label="Replicas" hint="More than 1 needs a cluster.">
+          <Select
+            value={replicas}
+            onChange={setReplicas}
+            options={["1", "3", "5"].map((r) => ({ value: r, label: `R${r}` }))}
+          />
+        </Field>
       </div>
-      <div className="grid grid-cols-3 gap-3">
-        <label className="block space-y-1.5">
-          <TipLabel tip="Max number of messages to keep. When exceeded, the oldest are discarded. Blank = unlimited (∞).">
-            Max msgs
-          </TipLabel>
-          <input
-            className="field tabular-nums"
-            value={maxMessages}
-            onChange={(e) => setMaxMessages(e.target.value)}
-            placeholder="∞"
-            inputMode="numeric"
-          />
-        </label>
-        <label className="block space-y-1.5">
-          <TipLabel tip="Max total size (bytes) the stream may use. Oldest messages are discarded past this. Blank = unlimited (∞).">
-            Max bytes
-          </TipLabel>
-          <input
-            className="field tabular-nums"
-            value={maxBytes}
-            onChange={(e) => setMaxBytes(e.target.value)}
-            placeholder="∞"
-            inputMode="numeric"
-          />
-        </label>
-        <label className="block space-y-1.5">
-          <TipLabel tip="Delete messages older than this many seconds (message TTL). Blank = keep forever (∞).">
-            Max age (s)
-          </TipLabel>
-          <input
-            className="field tabular-nums"
-            value={maxAgeSec}
-            onChange={(e) => setMaxAgeSec(e.target.value)}
-            placeholder="∞"
-            inputMode="numeric"
-          />
-        </label>
+
+      <div className="space-y-3 rounded-lg border border-border p-3">
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-faint">Limits (blank = unlimited)</span>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Max messages" error={bad(nMsgs, "count")}>
+            <input className="field font-mono" value={maxMessages} onChange={(e) => setMaxMessages(e.target.value)} placeholder="1_000_000" />
+          </Field>
+          <Field label="Max size" error={bad(nBytes, "size")}>
+            <input className="field font-mono" value={maxBytes} onChange={(e) => setMaxBytes(e.target.value)} placeholder="10GiB" />
+          </Field>
+          <Field label="Max age" error={bad(nAge, "duration")}>
+            <input className="field font-mono" value={maxAge} onChange={(e) => setMaxAge(e.target.value)} placeholder="7d" />
+          </Field>
+          <Field label="Max message size" error={bad(nMsgSize, "size")}>
+            <input className="field font-mono" value={maxMsgSize} onChange={(e) => setMaxMsgSize(e.target.value)} placeholder="1MiB" />
+          </Field>
+          <Field label="Duplicate window" error={bad(nDup, "duration")} hint="Dedupe by Nats-Msg-Id. Default 2m.">
+            <input className="field font-mono" value={dupWindow} onChange={(e) => setDupWindow(e.target.value)} placeholder="2m" />
+          </Field>
+        </div>
       </div>
-      <Button icon="plus" className="w-full" onClick={submit} disabled={!canSubmit}>
+
+      <details className="rounded-lg border border-border">
+        <summary className="cursor-pointer select-none px-3 py-2 text-xs font-medium text-muted hover:text-content">
+          Preview as JSON / CLI
+        </summary>
+        <div className="space-y-3 border-t border-border p-3">
+          <CodeBlock code={cliRecipe("stream", `${trimmed || "STREAM"}.json`, streamApiConfig(config))} />
+        </div>
+      </details>
+
+      {create.isError && <p className="text-xs text-danger">{errorMessage(create.error)}</p>}
+      <Button type="submit" icon="plus" className="w-full" disabled={!valid || create.isPending}>
         {create.isPending ? "Creating…" : "Create stream"}
       </Button>
-      {create.isError && <p className="text-xs text-danger">{errorMessage(create.error)}</p>}
-    </Panel>
+    </form>
   );
 }
 

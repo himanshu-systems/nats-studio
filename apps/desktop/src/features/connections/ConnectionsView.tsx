@@ -11,6 +11,7 @@ import {
   type TlsConfig,
 } from "@bindings";
 import { CONNECTIONS_KEY, PROFILES_KEY } from "../../lib/liveEvents";
+import { SplitPane } from "../../components/SplitPane";
 import { useActiveConnection } from "../../lib/activeConnection";
 import { Badge, Button, EmptyState, Panel, SectionLabel, StatusDot, statusMeta, cx } from "../../components/ui";
 import { Icon } from "../../components/Icon";
@@ -24,10 +25,10 @@ type AuthKind = "none" | "userPassword" | "token";
 /** Global connection management: profiles (left) and live connections (right). */
 export function ConnectionsView(): JSX.Element {
   return (
-    <div className="grid h-full min-h-0 grid-cols-[minmax(340px,400px)_1fr] divide-x divide-border">
+    <SplitPane id="connections" className="h-full" initial={32} min={22} max={60}>
       <ProfilesPanel />
       <ConnectionsPanel />
-    </div>
+    </SplitPane>
   );
 }
 
@@ -59,8 +60,18 @@ function ProfilesPanel(): JSX.Element {
 
   return (
     <section className="flex min-h-0 flex-col bg-surface">
-      <div className="px-4 pt-4">
+      <div className="flex items-center justify-between px-4 pt-4">
         <SectionLabel>Connection profiles</SectionLabel>
+        <Button
+          size="sm"
+          variant="outline"
+          icon="replay"
+          iconClassName={profiles.isFetching ? "animate-spin" : undefined}
+          onClick={() => void profiles.refetch()}
+          disabled={profiles.isFetching}
+        >
+          {profiles.isFetching ? "Refreshing…" : "Refresh"}
+        </Button>
       </div>
       <div className="min-h-0 flex-1 space-y-2 overflow-auto p-4">
         {profiles.data?.profiles.length === 0 && (
@@ -366,8 +377,18 @@ function ConnectionsPanel(): JSX.Element {
 
   return (
     <section className="flex min-h-0 flex-col">
-      <div className="px-4 pt-4">
+      <div className="flex items-center justify-between px-4 pt-4">
         <SectionLabel>Active connections</SectionLabel>
+        <Button
+          size="sm"
+          variant="outline"
+          icon="replay"
+          iconClassName={connections.isFetching ? "animate-spin" : undefined}
+          onClick={() => void connections.refetch()}
+          disabled={connections.isFetching}
+        >
+          {connections.isFetching ? "Refreshing…" : "Refresh"}
+        </Button>
       </div>
       <div className="min-h-0 flex-1 space-y-2.5 overflow-auto p-4">
         {items.length === 0 ? (
