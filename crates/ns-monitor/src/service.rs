@@ -26,9 +26,16 @@ impl MonitorService {
         Ok(wire.into())
     }
 
-    /// GET `{base_url}/connz` — the server's current client connections.
-    pub async fn connz(&self, base_url: &str) -> Result<ConnzDto, MonitorError> {
-        let wire: ConnzWire = self.get_json(base_url, "connz").await?;
+    /// GET `{base_url}/connz` — the server's current client connections. With
+    /// `details`, also each connection's subscriptions and account/user
+    /// (`subs=1&auth=1`), which the server otherwise omits.
+    pub async fn connz(&self, base_url: &str, details: bool) -> Result<ConnzDto, MonitorError> {
+        let path = if details {
+            "connz?subs=1&auth=1"
+        } else {
+            "connz"
+        };
+        let wire: ConnzWire = self.get_json(base_url, path).await?;
         Ok(wire.into())
     }
 
@@ -124,6 +131,15 @@ struct ConnInfoWire {
     lang: Option<String>,
     version: Option<String>,
     uptime: String,
+    rtt: Option<String>,
+    start: Option<String>,
+    last_activity: Option<String>,
+    idle: Option<String>,
+    tls_version: Option<String>,
+    pending_bytes: u64,
+    account: Option<String>,
+    authorized_user: Option<String>,
+    subscriptions_list: Vec<String>,
 }
 
 impl From<ConnInfoWire> for ConnInfoDto {
@@ -142,6 +158,15 @@ impl From<ConnInfoWire> for ConnInfoDto {
             lang: w.lang,
             version: w.version,
             uptime: w.uptime,
+            rtt: w.rtt,
+            start: w.start,
+            last_activity: w.last_activity,
+            idle: w.idle,
+            tls_version: w.tls_version,
+            pending_bytes: w.pending_bytes,
+            account: w.account,
+            authorized_user: w.authorized_user,
+            subscriptions_list: w.subscriptions_list,
         }
     }
 }
@@ -217,6 +242,41 @@ mod tests {
         assert_eq!(c.port, 52344);
         assert_eq!(c.subscriptions, 2);
         assert_eq!(c.lang.as_deref(), Some("rust"));
+    }
+
+    #[test]
+    fn connz_details_fields_map_through() {
+        // Shape of a `/connz?subs=1&auth=1` entry for a micro-service instance.
+        let json = r#"{
+            "num_connections": 1,
+            "total": 1,
+            "connections": [{
+                "cid": 9, "kind": "Client", "type": "nats",
+                "ip": "10.0.0.7", "port": 40122, "name": "orders-svc",
+                "start": "2026-12-07T10:00:00Z", "last_activity": "2026-12-07T10:05:00Z",
+                "rtt": "312µs", "uptime": "5m", "idle": "2s", "pending_bytes": 64,
+                "in_msgs": 1, "out_msgs": 2, "in_bytes": 3, "out_bytes": 4,
+                "subscriptions": 2, "lang": "go", "version": "1.37.0",
+                "tls_version": "1.3", "account": "APP", "authorized_user": "orders",
+                "subscriptions_list": ["$SRV.PING.orders.ABC123", "orders.create"]
+            }]
+        }"#;
+        let dto: ConnzDto = serde_json::from_str::<ConnzWire>(json).unwrap().into();
+        let c = &dto.connections[0];
+        assert_eq!(c.rtt.as_deref(), Some("312µs"));
+        assert_eq!(c.start.as_deref(), Some("2026-12-07T10:00:00Z"));
+        assert_eq!(c.idle.as_deref(), Some("2s"));
+        assert_eq!(c.pending_bytes, 64);
+        assert_eq!(c.tls_version.as_deref(), Some("1.3"));
+        assert_eq!(c.account.as_deref(), Some("APP"));
+        assert_eq!(c.authorized_user.as_deref(), Some("orders"));
+        assert_eq!(
+            c.subscriptions_list,
+            vec![
+                "$SRV.PING.orders.ABC123".to_owned(),
+                "orders.create".to_owned()
+            ]
+        );
     }
 
     #[test]

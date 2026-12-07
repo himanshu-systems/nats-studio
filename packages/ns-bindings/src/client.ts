@@ -46,6 +46,7 @@ import type {
   ListStreamsRequest,
   ListStreamsResponse,
   MessageView,
+  ConnzRequest,
   MonitorRequest,
   ObjectCreateBucketRequest,
   ObjectInfoDto,
@@ -241,7 +242,7 @@ export const ipc = {
   },
   monitor: {
     varz: (req: MonitorRequest) => call<VarzDto>("monitor_varz", req),
-    connz: (req: MonitorRequest) => call<ConnzDto>("monitor_connz", req),
+    connz: (req: ConnzRequest) => call<ConnzDto>("monitor_connz", req),
   },
 };
 

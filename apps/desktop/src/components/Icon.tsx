@@ -170,6 +170,15 @@ const ICONS: Record<string, ReactNode> = {
   ),
   plus: <path d="M12 5 v14 M5 12 h14" />,
   x: <path d="M6 6 L18 18 M18 6 L6 18" />,
+  // Window controls (frameless Linux title bar).
+  "win-minimize": <path d="M6 12 h12" />,
+  "win-maximize": <rect x="6" y="6" width="12" height="12" rx="1.5" />,
+  "win-restore": (
+    <>
+      <rect x="5" y="9" width="10" height="10" rx="1.5" />
+      <path d="M9 9 V6.5 A1.5 1.5 0 0 1 10.5 5 H17.5 A1.5 1.5 0 0 1 19 6.5 V13.5 A1.5 1.5 0 0 1 17.5 15 H15" />
+    </>
+  ),
   trash: <path d="M4 7 h16 M9 7 V5 a1 1 0 0 1 1-1 h4 a1 1 0 0 1 1 1 v2 M6 7 l1 13 a1 1 0 0 0 1 1 h8 a1 1 0 0 0 1-1 l1-13" />,
   check: <path d="M4 12 l5 5 L20 6" />,
   copy: (
