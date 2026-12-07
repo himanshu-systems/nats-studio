@@ -60,6 +60,28 @@ jobs:
       - name: Install frontend deps
         run: pnpm install --frozen-lockfile
 
+      # The release text is this version's section of CHANGELOG.md, so the
+      # notes on GitHub always match the changelog in the tagged commit.
+      - name: Release notes from CHANGELOG.md
+        id: notes
+        shell: bash
+        run: |
+          version=$(node -p "require('./apps/desktop/src-tauri/tauri.conf.json').version")
+          notes=$(awk -v v="$version" '
+            $0 ~ "^## \\[" v "\\]" { found = 1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' CHANGELOG.md)
+          if [ -z "$(printf '%s' "$notes" | tr -d '[:space:]')" ]; then
+            echo "::error::CHANGELOG.md has no '## [$version]' section"
+            exit 1
+          fi
+          {
+            echo "body<<__NOTES_EOF__"
+            printf '%s\n' "$notes"
+            echo "__NOTES_EOF__"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Build + bundle + attach to release
         uses: tauri-apps/tauri-action@v1
         env:
@@ -92,4 +114,8 @@ jobs:
 
             > Builds are not code-signed yet, so Windows SmartScreen / macOS Gatekeeper
             > may warn on first launch. See the README for the one-time workaround.
+
+            ## What's new
+
+            ${{ steps.notes.outputs.body }}
           args: ${{ matrix.args }}
