@@ -7,6 +7,13 @@ All notable changes to this project are documented here. Format follows
 ## [Unreleased]
 
 ### Added
+- **Services shows where every instance runs.** Each micro-service instance
+  is matched to the client connection hosting it, with its client name, IP
+  and port, account and user, client library, RTT, connected time, idle time
+  and message counts. Each endpoint also lists every connection subscribed
+  to its subject, including plain or wildcard listeners. The details come
+  from the server's monitoring port (`/connz?subs=1&auth=1`); if that can't
+  be reached, the page says so and points to the Monitoring URL setting.
 - Every split view is resizable: drag the divider between the panes in Live
   Tail, Sessions, Message Browser, Publisher, Request/Reply, Streams,
   Consumers, Key-Value, Object Store, and Connections. The nav sidebar

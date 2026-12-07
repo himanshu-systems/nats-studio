@@ -55,6 +55,23 @@ export interface ConnInfoDto {
 	lang?: string;
 	version?: string;
 	uptime: string;
+	/** Round-trip time the server last measured to this client, e.g. `"1.2ms"`. */
+	rtt?: string;
+	/** When the connection was established (RFC 3339). */
+	start?: string;
+	/** When the server last saw traffic on it (RFC 3339). */
+	lastActivity?: string;
+	/** Time since that last activity, e.g. `"4s"`. */
+	idle?: string;
+	tlsVersion?: string;
+	/** Bytes queued on the server, waiting to be written to this client. */
+	pendingBytes: number;
+	/** Only with `ConnzRequest.details`: the NATS account the client is bound to. */
+	account?: string;
+	/** Only with `ConnzRequest.details`: the user it authenticated as. */
+	authorizedUser?: string;
+	/** Only with `ConnzRequest.details`: every subject it subscribes to. */
+	subscriptionsList: string[];
 }
 
 export interface ConnectRequest {
@@ -180,6 +197,18 @@ export interface ConnzDto {
 	numConnections: number;
 	total: number;
 	connections: ConnInfoDto[];
+}
+
+/** Request for `/connz`. */
+export interface ConnzRequest {
+	baseUrl: string;
+	/**
+	 * Also return each connection's subscription subjects and its account /
+	 * authorized user (`/connz?subs=1&auth=1`). Heavier, so off by default;
+	 * the Services view needs it to tell which connection hosts which
+	 * micro-service instance.
+	 */
+	details?: boolean;
 }
 
 /**
