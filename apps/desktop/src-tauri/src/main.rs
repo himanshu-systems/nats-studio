@@ -29,6 +29,18 @@ fn main() {
             let log_store = ns_telemetry::init_telemetry(10_000).map_err(|e| e.to_string())?;
             tracing::info!("starting NATS Studio");
 
+            // Linux: drop the native (GTK) title bar, which duplicates our own
+            // TopBar and costs ~40px of height. The TopBar becomes the drag region
+            // and draws minimize / maximize / close (it shows them whenever the
+            // window reports it is undecorated). tao keeps undecorated windows
+            // resizable from their edges on Linux. Config windows already exist
+            // here but nothing has been painted yet, so the bar never flashes.
+            // macOS and Windows keep their native decorations.
+            #[cfg(target_os = "linux")]
+            if let Some(window) = app.get_webview_window("main") {
+                window.set_decorations(false)?;
+            }
+
             // Composition root: build the service registry (opens the DB, etc.).
             let handle = app.handle().clone();
             let app_state = tauri::async_runtime::block_on(state::build_state(&handle, log_store))

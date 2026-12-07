@@ -3,28 +3,73 @@ import { ConnectionStatus } from "@bindings";
 import { useUiStore } from "../lib/uiStore";
 import { useActiveConnection } from "../lib/activeConnection";
 import { useTheme } from "../lib/theme";
+import { useWindowChrome, windowActions } from "../lib/windowChrome";
 import { findNavItem } from "../nav";
 import { Icon } from "./Icon";
 import { cx, IconButton, StatusDot, statusMeta } from "./ui";
 
-/** Top bar: sidebar toggle, view title, connection switcher, theme toggle. */
+/**
+ * Top bar: sidebar toggle, view title, connection switcher, theme toggle.
+ *
+ * When the window is frameless (Linux — see `main.rs`) it doubles as the title
+ * bar: the empty/title area drags the window (double-click maximizes) and
+ * minimize / maximize / close are drawn at the right. Tauri v2 only honours
+ * `data-tauri-drag-region` on the element itself, so every non-interactive
+ * piece of the title area carries it; buttons deliberately don't.
+ */
 export function TopBar(): JSX.Element {
   const view = useUiStore((s) => s.view);
   const toggleSidebar = useUiStore((s) => s.toggleSidebar);
   const item = findNavItem(view);
+  const { frameless, maximized } = useWindowChrome();
+  const drag = frameless ? { "data-tauri-drag-region": true } : {};
 
   return (
-    <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border bg-surface px-3">
+    <header
+      {...drag}
+      className={cx(
+        "flex h-14 shrink-0 items-center gap-3 border-b border-border bg-surface px-3",
+        frameless && "select-none pr-1.5",
+      )}
+    >
       <IconButton icon="panel-left" label="Toggle sidebar" onClick={toggleSidebar} />
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <h1 className="truncate text-sm font-semibold text-content">{item?.label ?? "NATS Studio"}</h1>
+      <div {...drag} className="min-w-0 flex-1 self-stretch flex flex-col justify-center">
+        <div {...drag} className="flex items-center gap-2">
+          <h1 {...drag} className="truncate text-sm font-semibold text-content">
+            {item?.label ?? "NATS Studio"}
+          </h1>
         </div>
-        {item?.blurb && <p className="truncate text-xs text-muted">{item.blurb}</p>}
+        {item?.blurb && (
+          <p {...drag} className="truncate text-xs text-muted">
+            {item.blurb}
+          </p>
+        )}
       </div>
       <ConnectionSwitcher />
       <ThemeToggle />
+      {frameless && <WindowControls maximized={maximized} />}
     </header>
+  );
+}
+
+function WindowControls({ maximized }: { maximized: boolean }): JSX.Element {
+  return (
+    <div className="ml-1 flex items-center gap-0.5 border-l border-border pl-2">
+      <IconButton icon="win-minimize" label="Minimize" size={16} onClick={windowActions.minimize} />
+      <IconButton
+        icon={maximized ? "win-restore" : "win-maximize"}
+        label={maximized ? "Restore" : "Maximize"}
+        size={16}
+        onClick={windowActions.toggleMaximize}
+      />
+      <IconButton
+        icon="x"
+        label="Close"
+        size={16}
+        onClick={windowActions.close}
+        className="hover:bg-danger hover:text-white"
+      />
+    </div>
   );
 }
 

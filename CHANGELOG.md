@@ -7,6 +7,11 @@ All notable changes to this project are documented here. Format follows
 ## [Unreleased]
 
 ### Added
+- **Linux: the app now uses the full window height.** The gray native (GTK)
+  title bar is gone; NATS Studio's own top bar takes its place. Drag it to
+  move the window, double-click it to maximize, and use the minimize /
+  maximize / close buttons at its right. Edges still resize the window.
+  macOS and Windows keep their native title bars.
 - Every split view is resizable: drag the divider between the panes in Live
   Tail, Sessions, Message Browser, Publisher, Request/Reply, Streams,
   Consumers, Key-Value, Object Store, and Connections. The nav sidebar
