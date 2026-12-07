@@ -34,6 +34,12 @@ use crate::error::SecurityError;
 /// rustls configuration failure, and [`SecurityError::InvalidArgument`] if a
 /// client certificate is supplied without its key (or vice versa).
 pub fn client_config(tls: &ResolvedTls) -> Result<ClientConfig, SecurityError> {
+    // rustls 0.23.48 deprecated `ring::default_provider` because ring has no
+    // post-quantum key exchange; rustls now recommends aws-lc-rs. ring is still
+    // a supported, sound provider for classical TLS, and switching needs
+    // nasm/cmake on every build platform (see the module docs), so keep ring
+    // until that's decided on purpose rather than as a side effect of a bump.
+    #[allow(deprecated)]
     let provider = Arc::new(ring::default_provider());
 
     let builder = ClientConfig::builder_with_provider(Arc::clone(&provider))
