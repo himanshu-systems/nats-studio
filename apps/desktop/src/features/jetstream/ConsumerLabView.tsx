@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ipc, NatsStudioError, PayloadEncoding } from "@bindings";
 import type { FetchedMessageDto, MessageView } from "@bindings";
 import { LIST_REFETCH_MS } from "../../lib/liveEvents";
-import { useUiStore } from "../../lib/uiStore";
+import { useJsTarget, useUiStore } from "../../lib/uiStore";
 import { RequireConnection } from "../../components/RequireConnection";
 import { Badge, Button, EmptyState, Panel, SectionLabel, cx } from "../../components/ui";
 import { Select } from "../../components/Select";
@@ -112,6 +112,11 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
     setActed({});
     setActErrors({});
   };
+  // "Open in Consumer Lab" from the Consumers view.
+  useJsTarget("consumerlab", (t) => {
+    pickStream(t.stream);
+    if (t.consumer) setPickedConsumer(t.consumer);
+  });
 
   const fetch = useMutation({
     mutationFn: () =>

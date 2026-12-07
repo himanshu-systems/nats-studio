@@ -53,7 +53,7 @@ export const NAV: NavSection[] = [
         icon: "database",
         live: true,
         requiresConnection: true,
-        blurb: "Create, edit, delete and purge streams (all, by-subject, keep-N, up-to-seq).",
+        blurb: "Inspect, create, purge and delete streams; export their config as JSON or a CLI recipe.",
       },
       {
         id: "consumers",
