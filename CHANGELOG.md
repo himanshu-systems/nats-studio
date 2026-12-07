@@ -7,6 +7,11 @@ All notable changes to this project are documented here. Format follows
 ## [Unreleased]
 
 ### Added
+- **Linux: the app now uses the full window height.** The gray native (GTK)
+  title bar is gone; NATS Studio's own top bar takes its place. Drag it to
+  move the window, double-click it to maximize, and use the minimize /
+  maximize / close buttons at its right. Edges still resize the window.
+  macOS and Windows keep their native title bars.
 - **Services shows where every instance runs.** Each micro-service instance
   is matched to the client connection hosting it, with its client name, IP
   and port, account and user, client library, RTT, connected time, idle time
