@@ -7,6 +7,11 @@ All notable changes to this project are documented here. Format follows
 ## [Unreleased]
 
 ### Added
+- Connection profiles can authenticate with a **`.creds` file**, a pasted
+  **user JWT + NKey seed**, or an **NKey seed** alone, so NATS Studio can
+  connect to servers running in operator (decentralized JWT) mode. Seeds go
+  to the OS keychain like other secrets; the `.creds` file is read on every
+  connect, so a rotated file is picked up. (#38)
 - Every split view is resizable: drag the divider between the panes in Live
   Tail, Sessions, Message Browser, Publisher, Request/Reply, Streams,
   Consumers, Key-Value, Object Store, and Connections. The nav sidebar
@@ -20,6 +25,9 @@ All notable changes to this project are documented here. Format follows
   empty state explains that only micro-framework services register on `$SRV`.
 
 ### Fixed
+- **Editing a profile that used `.creds`, JWT or NKey auth reset it to "No
+  auth" on save.** The edit form only recognised username/password and token,
+  so any other auth kind silently fell back to none.
 - **Streams, Consumers, Consumer Lab, Message Browser, Key-Value and Object
   Store showed data only intermittently.** Visited views stay mounted, so
   these lists fetched once and never refreshed: a list loaded before

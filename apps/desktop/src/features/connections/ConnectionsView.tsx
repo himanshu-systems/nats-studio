@@ -20,7 +20,7 @@ import { Select } from "../../components/Select";
 import { useConfirm } from "../../components/ConfirmDialog";
 import { errorMessage } from "../messaging/message";
 
-type AuthKind = "none" | "userPassword" | "token";
+type AuthKind = ConnectionAuth["kind"];
 
 /** Global connection management: profiles (left) and live connections (right). */
 export function ConnectionsView(): JSX.Element {
@@ -157,7 +157,7 @@ function normalizeServerUrl(s: string): string {
   return s.trim().toLowerCase().replace(/\/+$/, "");
 }
 
-function ProfileForm(props: {
+export function ProfileForm(props: {
   initial?: ConnectionProfile;
   existing: ConnectionProfile[];
   pending: boolean;
@@ -167,8 +167,9 @@ function ProfileForm(props: {
   onSubmit: (input: ConnectionProfileInput) => void;
 }): JSX.Element {
   const init = props.initial;
-  const initAuthKind: AuthKind =
-    init?.auth.kind === "userPassword" || init?.auth.kind === "token" ? init.auth.kind : "none";
+  // Every auth kind the backend supports is editable here: falling back to "none"
+  // for an unknown kind would silently wipe a profile's auth on save.
+  const initAuthKind: AuthKind = init?.auth.kind ?? "none";
   const [name, setName] = useState(init?.name ?? "Local");
   const [server, setServer] = useState(init?.servers[0] ?? "nats://127.0.0.1:4222");
   const [monitorUrl, setMonitorUrl] = useState(init?.monitorUrl ?? "");
@@ -176,6 +177,10 @@ function ProfileForm(props: {
   const [username, setUsername] = useState(init?.auth.kind === "userPassword" ? init.auth.data.username : "");
   const [password, setPassword] = useState("");
   const [token, setToken] = useState("");
+  const [credsPath, setCredsPath] = useState(init?.auth.kind === "creds" ? init.auth.data.credsPath : "");
+  const [jwt, setJwt] = useState(init?.auth.kind === "jwt" ? init.auth.data.jwt : "");
+  // Shared by the "nKey" and "jwt" kinds; secrets are never sent back on read.
+  const [seed, setSeed] = useState("");
   const [tlsEnabled, setTlsEnabled] = useState(init?.tls?.enabled ?? false);
   const [caCertPath, setCaCertPath] = useState(init?.tls?.caCertPath ?? "");
   const [clientCertPath, setClientCertPath] = useState(init?.tls?.clientCertPath ?? "");
@@ -192,8 +197,20 @@ function ProfileForm(props: {
   const buildAuth = (): ConnectionAuth => {
     if (authKind === "userPassword") return { kind: "userPassword", data: { username, password: password || undefined } };
     if (authKind === "token") return { kind: "token", data: { token: token || undefined } };
+    if (authKind === "creds") return { kind: "creds", data: { credsPath: credsPath.trim() } };
+    if (authKind === "nKey") return { kind: "nKey", data: { seed: seed.trim() || undefined } };
+    if (authKind === "jwt") return { kind: "jwt", data: { jwt: jwt.trim(), seed: seed.trim() || undefined } };
     return { kind: "none" };
   };
+
+  // A seed may be left blank only when editing a profile that already has one
+  // stored in the keychain for this same auth kind; otherwise connect would fail
+  // with a missing-secret error.
+  const hasStoredSeed = init?.auth.kind === authKind;
+  const authIncomplete =
+    (authKind === "creds" && credsPath.trim() === "") ||
+    (authKind === "jwt" && jwt.trim() === "") ||
+    ((authKind === "nKey" || authKind === "jwt") && seed.trim() === "" && !hasStoredSeed);
 
   const buildTls = (): TlsConfig | undefined => {
     if (!tlsEnabled) return undefined;
@@ -253,6 +270,9 @@ function ProfileForm(props: {
           { value: "none", label: "No auth" },
           { value: "userPassword", label: "Username / password" },
           { value: "token", label: "Token" },
+          { value: "creds", label: "Credentials file (.creds)" },
+          { value: "jwt", label: "JWT + NKey seed" },
+          { value: "nKey", label: "NKey seed" },
         ]}
       />
       {authKind === "userPassword" && (
@@ -275,6 +295,48 @@ function ProfileForm(props: {
           onChange={(e) => setToken(e.target.value)}
           placeholder={init ? "Leave blank to keep existing" : "Token"}
         />
+      )}
+      {authKind === "creds" && (
+        <PathField
+          label={
+            <TipLabel tip="A .creds file holding a user JWT and its NKey seed, as issued for an operator-mode (decentralized JWT) server. The file is read on every connect, so a rotated file is picked up automatically.">
+              Credentials file
+            </TipLabel>
+          }
+          value={credsPath}
+          onChange={setCredsPath}
+          placeholder="/path/to/user.creds"
+        />
+      )}
+      {authKind === "jwt" && (
+        <div className="space-y-1">
+          <TipLabel tip="The user JWT (the part between the BEGIN/END NATS USER JWT lines of a .creds file). It is not a secret on its own and is stored with the profile.">
+            User JWT
+          </TipLabel>
+          <textarea
+            className="field min-h-[4.5rem] resize-y break-all font-mono text-[11px]"
+            value={jwt}
+            onChange={(e) => setJwt(e.target.value)}
+            placeholder="eyJ0eXAiOiJKV1QiLCJhbGciOiJlZDI1NTE5LW5rZXkifQ…"
+            spellCheck={false}
+          />
+        </div>
+      )}
+      {(authKind === "nKey" || authKind === "jwt") && (
+        <div className="space-y-1">
+          <TipLabel tip="The user NKey seed (starts with SU). It is stored in the OS keychain, never in the profile database, and is never shown again.">
+            NKey seed
+          </TipLabel>
+          <input
+            className="field font-mono"
+            type="password"
+            value={seed}
+            onChange={(e) => setSeed(e.target.value)}
+            placeholder={hasStoredSeed ? "Leave blank to keep existing" : "SUA…"}
+            spellCheck={false}
+            autoComplete="off"
+          />
+        </div>
       )}
       <div className="space-y-2 rounded-lg border border-border p-3">
         <label className="flex items-center gap-2 text-xs font-medium text-content">
@@ -321,7 +383,7 @@ function ProfileForm(props: {
           type="submit"
           className="flex-1"
           icon={init ? "check" : "plus"}
-          disabled={props.pending || name.trim() === "" || server.trim() === ""}
+          disabled={props.pending || name.trim() === "" || server.trim() === "" || authIncomplete}
         >
           {props.pending ? "Saving…" : props.submitLabel}
         </Button>
