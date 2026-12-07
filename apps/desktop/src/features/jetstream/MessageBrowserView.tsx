@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ipc } from "@bindings";
 import type { MessageView, StoredMessageDto } from "@bindings";
 import { LIST_REFETCH_MS } from "../../lib/liveEvents";
+import { useJsTarget } from "../../lib/uiStore";
 import { RequireConnection } from "../../components/RequireConnection";
 import { SplitPane } from "../../components/SplitPane";
 import { Badge, Button, EmptyState, Panel, SectionLabel, cx } from "../../components/ui";
@@ -91,6 +92,11 @@ function Browser({ connId }: { connId: string }): JSX.Element {
     setStartSeq(seq);
     setSelected(null);
   };
+  // "Browse messages" from the Streams view.
+  useJsTarget("browser", (t) => {
+    setPickedStream(t.stream);
+    resetTo(1);
+  });
 
   const selectedMsg = messages.find((m) => m.seq === selected) ?? null;
   const isRefreshing = streams.isFetching || page.isFetching;
