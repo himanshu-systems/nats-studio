@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { create } from "zustand";
 
 interface UiState {
@@ -14,6 +15,21 @@ interface UiState {
   tailSubject: string | null;
   openLiveTail: (subject: string) => void;
   clearTailSubject: () => void;
+  /**
+   * A stream (and optionally consumer) handed to another JetStream view —
+   * "browse this stream's messages", "open this consumer in Consumer Lab",
+   * "show this stream's consumers". The target view pre-selects it and clears
+   * it, like `tailSubject`.
+   */
+  jsTarget: JsTarget | null;
+  openJetStream: (target: JsTarget) => void;
+  clearJsTarget: () => void;
+}
+
+export interface JsTarget {
+  view: "streams" | "consumers" | "browser" | "consumerlab";
+  stream: string;
+  consumer?: string;
 }
 
 /** Client-only UI state: which feature view is showing, sidebar collapse. */
@@ -25,4 +41,22 @@ export const useUiStore = create<UiState>((set) => ({
   tailSubject: null,
   openLiveTail: (subject) => set({ view: "livetail", tailSubject: subject }),
   clearTailSubject: () => set({ tailSubject: null }),
+  jsTarget: null,
+  openJetStream: (target) => set({ view: target.view, jsTarget: target }),
+  clearJsTarget: () => set({ jsTarget: null }),
 }));
+
+/**
+ * Consume a `jsTarget` addressed to `view`: calls `apply` once, then clears it.
+ * Returns nothing; views keep their own selection state.
+ */
+export function useJsTarget(view: JsTarget["view"], apply: (t: JsTarget) => void): void {
+  const target = useUiStore((s) => s.jsTarget);
+  const clear = useUiStore((s) => s.clearJsTarget);
+  useEffect(() => {
+    if (target === null || target.view !== view) return;
+    apply(target);
+    clear();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [target, view, clear]);
+}

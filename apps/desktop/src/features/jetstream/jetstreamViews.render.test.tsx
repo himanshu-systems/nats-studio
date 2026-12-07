@@ -1,0 +1,192 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ReactNode } from "react";
+import { StreamDiscard, StreamRetention, StreamStorage, type ConsumerInfoDto, type StreamInfoDto } from "@bindings";
+
+const api = vi.hoisted(() => ({
+  listStreams: vi.fn(),
+  listConsumers: vi.fn(),
+  createStream: vi.fn(),
+  deleteStream: vi.fn(),
+  deleteConsumer: vi.fn(),
+}));
+
+vi.mock("@bindings", async (orig) => {
+  const real = await orig<typeof import("@bindings")>();
+  return { ...real, ipc: { ...real.ipc, jetstream: { ...real.ipc.jetstream, ...api } } };
+});
+vi.mock("../../components/RequireConnection", () => ({
+  RequireConnection: ({ children }: { children: (id: string) => ReactNode }) => <>{children("conn-1")}</>,
+}));
+
+import { useUiStore } from "../../lib/uiStore";
+import { ConfirmProvider } from "../../components/ConfirmDialog";
+import { StreamsView } from "./StreamsView";
+import { ConsumersView } from "./ConsumersView";
+
+function stream(name: string, over: Partial<StreamInfoDto["state"]> = {}, subjects = [`${name.toLowerCase()}.>`]): StreamInfoDto {
+  return {
+    config: {
+      name,
+      subjects,
+      retention: StreamRetention.Limits,
+      storage: StreamStorage.File,
+      discard: StreamDiscard.Old,
+      numReplicas: 1,
+      maxBytes: 1024 ** 3,
+      maxAgeMs: 7 * 86_400_000,
+    },
+    state: { messages: 10, bytes: 2048, firstSeq: 1, lastSeq: 10, consumerCount: 1, numSubjects: 2, numDeleted: 0, ...over },
+    createdRfc3339: "2026-12-01T00:00:00Z",
+  };
+}
+
+function consumer(name: string, streamName: string, over: Partial<ConsumerInfoDto> = {}): ConsumerInfoDto {
+  return {
+    name,
+    streamName,
+    durableName: name,
+    isPull: true,
+    deliverPolicy: "all",
+    ackPolicy: "explicit",
+    numPending: 0,
+    numAckPending: 0,
+    numRedelivered: 0,
+    numWaiting: 1,
+    ackFloorStreamSeq: 10,
+    deliveredStreamSeq: 10,
+    ...over,
+  };
+}
+
+function renderView(view: JSX.Element): void {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } });
+  render(
+    <QueryClientProvider client={qc}>
+      <ConfirmProvider>{view}</ConfirmProvider>
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  window.innerWidth = 1400;
+  useUiStore.setState({ view: "streams", jsTarget: null, tailSubject: null });
+  api.listStreams.mockResolvedValue({ streams: [stream("ORDERS", { messages: 1_204_511 }), stream("AUDIT", { messages: 9 })] });
+  api.listConsumers.mockImplementation(async ({ streamName }: { streamName: string }) => ({
+    consumers:
+      streamName === "ORDERS"
+        ? [consumer("worker", "ORDERS", { numPending: 40, numWaiting: 0 }), consumer("billing", "ORDERS")]
+        : [consumer("tap", "AUDIT", { isPull: false, deliverSubject: "audit.tap", numWaiting: 0 })],
+  }));
+});
+
+describe("Streams view", () => {
+  it("lists streams in a sortable table and shows the first one's details", async () => {
+    renderView(<StreamsView />);
+    const table = await screen.findByRole("table");
+    const names = within(table).getAllByRole("row").slice(1).map((r) => r.querySelector("td")!.textContent);
+    expect(names).toEqual(["AUDIT", "ORDERS"]);
+    expect(screen.getByRole("heading", { name: "AUDIT" })).toBeInTheDocument();
+
+    // Sort by messages: the header toggles to descending first for numbers.
+    await userEvent.click(within(table).getByRole("button", { name: /Messages/ }));
+    const sorted = within(table).getAllByRole("row").slice(1).map((r) => r.querySelector("td")!.textContent);
+    expect(sorted).toEqual(["ORDERS", "AUDIT"]);
+    expect(within(table).getByText("1.2M")).toBeInTheDocument();
+  });
+
+  it("shows API JSON and a CLI recipe for the selected stream", async () => {
+    const user = userEvent.setup();
+    renderView(<StreamsView />);
+    await user.click(await screen.findByText("ORDERS"));
+    await user.click(screen.getByRole("tab", { name: "JSON" }));
+    expect(screen.getByText(/"max_age": 604800000000000/)).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "CLI" }));
+    expect(screen.getByText(/nats stream add --config ORDERS\.json/)).toBeInTheDocument();
+  });
+
+  it("links to the stream's messages and consumers", async () => {
+    const user = userEvent.setup();
+    renderView(<StreamsView />);
+    await user.click(await screen.findByText("ORDERS"));
+    await user.click(screen.getByRole("button", { name: "Browse messages" }));
+    expect(useUiStore.getState()).toMatchObject({ view: "browser", jsTarget: { view: "browser", stream: "ORDERS" } });
+  });
+
+  it("opens creation in a drawer and validates human-friendly limits", async () => {
+    const user = userEvent.setup();
+    api.createStream.mockResolvedValue(stream("EVENTS"));
+    renderView(<StreamsView />);
+    await user.click(await screen.findByRole("button", { name: "New stream" }));
+    const drawer = screen.getByRole("dialog", { name: "New stream" });
+    const create = within(drawer).getByRole("button", { name: "Create stream" });
+
+    await user.type(within(drawer).getByPlaceholderText("ORDERS"), "ORDERS");
+    expect(within(drawer).getByText("A stream with this name already exists.")).toBeInTheDocument();
+    await user.clear(within(drawer).getByPlaceholderText("ORDERS"));
+    await user.type(within(drawer).getByPlaceholderText("ORDERS"), "EVENTS");
+    await user.type(within(drawer).getByPlaceholderText(/orders\.>/), "events.>");
+    await user.type(within(drawer).getByPlaceholderText("7d"), "soon");
+    expect(within(drawer).getByText("Not a valid duration.")).toBeInTheDocument();
+    expect(create).toBeDisabled();
+
+    await user.clear(within(drawer).getByPlaceholderText("7d"));
+    await user.type(within(drawer).getByPlaceholderText("7d"), "1h30m");
+    await user.type(within(drawer).getByPlaceholderText("10GiB"), "512MiB");
+    await user.click(create);
+
+    await waitFor(() => expect(api.createStream).toHaveBeenCalledOnce());
+    expect(api.createStream.mock.calls[0]![0].config).toMatchObject({
+      name: "EVENTS",
+      subjects: ["events.>"],
+      maxAgeMs: 5_400_000,
+      maxBytes: 512 * 1024 ** 2,
+    });
+  });
+});
+
+describe("Consumers view", () => {
+  it("puts consumers needing attention first and explains why", async () => {
+    useUiStore.setState({ view: "consumers" });
+    renderView(<ConsumersView />);
+    const table = await screen.findByRole("table");
+    await waitFor(() => expect(within(table).getAllByRole("row")).toHaveLength(4));
+    const first = within(table).getAllByRole("row")[1]!;
+    expect(first).toHaveTextContent("worker");
+    expect(screen.getByText(/no client is pulling/)).toBeInTheDocument();
+  });
+
+  it("filters to issues only", async () => {
+    const user = userEvent.setup();
+    renderView(<ConsumersView />);
+    await screen.findByRole("table");
+    await waitFor(() => expect(screen.getByRole("button", { name: /Needs attention \(1\)/ })).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: /Needs attention/ }));
+    expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(2);
+  });
+
+  it("opens a pull consumer in Consumer Lab, and a push consumer in Live Tail", async () => {
+    const user = userEvent.setup();
+    renderView(<ConsumersView />);
+    await screen.findByRole("table");
+    await waitFor(() => expect(screen.getAllByText("worker").length).toBeGreaterThan(0));
+    await user.click(screen.getByRole("button", { name: "Open in Consumer Lab" }));
+    expect(useUiStore.getState().jsTarget).toEqual({ view: "consumerlab", stream: "ORDERS", consumer: "worker" });
+
+    await user.click(within(screen.getByRole("table")).getByText("tap"));
+    await user.click(screen.getByRole("button", { name: "Watch in Live Tail" }));
+    expect(useUiStore.getState()).toMatchObject({ view: "livetail", tailSubject: "audit.tap" });
+  });
+
+  it("honours a link from the Streams view by filtering to that stream", async () => {
+    useUiStore.setState({ jsTarget: { view: "consumers", stream: "AUDIT" } });
+    renderView(<ConsumersView />);
+    const table = await screen.findByRole("table");
+    await waitFor(() => expect(within(table).getAllByRole("row")).toHaveLength(2));
+    expect(within(table).getByText("tap")).toBeInTheDocument();
+    expect(useUiStore.getState().jsTarget).toBeNull();
+  });
+});
