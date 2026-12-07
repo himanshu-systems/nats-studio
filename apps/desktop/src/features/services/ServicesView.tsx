@@ -1,12 +1,16 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   ipc,
   PayloadEncoding,
+  type ConnInfoDto,
   type SubStreamEvent,
 } from "@bindings";
 import { RequireConnection } from "@/components/RequireConnection";
 import { Panel, Badge, Button, EmptyState, SectionLabel, cx } from "@/components/ui";
 import { Icon } from "@/components/Icon";
+import { useMonitorUrl } from "@/lib/monitorUrl";
+import { address, connectionsByInstance, instanceKey, subscribersOf } from "./serviceTopology";
 
 /** How long to collect scatter-gather replies before rendering. */
 const SCAN_WINDOW_MS = 1500;
@@ -241,6 +245,21 @@ function Services({ connId }: { connId: string }): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [openEndpoints, setOpenEndpoints] = useState<Set<string>>(new Set());
+  const [scanId, setScanId] = useState(0);
+  const monitor = useMonitorUrl();
+
+  // Where each instance runs (IP, client name, account, …) is not part of the
+  // micro protocol; it comes from the server's monitoring endpoint. Fetched per
+  // scan, and keyed on the URL so it refetches once the profile has loaded.
+  const connz = useQuery({
+    queryKey: ["services", "connz", connId, monitor.url, scanId],
+    queryFn: () => ipc.monitor.connz({ baseUrl: monitor.url, details: true }),
+    enabled: scanId > 0,
+    retry: false,
+    staleTime: Infinity,
+  });
+  const conns = useMemo(() => connz.data?.connections ?? [], [connz.data]);
+  const byInstance = useMemo(() => connectionsByInstance(conns), [conns]);
 
   // Track every in-flight subscription + timer so we can tear a scan down.
   const activeRef = useRef<{ handles: string[]; timers: ReturnType<typeof setTimeout>[] }>({
@@ -332,6 +351,7 @@ function Services({ connId }: { connId: string }): JSX.Element {
       cleanup();
       setServices(merge(pings, stats, infos, schemas));
       setScanned(true);
+      setScanId((n) => n + 1);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -375,6 +395,15 @@ function Services({ connId }: { connId: string }): JSX.Element {
       </div>
 
       {error && <p className="border-b border-border px-4 py-2 text-xs text-danger">{error}</p>}
+      {!scanning && services.length > 0 && (
+        <ConnzNotice
+          url={monitor.url}
+          loading={connz.isFetching}
+          failed={connz.isError}
+          checked={connz.data?.numConnections}
+          total={connz.data?.total}
+        />
+      )}
 
       <div className="min-h-0 flex-1 overflow-auto p-4">
         {scanning ? (
@@ -441,18 +470,11 @@ function Services({ connId }: { connId: string }): JSX.Element {
                           <p className="px-4 pt-3 text-xs text-muted">{s.description}</p>
                         )}
 
-                        <div className="flex flex-wrap gap-1.5 px-4 py-3">
-                          {s.instances.map((inst) => (
-                            <span
-                              key={inst.id}
-                              className="inline-flex items-center gap-1 rounded-md border border-border bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-muted"
-                            >
-                              <Icon name="dot" size={10} className="text-accent" />
-                              <span className="truncate">{inst.id}</span>
-                              <span className="text-faint">v{inst.version}</span>
-                            </span>
-                          ))}
-                        </div>
+                        <InstanceTable
+                          instances={s.instances}
+                          hostOf={(id) => byInstance.get(instanceKey(s.name, id))}
+                          detailsKnown={connz.isSuccess}
+                        />
 
                         {s.endpoints.length === 0 ? (
                           <p className="px-4 pb-3 text-xs text-faint">
@@ -536,6 +558,9 @@ function Services({ connId }: { connId: string }): JSX.Element {
                                                     ))}
                                                   </div>
                                                 )}
+                                              {connz.isSuccess && epRow.subject && (
+                                                <Subscribers conns={subscribersOf(conns, epRow.subject)} />
+                                              )}
                                               {epRow.lastError && (
                                                 <div className="text-[11px] text-danger">
                                                   <span className="text-faint">last error: </span>
@@ -588,6 +613,133 @@ function SchemaPane({ label, schema }: { label: string; schema: unknown }): JSX.
         <pre className="max-h-64 overflow-auto rounded-lg border border-border bg-surface p-2 font-mono text-[11px] leading-relaxed text-muted">
           {typeof schema === "string" ? schema : JSON.stringify(schema, null, 2)}
         </pre>
+      )}
+    </div>
+  );
+}
+
+/** Explains where connection details come from, and when they are missing or partial. */
+function ConnzNotice(props: {
+  url: string;
+  loading: boolean;
+  failed: boolean;
+  checked?: number;
+  total?: number;
+}): JSX.Element | null {
+  if (props.loading) {
+    return <p className="border-b border-border px-4 py-2 text-xs text-muted">Looking up connection details at {props.url}/connz…</p>;
+  }
+  if (props.failed) {
+    return (
+      <p className="border-b border-border bg-warning/10 px-4 py-2 text-xs text-content">
+        Couldn&apos;t read <span className="font-mono">{props.url}/connz</span>, so IP addresses, client names and
+        accounts aren&apos;t shown. They come from the server&apos;s HTTP monitoring port; set the right URL under
+        Connections → edit profile → Monitoring URL.
+      </p>
+    );
+  }
+  if (props.total !== undefined && props.checked !== undefined && props.total > props.checked) {
+    return (
+      <p className="border-b border-border px-4 py-2 text-xs text-muted">
+        Connection details checked for the first {props.checked.toLocaleString()} of {props.total.toLocaleString()}{" "}
+        connections on this server.
+      </p>
+    );
+  }
+  return null;
+}
+
+/** One row per running instance, with the client connection that hosts it. */
+function InstanceTable(props: {
+  instances: Instance[];
+  hostOf: (id: string) => ConnInfoDto | undefined;
+  detailsKnown: boolean;
+}): JSX.Element {
+  return (
+    <div className="overflow-x-auto px-4 py-3">
+      <table className="w-full min-w-[760px] text-left text-xs">
+        <thead>
+          <tr className="text-faint">
+            <th className="py-1.5 pr-3 font-medium">Instance</th>
+            <th className="px-2 py-1.5 font-medium">Client</th>
+            <th className="px-2 py-1.5 font-medium">Address</th>
+            <th className="px-2 py-1.5 font-medium">Account / user</th>
+            <th className="px-2 py-1.5 font-medium">Library</th>
+            <th className="px-2 py-1.5 text-right font-medium">RTT</th>
+            <th className="px-2 py-1.5 text-right font-medium">Connected</th>
+            <th className="px-2 py-1.5 text-right font-medium">Idle</th>
+            <th className="py-1.5 pl-2 text-right font-medium">Msgs in / out</th>
+          </tr>
+        </thead>
+        <tbody>
+          {props.instances.map((inst) => {
+            const c = props.hostOf(inst.id);
+            return (
+              <tr key={inst.id} className="border-t border-border/40 align-top">
+                <td className="py-1.5 pr-3 font-mono text-[11px] text-muted">
+                  <span className="inline-flex items-center gap-1">
+                    <Icon name="dot" size={10} className="text-accent" />
+                    {inst.id}
+                    <span className="text-faint">v{inst.version}</span>
+                  </span>
+                </td>
+                {c ? (
+                  <>
+                    <td className="px-2 py-1.5 text-content">
+                      {c.name || <span className="text-faint">unnamed</span>}
+                      <span className="ml-1 text-faint">cid {c.cid}</span>
+                    </td>
+                    <td className="px-2 py-1.5 font-mono text-muted">
+                      {address(c)}
+                      {c.tlsVersion && <span className="ml-1 text-faint">TLS {c.tlsVersion}</span>}
+                    </td>
+                    <td className="px-2 py-1.5 font-mono text-muted">
+                      {[c.account, c.authorizedUser].filter(Boolean).join(" / ") || "—"}
+                    </td>
+                    <td className="px-2 py-1.5 text-muted">{[c.lang, c.version].filter(Boolean).join(" ") || "—"}</td>
+                    <td className="px-2 py-1.5 text-right tabular-nums text-muted">{c.rtt ?? "—"}</td>
+                    <td className="px-2 py-1.5 text-right tabular-nums text-muted" title={c.start}>
+                      {c.uptime}
+                    </td>
+                    <td className="px-2 py-1.5 text-right tabular-nums text-muted" title={c.lastActivity}>
+                      {c.idle ?? "—"}
+                    </td>
+                    <td className="py-1.5 pl-2 text-right tabular-nums text-muted">
+                      {c.inMsgs.toLocaleString()} / {c.outMsgs.toLocaleString()}
+                    </td>
+                  </>
+                ) : (
+                  <td colSpan={8} className="px-2 py-1.5 text-faint">
+                    {props.detailsKnown
+                      ? "Not connected to this server (another server in the cluster, or past the connections checked)."
+                      : "Connection details unavailable."}
+                  </td>
+                )}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Every connection that receives requests sent to an endpoint's subject. */
+function Subscribers({ conns }: { conns: ConnInfoDto[] }): JSX.Element {
+  return (
+    <div className="text-[11px] text-muted">
+      <span className="text-faint">subscribed by: </span>
+      {conns.length === 0 ? (
+        <span className="text-faint">no connection on this server</span>
+      ) : (
+        <span className="inline-flex flex-wrap gap-1.5 align-middle">
+          {conns.map((c) => (
+            <span key={c.cid} className="rounded-md border border-border bg-surface px-1.5 py-0.5 font-mono">
+              {c.name || `cid ${c.cid}`} @ {address(c)}
+              {c.account && <span className="text-faint"> · {c.account}</span>}
+            </span>
+          ))}
+        </span>
       )}
     </div>
   );

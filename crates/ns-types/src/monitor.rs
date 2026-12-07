@@ -14,6 +14,19 @@ pub struct MonitorRequest {
     pub base_url: String,
 }
 
+/// Request for `/connz`.
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnzRequest {
+    pub base_url: String,
+    /// Also return each connection's subscription subjects and its account /
+    /// authorized user (`/connz?subs=1&auth=1`). Heavier, so off by default;
+    /// the Services view needs it to tell which connection hosts which
+    /// micro-service instance.
+    pub details: Option<bool>,
+}
+
 /// Selected fields from the server's `/varz` general-metrics endpoint.
 #[typeshare]
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -65,4 +78,21 @@ pub struct ConnInfoDto {
     pub lang: Option<String>,
     pub version: Option<String>,
     pub uptime: String,
+    /// Round-trip time the server last measured to this client, e.g. `"1.2ms"`.
+    pub rtt: Option<String>,
+    /// When the connection was established (RFC 3339).
+    pub start: Option<String>,
+    /// When the server last saw traffic on it (RFC 3339).
+    pub last_activity: Option<String>,
+    /// Time since that last activity, e.g. `"4s"`.
+    pub idle: Option<String>,
+    pub tls_version: Option<String>,
+    /// Bytes queued on the server, waiting to be written to this client.
+    pub pending_bytes: U64,
+    /// Only with `ConnzRequest.details`: the NATS account the client is bound to.
+    pub account: Option<String>,
+    /// Only with `ConnzRequest.details`: the user it authenticated as.
+    pub authorized_user: Option<String>,
+    /// Only with `ConnzRequest.details`: every subject it subscribes to.
+    pub subscriptions_list: Vec<String>,
 }

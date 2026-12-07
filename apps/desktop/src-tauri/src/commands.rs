@@ -5,12 +5,12 @@ use ns_core::{SavedRequestId, SavedRequestRepo, SettingsRepo, SubscriptionId};
 use ns_ipc::map_ipc;
 use ns_types::{
     AppInfo, ConnectRequest, ConnectionProfile, ConnectionRef, ConnectionStatusDto,
-    ConnectionSummary, ConnzDto, ConsumerInfoDto, CreateConsumerRequest, CreateProfileRequest,
-    CreateSavedRequestRequest, CreateStreamRequest, DeleteConsumerRequest, DeleteMessageRequest,
-    DeleteObjectRequest, DeleteProfileRequest, DeleteSavedRequestRequest, DeleteStreamRequest,
-    FetchMessagesRequest, FetchMessagesResponse, GetMessagesRequest, GetMessagesResponse,
-    GetObjectRequest, GetObjectResponse, GetStreamRequest, HealthStatus, IpcError,
-    KvCreateBucketRequest, KvDeleteRequest, KvGetRequest, KvGetResponse, KvPutRequest,
+    ConnectionSummary, ConnzDto, ConnzRequest, ConsumerInfoDto, CreateConsumerRequest,
+    CreateProfileRequest, CreateSavedRequestRequest, CreateStreamRequest, DeleteConsumerRequest,
+    DeleteMessageRequest, DeleteObjectRequest, DeleteProfileRequest, DeleteSavedRequestRequest,
+    DeleteStreamRequest, FetchMessagesRequest, FetchMessagesResponse, GetMessagesRequest,
+    GetMessagesResponse, GetObjectRequest, GetObjectResponse, GetStreamRequest, HealthStatus,
+    IpcError, KvCreateBucketRequest, KvDeleteRequest, KvGetRequest, KvGetResponse, KvPutRequest,
     KvPutResponse, ListBucketsRequest, ListBucketsResponse, ListConnectionsResponse,
     ListConsumersRequest, ListConsumersResponse, ListKeysRequest, ListKeysResponse,
     ListObjectBucketsRequest, ListObjectBucketsResponse, ListObjectsRequest, ListObjectsResponse,
@@ -305,10 +305,15 @@ pub async fn monitor_varz(
 
 #[tauri::command]
 pub async fn monitor_connz(
-    req: MonitorRequest,
+    req: ConnzRequest,
     state: State<'_, AppState>,
 ) -> Result<ConnzDto, IpcError> {
-    map_ipc(state.monitor.connz(&req.base_url).await)
+    map_ipc(
+        state
+            .monitor
+            .connz(&req.base_url, req.details.unwrap_or(false))
+            .await,
+    )
 }
 
 // --- jetstream: key-value ----------------------------------------------------

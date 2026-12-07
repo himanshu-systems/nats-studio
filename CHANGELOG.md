@@ -7,6 +7,13 @@ All notable changes to this project are documented here. Format follows
 ## [Unreleased]
 
 ### Added
+- **Services shows where every instance runs.** Each micro-service instance
+  is matched to the client connection hosting it, with its client name, IP
+  and port, account and user, client library, RTT, connected time, idle time
+  and message counts. Each endpoint also lists every connection subscribed
+  to its subject, including plain or wildcard listeners. The details come
+  from the server's monitoring port (`/connz?subs=1&auth=1`); if that can't
+  be reached, the page says so and points to the Monitoring URL setting.
 - Connection profiles can authenticate with a **`.creds` file**, a pasted
   **user JWT + NKey seed**, or an **NKey seed** alone, so NATS Studio can
   connect to servers running in operator (decentralized JWT) mode. Seeds go
