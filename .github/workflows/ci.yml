@@ -27,6 +27,8 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Tauri crate and npm versions match (else `tauri build` refuses to release)
+        run: node scripts/check-tauri-versions.mjs
       - name: Type-check + build
         run: pnpm --filter nats-studio-desktop build
 
