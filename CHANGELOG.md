@@ -12,6 +12,18 @@ All notable changes to this project are documented here. Format follows
   move the window, double-click it to maximize, and use the minimize /
   maximize / close buttons at its right. Edges still resize the window.
   macOS and Windows keep their native title bars.
+- **Services shows where every instance runs.** Each micro-service instance
+  is matched to the client connection hosting it, with its client name, IP
+  and port, account and user, client library, RTT, connected time, idle time
+  and message counts. Each endpoint also lists every connection subscribed
+  to its subject, including plain or wildcard listeners. The details come
+  from the server's monitoring port (`/connz?subs=1&auth=1`); if that can't
+  be reached, the page says so and points to the Monitoring URL setting.
+- Connection profiles can authenticate with a **`.creds` file**, a pasted
+  **user JWT + NKey seed**, or an **NKey seed** alone, so NATS Studio can
+  connect to servers running in operator (decentralized JWT) mode. Seeds go
+  to the OS keychain like other secrets; the `.creds` file is read on every
+  connect, so a rotated file is picked up. (#38)
 - Streams and Consumers redesigned for day-to-day developer use: a sortable,
   filterable table (arrow keys move the selection) with a detail pane that
   has Overview, Config, JSON and CLI tabs. The JSON tab is in JetStream API
@@ -36,6 +48,9 @@ All notable changes to this project are documented here. Format follows
   empty state explains that only micro-framework services register on `$SRV`.
 
 ### Fixed
+- **Editing a profile that used `.creds`, JWT or NKey auth reset it to "No
+  auth" on save.** The edit form only recognised username/password and token,
+  so any other auth kind silently fell back to none.
 - **Streams, Consumers, Consumer Lab, Message Browser, Key-Value and Object
   Store showed data only intermittently.** Visited views stay mounted, so
   these lists fetched once and never refreshed: a list loaded before
