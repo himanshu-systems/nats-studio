@@ -80,3 +80,11 @@ describe("fmtAge", () => {
     expect(fmtAge("garbage", now)).toBe("—");
   });
 });
+
+describe("fmtDuration adjacency", () => {
+  it("never skips a unit between the two it shows", () => {
+    expect(fmtDuration(12 * 86_400_000 + 3_000)).toBe("12d");
+    expect(fmtDuration(3_600_000 + 5_000)).toBe("1h");
+    expect(fmtDuration(90_061_000)).toBe("1d1h");
+  });
+});

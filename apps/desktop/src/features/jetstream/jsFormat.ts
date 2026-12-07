@@ -40,16 +40,17 @@ const DURATION_UNITS: Array<[suffix: string, ms: number]> = [
 /** `90_000_000` → `"1d1h"`; up to two units, largest first. */
 export function fmtDuration(ms: number): string {
   if (!Number.isFinite(ms) || ms <= 0) return "0s";
-  const parts: string[] = [];
-  let rest = Math.round(ms);
-  for (const [suffix, size] of DURATION_UNITS) {
-    if (rest >= size) {
-      parts.push(`${Math.floor(rest / size)}${suffix}`);
-      rest %= size;
-    }
-    if (parts.length === 2) break;
-  }
-  return parts.join("");
+  // The largest unit plus the next one down if it's non-zero: "1d1h", "12d"
+  // (never "12d3s": a skipped unit would read as more precise than it is).
+  const rest = Math.round(ms);
+  const i = DURATION_UNITS.findIndex(([, size]) => rest >= size);
+  if (i === -1) return `${rest}ms`;
+  const [suffix, size] = DURATION_UNITS[i]!;
+  const out = `${Math.floor(rest / size)}${suffix}`;
+  const next = DURATION_UNITS[i + 1];
+  if (!next) return out;
+  const sub = Math.floor((rest % size) / next[1]);
+  return sub > 0 ? `${out}${sub}${next[0]}` : out;
 }
 
 /**
