@@ -1,35 +1,88 @@
-# NATS broker for NATS Studio development.
+# NATS brokers for NATS Studio development. Run from the repo root.
 #
-#   Start:   docker compose -f deploy/nats/docker-compose.yml up -d
-#   Status:  docker compose -f deploy/nats/docker-compose.yml ps
-#   Logs:    docker compose -f deploy/nats/docker-compose.yml logs -f
-#   Stop:    docker compose -f deploy/nats/docker-compose.yml down
-#   Wipe JS: docker compose -f deploy/nats/docker-compose.yml down -v
+#   Single node:  docker compose -f deploy/nats/docker-compose.yml up -d
+#   3-node cluster (in addition, or instead):
+#                 docker compose -f deploy/nats/docker-compose.yml --profile cluster up -d
+#   Status:       docker compose -f deploy/nats/docker-compose.yml --profile cluster ps
+#   Logs:         docker compose -f deploy/nats/docker-compose.yml logs -f
+#   Stop:         docker compose -f deploy/nats/docker-compose.yml --profile cluster down
+#   Wipe data:    docker compose -f deploy/nats/docker-compose.yml --profile cluster down -v
 #
-# The app's default profile connects to nats://127.0.0.1:4222, which maps here.
+# The app's default profile connects to nats://127.0.0.1:4222 (the single node).
+# Users are defined in accounts.conf (app / limited / sys).
 name: nats-studio
+
+x-nats-image: &nats-image nats:2.15-alpine
+
+x-healthcheck: &healthcheck
+  # busybox wget ships in the alpine image; /healthz returns 200 when ready.
+  test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8222/healthz"]
+  interval: 10s
+  timeout: 3s
+  retries: 5
+  start_period: 5s
 
 services:
   nats:
-    image: nats:2.10-alpine
+    image: *nats-image
     container_name: nats-studio
     restart: unless-stopped
     command: ["-c", "/etc/nats/nats-server.conf"]
     ports:
-      - "4222:4222" # client protocol — the app connects here
-      - "8222:8222" # HTTP monitoring (/healthz, /varz, /jsz)
-      - "6222:6222" # cluster routing (reserved for future clustering)
+      - "4222:4222" # client protocol: the app connects here
+      - "8222:8222" # HTTP monitoring (/healthz, /varz, /jsz, ...)
     volumes:
-      - ./nats-server.conf:/etc/nats/nats-server.conf:ro
+      - ./:/etc/nats:ro
       - jetstream:/data/jetstream
-    healthcheck:
-      # busybox wget ships in the alpine image; /healthz returns 200 when ready.
-      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8222/healthz"]
-      interval: 10s
-      timeout: 3s
-      retries: 5
-      start_period: 5s
+    healthcheck: *healthcheck
+
+  # --- 3-node cluster: only started with `--profile cluster` -------------------
+  n1: &cluster-node
+    profiles: ["cluster"]
+    image: *nats-image
+    container_name: nats-studio-n1
+    restart: unless-stopped
+    command: ["-c", "/etc/nats/cluster.conf"]
+    environment:
+      SERVER_NAME: n1
+    ports:
+      - "4223:4222"
+      - "8223:8222"
+    volumes:
+      - ./:/etc/nats:ro
+      - n1:/data/jetstream
+    healthcheck: *healthcheck
+
+  n2:
+    <<: *cluster-node
+    container_name: nats-studio-n2
+    environment:
+      SERVER_NAME: n2
+    ports:
+      - "4224:4222"
+      - "8224:8222"
+    volumes:
+      - ./:/etc/nats:ro
+      - n2:/data/jetstream
+
+  n3:
+    <<: *cluster-node
+    container_name: nats-studio-n3
+    environment:
+      SERVER_NAME: n3
+    ports:
+      - "4225:4222"
+      - "8225:8222"
+    volumes:
+      - ./:/etc/nats:ro
+      - n3:/data/jetstream
 
 volumes:
   jetstream:
     name: nats-studio-jetstream
+  n1:
+    name: nats-studio-n1
+  n2:
+    name: nats-studio-n2
+  n3:
+    name: nats-studio-n3
