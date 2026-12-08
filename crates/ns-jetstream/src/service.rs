@@ -12,12 +12,13 @@ use ns_types::{
     ConsumerInfoDto, CreateConsumerRequest, CreateStreamRequest, DeleteConsumerRequest,
     DeleteMessageRequest, DeleteObjectRequest, DeleteStreamRequest, FetchMessagesRequest,
     FetchMessagesResponse, GetMessagesRequest, GetMessagesResponse, GetObjectRequest,
-    GetObjectResponse, GetStreamRequest, KvCreateBucketRequest, KvDeleteRequest, KvGetRequest,
-    KvGetResponse, KvPutRequest, KvPutResponse, ListBucketsRequest, ListBucketsResponse,
-    ListConsumersRequest, ListConsumersResponse, ListKeysRequest, ListKeysResponse,
-    ListObjectBucketsRequest, ListObjectBucketsResponse, ListObjectsRequest, ListObjectsResponse,
-    ListStreamsRequest, ListStreamsResponse, ObjectCreateBucketRequest, ObjectInfoDto,
-    ObjectPutRequest, ObjectStreamRequest, PurgeStreamRequest, PurgeStreamResponse, StreamInfoDto,
+    GetObjectResponse, GetStreamRequest, JsAccountInfoDto, JsAccountInfoRequest,
+    KvCreateBucketRequest, KvDeleteRequest, KvGetRequest, KvGetResponse, KvPutRequest,
+    KvPutResponse, ListBucketsRequest, ListBucketsResponse, ListConsumersRequest,
+    ListConsumersResponse, ListKeysRequest, ListKeysResponse, ListObjectBucketsRequest,
+    ListObjectBucketsResponse, ListObjectsRequest, ListObjectsResponse, ListStreamsRequest,
+    ListStreamsResponse, ObjectCreateBucketRequest, ObjectInfoDto, ObjectPutRequest,
+    ObjectStreamRequest, PurgeStreamRequest, PurgeStreamResponse, StreamInfoDto,
 };
 
 use crate::error::JetStreamError;
@@ -31,6 +32,20 @@ impl JetStreamService {
     #[must_use]
     pub fn new(provider: Arc<dyn NatsClientProvider>) -> Self {
         Self { provider }
+    }
+
+    /// The account's JetStream usage, limits and API level.
+    pub async fn account_info(
+        &self,
+        req: JsAccountInfoRequest,
+    ) -> Result<JsAccountInfoDto, JetStreamError> {
+        let js = self
+            .provider
+            .client(&req.connection_id)
+            .await?
+            .jetstream()
+            .await?;
+        Ok(js.account_info().await?)
     }
 
     /// List every stream in the account.
@@ -595,6 +610,23 @@ mod tests {
 
     #[async_trait]
     impl JetStreamManager for MockJetStream {
+        async fn account_info(&self) -> Result<JsAccountInfoDto, CoreError> {
+            Ok(JsAccountInfoDto {
+                api_level: 2,
+                domain: None,
+                memory: 0,
+                storage: 4096,
+                streams: 2,
+                consumers: 1,
+                max_memory: None,
+                max_storage: Some(1 << 30),
+                max_streams: None,
+                max_consumers: None,
+                api_total: 10,
+                api_errors: 0,
+            })
+        }
+
         async fn list_streams(&self) -> Result<Vec<StreamInfoDto>, CoreError> {
             Ok(vec![sample_info("orders"), sample_info("events")])
         }
@@ -849,6 +881,19 @@ mod tests {
         let js = Arc::new(MockJetStream::default());
         let provider = Arc::new(MockProvider { js: js.clone() });
         (JetStreamService::new(provider), js)
+    }
+
+    #[tokio::test]
+    async fn account_info_is_passed_through_from_the_port() {
+        let (svc, _) = service();
+        let info = svc
+            .account_info(JsAccountInfoRequest {
+                connection_id: "c1".into(),
+            })
+            .await
+            .unwrap();
+        assert_eq!(info.api_level, 2);
+        assert_eq!(info.max_storage, Some(1 << 30));
     }
 
     #[tokio::test]

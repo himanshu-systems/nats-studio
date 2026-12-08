@@ -324,3 +324,40 @@ pub struct FetchMessagesRequest {
 pub struct FetchMessagesResponse {
     pub messages: Vec<FetchedMessageDto>,
 }
+
+// --- Account info / capabilities -------------------------------------------
+
+/// The account's JetStream usage, limits and API level, from `$JS.API.INFO`.
+///
+/// `api_level` is the server's JetStream API level (ADR-44): 0 for servers
+/// before 2.11 (which don't report one), 1 for 2.11, 2 for 2.12, and higher for
+/// later lines. The UI gates newer JetStream fields and actions on it, because
+/// since 2.12 the server rejects request fields it doesn't understand.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JsAccountInfoDto {
+    pub api_level: u32,
+    /// JetStream domain, if the server runs in one.
+    pub domain: Option<String>,
+    /// Bytes of memory / file storage in use.
+    pub memory: U64,
+    pub storage: U64,
+    pub streams: u32,
+    pub consumers: u32,
+    /// Account limits; `None` means unlimited.
+    pub max_memory: Option<U64>,
+    pub max_storage: Option<U64>,
+    pub max_streams: Option<u32>,
+    pub max_consumers: Option<u32>,
+    /// JetStream API requests from this account, and how many failed.
+    pub api_total: U64,
+    pub api_errors: U64,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JsAccountInfoRequest {
+    pub connection_id: String,
+}

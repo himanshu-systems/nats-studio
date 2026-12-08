@@ -6,8 +6,8 @@
 use async_trait::async_trait;
 use ns_types::{
     ConsumerConfigDto, ConsumerInfoDto, ErrorCode, FetchMessagesResponse, GetMessagesResponse,
-    GetObjectResponse, KvBucketDto, KvEntryDto, ObjectBucketDto, ObjectInfoDto, StreamConfigDto,
-    StreamInfoDto,
+    GetObjectResponse, JsAccountInfoDto, KvBucketDto, KvEntryDto, ObjectBucketDto, ObjectInfoDto,
+    StreamConfigDto, StreamInfoDto,
 };
 
 use crate::CoreError;
@@ -27,6 +27,8 @@ pub struct PurgeSpec {
 /// Management operations on JetStream streams, resolved from a live client.
 #[async_trait]
 pub trait JetStreamManager: Send + Sync {
+    /// The account's JetStream usage, limits and API level (`$JS.API.INFO`).
+    async fn account_info(&self) -> Result<JsAccountInfoDto, CoreError>;
     /// All streams' info for the account.
     async fn list_streams(&self) -> Result<Vec<StreamInfoDto>, CoreError>;
     /// Info for a single stream by name.

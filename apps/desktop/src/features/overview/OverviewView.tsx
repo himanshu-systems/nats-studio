@@ -9,6 +9,9 @@ import { Badge, Button, EmptyState, Panel, SectionLabel, StatusDot, statusMeta }
 import { Icon } from "../../components/Icon";
 import { LineChart } from "../../components/Chart";
 import { RequireConnection } from "../../components/RequireConnection";
+import { FEATURES, serverCaps, useJsAccount, type Feature } from "../../lib/serverCaps";
+import { UsageBar } from "../jetstream/jsUi";
+import { errorMessage } from "../messaging/message";
 
 const ACCENT = "rgb(var(--c-accent))";
 const TEAL = "#27c6a0";
@@ -269,6 +272,8 @@ function Dashboard({ connId }: { connId: string }): JSX.Element {
         <Stat label="Streams" value={fmtNum(items.length)} icon="database" />
       </div>
 
+      <Capabilities connId={connId} version={info?.version} jetstream={info?.jetstream ?? false} />
+
       {/* Clients */}
       <div>
         <SectionLabel>Clients on this server ({conns.length})</SectionLabel>
@@ -323,6 +328,66 @@ function Dashboard({ connId }: { connId: string }): JSX.Element {
           </button>
         )}
       </div>
+    </div>
+  );
+}
+
+/** JetStream quotas and which newer server features this connection can use. */
+function Capabilities(props: { connId: string; version?: string; jetstream: boolean }): JSX.Element {
+  const account = useJsAccount(props.connId);
+  const a = account.data;
+  const caps = serverCaps(props.version, a?.apiLevel);
+  const features = Object.keys(FEATURES) as Feature[];
+  const count = (n: number): string => n.toLocaleString();
+
+  return (
+    <div className="grid gap-5 lg:grid-cols-2">
+      <Panel className="space-y-3 p-4">
+        <div className="flex items-baseline justify-between gap-2">
+          <SectionLabel>JetStream account</SectionLabel>
+          {a && (
+            <span className="font-mono text-[11px] text-muted">
+              API level {a.apiLevel}
+              {a.domain && ` · domain ${a.domain}`}
+            </span>
+          )}
+        </div>
+        {!props.jetstream ? (
+          <p className="text-xs text-muted">JetStream isn't enabled on this server.</p>
+        ) : account.isError ? (
+          <p className="text-xs text-warning">{errorMessage(account.error)}</p>
+        ) : !a ? (
+          <p className="text-xs text-faint">Loading…</p>
+        ) : (
+          <>
+            <UsageBar label="File storage" used={a.storage} limit={a.maxStorage} fmt={fmtBytes} />
+            <UsageBar label="Memory storage" used={a.memory} limit={a.maxMemory} fmt={fmtBytes} />
+            <UsageBar label="Streams" used={a.streams} limit={a.maxStreams} fmt={count} />
+            <UsageBar label="Consumers" used={a.consumers} limit={a.maxConsumers} fmt={count} />
+            <p className="text-[11px] text-muted">
+              {count(a.apiTotal)} JetStream API requests from this account
+              {a.apiErrors > 0 && <span className="text-warning">, {count(a.apiErrors)} failed</span>}.
+            </p>
+          </>
+        )}
+      </Panel>
+
+      <Panel className="p-4">
+        <SectionLabel>Newer server features</SectionLabel>
+        <ul className="mt-2 space-y-1.5">
+          {features.map((f) => {
+            const spec = FEATURES[f];
+            const ok = caps.has(f);
+            return (
+              <li key={f} className="flex items-center gap-2 text-xs" title={spec.hint}>
+                <Icon name={ok ? "check" : "x"} size={13} className={ok ? "text-positive" : "text-faint"} />
+                <span className={ok ? "text-content" : "text-muted"}>{spec.label}</span>
+                {!ok && <span className="ml-auto font-mono text-[11px] text-faint">needs {spec.minVersion}+</span>}
+              </li>
+            );
+          })}
+        </ul>
+      </Panel>
     </div>
   );
 }

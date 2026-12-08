@@ -10,16 +10,17 @@ use ns_types::{
     DeleteMessageRequest, DeleteObjectRequest, DeleteProfileRequest, DeleteSavedRequestRequest,
     DeleteStreamRequest, FetchMessagesRequest, FetchMessagesResponse, GetMessagesRequest,
     GetMessagesResponse, GetObjectRequest, GetObjectResponse, GetStreamRequest, HealthStatus,
-    IpcError, KvCreateBucketRequest, KvDeleteRequest, KvGetRequest, KvGetResponse, KvPutRequest,
-    KvPutResponse, ListBucketsRequest, ListBucketsResponse, ListConnectionsResponse,
-    ListConsumersRequest, ListConsumersResponse, ListKeysRequest, ListKeysResponse,
-    ListObjectBucketsRequest, ListObjectBucketsResponse, ListObjectsRequest, ListObjectsResponse,
-    ListProfilesResponse, ListSavedRequestsResponse, ListStreamsRequest, ListStreamsResponse,
-    LogRecordDto, MessageView, MonitorRequest, ObjectCreateBucketRequest, ObjectInfoDto,
-    ObjectProgress, ObjectPutRequest, ObjectStreamRequest, PublishRequest, PurgeStreamRequest,
-    PurgeStreamResponse, RequestRequest, SavedRequestDto, Settings, StreamInfoDto, SubStreamEvent,
-    SubscribeRequest, SubscriptionHandle, UnsubscribeRequest, UpdateProfileRequest,
-    UpdateSavedRequestRequest, UpdateSettingsRequest, VarzDto,
+    IpcError, JsAccountInfoDto, JsAccountInfoRequest, KvCreateBucketRequest, KvDeleteRequest,
+    KvGetRequest, KvGetResponse, KvPutRequest, KvPutResponse, ListBucketsRequest,
+    ListBucketsResponse, ListConnectionsResponse, ListConsumersRequest, ListConsumersResponse,
+    ListKeysRequest, ListKeysResponse, ListObjectBucketsRequest, ListObjectBucketsResponse,
+    ListObjectsRequest, ListObjectsResponse, ListProfilesResponse, ListSavedRequestsResponse,
+    ListStreamsRequest, ListStreamsResponse, LogRecordDto, MessageView, MonitorRequest,
+    ObjectCreateBucketRequest, ObjectInfoDto, ObjectProgress, ObjectPutRequest,
+    ObjectStreamRequest, PublishRequest, PurgeStreamRequest, PurgeStreamResponse, RequestRequest,
+    SavedRequestDto, Settings, StreamInfoDto, SubStreamEvent, SubscribeRequest, SubscriptionHandle,
+    UnsubscribeRequest, UpdateProfileRequest, UpdateSavedRequestRequest, UpdateSettingsRequest,
+    VarzDto,
 };
 use tauri::ipc::Channel;
 use tauri::State;
@@ -384,6 +385,14 @@ pub async fn js_get_messages(
     state: State<'_, AppState>,
 ) -> Result<GetMessagesResponse, IpcError> {
     map_ipc(state.jetstream.get_messages(req).await)
+}
+
+#[tauri::command]
+pub async fn js_account_info(
+    req: JsAccountInfoRequest,
+    state: State<'_, AppState>,
+) -> Result<JsAccountInfoDto, IpcError> {
+    map_ipc(state.jetstream.account_info(req).await)
 }
 
 #[tauri::command]

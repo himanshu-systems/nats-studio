@@ -540,6 +540,37 @@ export interface IpcError {
 	causes: string[];
 }
 
+/**
+ * The account's JetStream usage, limits and API level, from `$JS.API.INFO`.
+ * 
+ * `api_level` is the server's JetStream API level (ADR-44): 0 for servers
+ * before 2.11 (which don't report one), 1 for 2.11, 2 for 2.12, and higher for
+ * later lines. The UI gates newer JetStream fields and actions on it, because
+ * since 2.12 the server rejects request fields it doesn't understand.
+ */
+export interface JsAccountInfoDto {
+	apiLevel: number;
+	/** JetStream domain, if the server runs in one. */
+	domain?: string;
+	/** Bytes of memory / file storage in use. */
+	memory: number;
+	storage: number;
+	streams: number;
+	consumers: number;
+	/** Account limits; `None` means unlimited. */
+	maxMemory?: number;
+	maxStorage?: number;
+	maxStreams?: number;
+	maxConsumers?: number;
+	/** JetStream API requests from this account, and how many failed. */
+	apiTotal: number;
+	apiErrors: number;
+}
+
+export interface JsAccountInfoRequest {
+	connectionId: string;
+}
+
 export interface JwtAuth {
 	jwt: string;
 	seed?: string;

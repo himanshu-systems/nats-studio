@@ -6,6 +6,20 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Added
+- **Overview shows the JetStream account and what the server supports.**
+  Storage, memory, stream and consumer usage against the account's limits,
+  the JetStream API level and domain, and API error count, from
+  `$JS.API.INFO`. A "Newer server features" list shows which 2.11+ features
+  (message tracing, consumer pause, priority groups, per-message TTL,
+  counters, schedules, consumer reset, …) this server supports, and the
+  version needed for the rest. New features check the same capabilities
+  before offering a control, since servers from 2.12 on reject request
+  fields they don't know.
+- **Dev broker upgraded to NATS 2.15** with a system account, `app` /
+  `limited` / `sys` users and an optional 3-node cluster
+  (`--profile cluster`). Linux setup steps added to CONTRIBUTING.
+
 ## [0.4.0] - 2026-12-08
 
 ### Added

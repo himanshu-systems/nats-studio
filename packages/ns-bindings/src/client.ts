@@ -13,6 +13,8 @@ import type {
   CreateStreamRequest,
   DeleteConsumerRequest,
   DeleteMessageRequest,
+  JsAccountInfoDto,
+  JsAccountInfoRequest,
   DeleteObjectRequest,
   DeleteStreamRequest,
   FetchMessagesRequest,
@@ -195,6 +197,7 @@ export const ipc = {
     getMessages: (req: GetMessagesRequest) =>
       call<GetMessagesResponse>("js_get_messages", req),
     deleteMessage: (req: DeleteMessageRequest) => call<void>("js_delete_message", req),
+    accountInfo: (req: JsAccountInfoRequest) => call<JsAccountInfoDto>("js_account_info", req),
     listObjectBuckets: (req: ListObjectBucketsRequest) =>
       call<ListObjectBucketsResponse>("js_list_object_buckets", req),
     listObjects: (req: ListObjectsRequest) =>

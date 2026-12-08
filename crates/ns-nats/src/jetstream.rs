@@ -23,9 +23,9 @@ use futures::{StreamExt as _, TryStreamExt};
 use ns_core::{CoreError, JetStreamManager, PurgeSpec};
 use ns_types::{
     ConsumerConfigDto, ConsumerInfoDto, ErrorCode, FetchMessagesResponse, FetchedMessageDto,
-    GetMessagesResponse, GetObjectResponse, KvBucketDto, KvEntryDto, MessageHeader,
-    ObjectBucketDto, ObjectInfoDto, StoredMessageDto, StreamConfigDto, StreamDiscard,
-    StreamInfoDto, StreamRetention, StreamStateDto, StreamStorage,
+    GetMessagesResponse, GetObjectResponse, JsAccountInfoDto, KvBucketDto, KvEntryDto,
+    MessageHeader, ObjectBucketDto, ObjectInfoDto, StoredMessageDto, StreamConfigDto,
+    StreamDiscard, StreamInfoDto, StreamRetention, StreamStateDto, StreamStorage,
 };
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
@@ -51,6 +51,15 @@ impl AsyncJetStream {
 
 #[async_trait]
 impl JetStreamManager for AsyncJetStream {
+    async fn account_info(&self) -> Result<JsAccountInfoDto, CoreError> {
+        let account = self
+            .ctx
+            .query_account()
+            .await
+            .map_err(|e| js_err("account info", &e, ErrorCode::Internal))?;
+        Ok(account_dto(&account))
+    }
+
     async fn list_streams(&self) -> Result<Vec<StreamInfoDto>, CoreError> {
         let mut streams = self.ctx.streams();
         let mut out = Vec::new();
@@ -839,6 +848,27 @@ fn ack_policy_str(p: &AckPolicy) -> &'static str {
 
 /// Map an async-nats JetStream error (any `Display`) to a `CoreError`, sniffing
 /// the message for a more specific `ErrorCode` than the caller's fallback.
+/// `$JS.API.INFO` -> DTO. async-nats already maps negative ("unlimited")
+/// limits to `None`; `level` is 0 when the server doesn't report one (< 2.11).
+fn account_dto(a: &jetstream::account::Account) -> JsAccountInfoDto {
+    let to_u64 = |v: Option<i64>| v.and_then(|n| u64::try_from(n).ok());
+    let to_u32 = |v: Option<i64>| v.and_then(|n| u32::try_from(n).ok());
+    JsAccountInfoDto {
+        api_level: u32::try_from(a.requests.level).unwrap_or(u32::MAX),
+        domain: a.domain.clone().filter(|d| !d.is_empty()),
+        memory: a.memory,
+        storage: a.storage,
+        streams: u32::try_from(a.streams).unwrap_or(u32::MAX),
+        consumers: u32::try_from(a.consumers).unwrap_or(u32::MAX),
+        max_memory: to_u64(a.limits.max_memory),
+        max_storage: to_u64(a.limits.max_storage),
+        max_streams: to_u32(a.limits.max_streams),
+        max_consumers: to_u32(a.limits.max_consumers),
+        api_total: a.requests.total,
+        api_errors: a.requests.errors,
+    }
+}
+
 fn js_err(context: &str, err: &impl Display, fallback: ErrorCode) -> CoreError {
     let message = err.to_string();
     let lower = message.to_lowercase();
@@ -964,6 +994,57 @@ mod tests {
     use ns_core::DomainError;
 
     use super::*;
+
+    fn account(json: &str) -> jetstream::account::Account {
+        serde_json::from_str(json).expect("account info parses")
+    }
+
+    #[test]
+    fn account_info_maps_usage_limits_and_api_level() {
+        // Shape of a 2.12 `$JS.API.INFO` reply.
+        let a = account(
+            r#"{"memory":0,"storage":2048,"reserved_memory":0,"reserved_storage":0,
+                "streams":2,"consumers":3,"domain":"hub",
+                "limits":{"max_memory":-1,"max_storage":1073741824,"max_streams":10,
+                          "max_consumers":-1,"max_ack_pending":-1,"memory_max_stream_bytes":-1,
+                          "storage_max_stream_bytes":-1,"max_bytes_required":false},
+                "api":{"level":2,"total":120,"errors":4,"inflight":0}}"#,
+        );
+        assert_eq!(
+            account_dto(&a),
+            JsAccountInfoDto {
+                api_level: 2,
+                domain: Some("hub".into()),
+                memory: 0,
+                storage: 2048,
+                streams: 2,
+                consumers: 3,
+                max_memory: None,
+                max_storage: Some(1_073_741_824),
+                max_streams: Some(10),
+                max_consumers: None,
+                api_total: 120,
+                api_errors: 4,
+            }
+        );
+    }
+
+    #[test]
+    fn account_info_from_a_pre_2_11_server_has_level_zero_and_no_domain() {
+        // 2.10 replies have no `api.level` and an empty domain.
+        let a = account(
+            r#"{"memory":0,"storage":0,"reserved_memory":0,"reserved_storage":0,
+                "streams":0,"consumers":0,"domain":"",
+                "limits":{"max_memory":-1,"max_storage":-1,"max_streams":-1,
+                          "max_consumers":-1,"max_ack_pending":-1,"memory_max_stream_bytes":-1,
+                          "storage_max_stream_bytes":-1,"max_bytes_required":false},
+                "api":{"total":5,"errors":0}}"#,
+        );
+        let dto = account_dto(&a);
+        assert_eq!(dto.api_level, 0);
+        assert_eq!(dto.domain, None);
+        assert_eq!(dto.max_storage, None);
+    }
 
     #[test]
     fn dto_config_round_trips_limits_and_kinds() {

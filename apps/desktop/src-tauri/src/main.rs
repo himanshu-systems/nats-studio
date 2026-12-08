@@ -92,6 +92,7 @@ fn main() {
             commands::monitor_connz,
             commands::connection_ping,
             commands::js_get_messages,
+            commands::js_account_info,
             commands::js_delete_message,
             commands::js_list_object_buckets,
             commands::js_list_objects,
