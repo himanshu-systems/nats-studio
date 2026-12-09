@@ -9,6 +9,8 @@ const api = vi.hoisted(() => ({
   listStreams: vi.fn(),
   listConsumers: vi.fn(),
   createStream: vi.fn(),
+  updateStream: vi.fn(),
+  updateConsumer: vi.fn(),
   deleteStream: vi.fn(),
   deleteConsumer: vi.fn(),
 }));
@@ -144,6 +146,80 @@ describe("Streams view", () => {
       subjects: ["events.>"],
       maxAgeMs: 5_400_000,
       maxBytes: 512 * 1024 ** 2,
+    });
+  });
+});
+
+describe("Editing a stream", () => {
+  it("prefills exact values, locks what can't change and saves only real changes", async () => {
+    const user = userEvent.setup();
+    api.updateStream.mockImplementation(async ({ config }) => ({ ...stream("ORDERS"), config }));
+    renderView(<StreamsView />);
+    await user.click(await screen.findByText("ORDERS"));
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    const drawer = screen.getByRole("dialog", { name: "Edit stream ORDERS" });
+
+    expect(within(drawer).getByPlaceholderText("ORDERS")).toHaveValue("ORDERS");
+    expect(within(drawer).getByPlaceholderText("ORDERS")).toHaveAttribute("readonly");
+    expect(within(drawer).getByRole("button", { name: /^Storage/ })).toBeDisabled();
+    expect(within(drawer).getByPlaceholderText("10GiB")).toHaveValue("1GiB");
+    expect(within(drawer).getByPlaceholderText("7d")).toHaveValue("7d");
+    expect(within(drawer).getByRole("button", { name: "No changes" })).toBeDisabled();
+
+    await user.type(within(drawer).getByPlaceholderText("1_000_000"), "1000");
+    expect(within(drawer).getByText(/the oldest 1,203,511 will be deleted/)).toBeInTheDocument();
+    await user.click(within(drawer).getByRole("button", { name: "Save 1 change" }));
+
+    await waitFor(() => expect(api.updateStream).toHaveBeenCalledOnce());
+    expect(api.createStream).not.toHaveBeenCalled();
+    expect(api.updateStream.mock.calls[0]![0].config).toMatchObject({
+      name: "ORDERS",
+      maxMessages: 1000,
+      maxBytes: 1024 ** 3,
+      maxAgeMs: 7 * 86_400_000,
+    });
+  });
+});
+
+describe("Editing a consumer", () => {
+  it("locks policies, prefills limits and sends the unchanged immutables back", async () => {
+    const user = userEvent.setup();
+    api.listConsumers.mockImplementation(async ({ streamName }: { streamName: string }) => ({
+      consumers:
+        streamName === "ORDERS"
+          ? [consumer("worker", "ORDERS", { maxDeliver: 3, ackWaitSeconds: 30, maxAckPending: 1000, deliverPolicy: "byStartSequence", optStartSeq: 42 })]
+          : [],
+    }));
+    api.updateConsumer.mockImplementation(async ({ config }) => consumer(config.durableName, "ORDERS"));
+    renderView(<ConsumersView />);
+    await screen.findByRole("table");
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    const drawer = screen.getByRole("dialog", { name: "Edit consumer worker" });
+
+    expect(within(drawer).getByPlaceholderText("worker")).toHaveAttribute("readonly");
+    expect(within(drawer).getByRole("button", { name: /^Ack policy/ })).toBeDisabled();
+    expect(within(drawer).getByPlaceholderText("233")).toHaveValue("42");
+    expect(within(drawer).getByPlaceholderText("5")).toHaveValue("3");
+    expect(within(drawer).getByPlaceholderText("30s")).toHaveValue("30s");
+
+    await user.clear(within(drawer).getByPlaceholderText("5"));
+    await user.type(within(drawer).getByPlaceholderText("5"), "10");
+    await user.type(within(drawer).getByPlaceholderText("orders.eu.>"), "orders.eu.>");
+    await user.click(within(drawer).getByRole("button", { name: "Save 2 changes" }));
+
+    await waitFor(() => expect(api.updateConsumer).toHaveBeenCalledOnce());
+    expect(api.updateConsumer.mock.calls[0]![0]).toMatchObject({
+      streamName: "ORDERS",
+      config: {
+        durableName: "worker",
+        ackPolicy: "explicit",
+        deliverPolicy: "byStartSequence",
+        optStartSeq: 42,
+        maxDeliver: 10,
+        ackWaitSeconds: 30,
+        maxAckPending: 1000,
+        filterSubject: "orders.eu.>",
+      },
     });
   });
 });

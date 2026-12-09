@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fmtAge, fmtBytes, fmtCount, fmtDuration, parseCount, parseDuration, parseSize } from "./jsFormat";
+import { durationInput, fmtAge, fmtBytes, fmtCount, fmtDuration, parseCount, parseDuration, parseSize, sizeInput } from "./jsFormat";
 
 describe("fmtBytes", () => {
   it.each([
@@ -86,5 +86,24 @@ describe("fmtDuration adjacency", () => {
     expect(fmtDuration(12 * 86_400_000 + 3_000)).toBe("12d");
     expect(fmtDuration(3_600_000 + 5_000)).toBe("1h");
     expect(fmtDuration(90_061_000)).toBe("1d1h");
+  });
+});
+
+describe("exact edit inputs", () => {
+  it("round-trips sizes exactly, including ones that are not a whole unit", () => {
+    for (const n of [1, 1000, 1024, 1_000_000, 10 * 1024 ** 3, 1536, 5 * 1024 ** 4]) {
+      expect(parseSize(sizeInput(n))).toBe(n);
+    }
+    expect(sizeInput(10 * 1024 ** 3)).toBe("10GiB");
+    expect(sizeInput(1_000_000)).toBe("1000000");
+    expect(sizeInput(undefined)).toBe("");
+  });
+
+  it("round-trips durations exactly", () => {
+    for (const ms of [1, 250, 1000, 90_000, 120_000, 7 * 86_400_000, 90_061_001]) {
+      expect(parseDuration(durationInput(ms))).toBe(ms);
+    }
+    expect(durationInput(90_061_000)).toBe("1d1h1m1s");
+    expect(durationInput(undefined)).toBe("");
   });
 });

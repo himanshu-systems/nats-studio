@@ -11,15 +11,17 @@ import { Icon } from "../../components/Icon";
 import { Select } from "../../components/Select";
 import { useConfirm } from "../../components/ConfirmDialog";
 import { errorMessage } from "../messaging/message";
-import { fmtAge, fmtBytes, fmtCount, fmtDuration, parseCount, parseDuration, parseSize } from "./jsFormat";
-import { cliRecipe, streamApiConfig } from "./jsModel";
+import { durationInput, fmtAge, fmtBytes, fmtCount, fmtDuration, parseCount, parseDuration, parseSize, sizeInput } from "./jsFormat";
+import { cliRecipe, streamApiConfig, streamEditDiff, streamEditWarnings } from "./jsModel";
 import {
+  ChangePreview,
   CodeBlock,
   CopyButton,
   DetailSection,
   Drawer,
   Field,
   KV,
+  LOCKED_HINT,
   moveSelection,
   SortHeader,
   sortRows,
@@ -78,6 +80,7 @@ function Streams({ connId }: { connId: string }): JSX.Element {
   const [sort, setSort] = useState<Sort<Col>>({ key: "name", dir: "asc" });
   const [selected, setSelected] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<StreamInfoDto | null>(null);
   const [purgeTarget, setPurgeTarget] = useState<string | null>(null);
   useJsTarget("streams", (t) => setSelected(t.stream));
 
@@ -252,6 +255,7 @@ function Streams({ connId }: { connId: string }): JSX.Element {
             <StreamDetail
               key={current.config.name}
               info={current}
+              onEdit={() => setEditing(current)}
               onPurge={() => setPurgeTarget(current.config.name)}
               onDelete={() => askDelete(current)}
             />
@@ -262,14 +266,26 @@ function Streams({ connId }: { connId: string }): JSX.Element {
       )}
 
       <Drawer title="New stream" open={creating} onClose={() => setCreating(false)}>
-        <CreateStreamForm
+        <StreamForm
           connId={connId}
           existing={items.map((s) => s.config.name)}
-          onCreated={(name) => {
+          onSaved={(name) => {
             setCreating(false);
             setSelected(name);
           }}
         />
+      </Drawer>
+
+      <Drawer title={`Edit stream ${editing?.config.name ?? ""}`} open={editing !== null} onClose={() => setEditing(null)}>
+        {editing && (
+          <StreamForm
+            key={editing.config.name}
+            connId={connId}
+            existing={[]}
+            editing={editing}
+            onSaved={() => setEditing(null)}
+          />
+        )}
       </Drawer>
 
       {purgeTarget !== null && (
@@ -287,7 +303,7 @@ function Streams({ connId }: { connId: string }): JSX.Element {
   );
 }
 
-function StreamDetail(props: { info: StreamInfoDto; onPurge: () => void; onDelete: () => void }): JSX.Element {
+function StreamDetail(props: { info: StreamInfoDto; onEdit: () => void; onPurge: () => void; onDelete: () => void }): JSX.Element {
   const { config, state } = props.info;
   const openJetStream = useUiStore((s) => s.openJetStream);
   const [tab, setTab] = useState<Tab>("Overview");
@@ -322,6 +338,9 @@ function StreamDetail(props: { info: StreamInfoDto; onPurge: () => void; onDelet
             Consumers ({state.consumerCount ?? 0})
           </Button>
           <div className="ml-auto flex gap-1.5">
+            <Button size="sm" variant="outline" icon="pencil" onClick={props.onEdit}>
+              Edit
+            </Button>
             <Button size="sm" variant="outline" icon="trash" onClick={props.onPurge}>
               Purge
             </Button>
@@ -417,26 +436,41 @@ function StreamDetail(props: { info: StreamInfoDto; onPurge: () => void; onDelet
 
 const NAME_RE = /^[^\s.*>/\\]+$/;
 
-function CreateStreamForm(props: { connId: string; existing: string[]; onCreated: (name: string) => void }): JSX.Element {
+/**
+ * Create a stream, or edit one when `editing` is set. Editing locks what the
+ * server never lets change (name, storage, retention to/from work queue) and
+ * shows the changes and their consequences before saving.
+ */
+function StreamForm(props: {
+  connId: string;
+  existing: string[];
+  editing?: StreamInfoDto;
+  onSaved: (name: string) => void;
+}): JSX.Element {
   const qc = useQueryClient();
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [subjectsRaw, setSubjectsRaw] = useState("");
-  const [storage, setStorage] = useState<StreamStorage>(StreamStorage.File);
-  const [retention, setRetention] = useState<StreamRetention>(StreamRetention.Limits);
-  const [discard, setDiscard] = useState<StreamDiscard>(StreamDiscard.Old);
-  const [replicas, setReplicas] = useState("1");
-  const [maxMessages, setMaxMessages] = useState("");
-  const [maxBytes, setMaxBytes] = useState("");
-  const [maxAge, setMaxAge] = useState("");
-  const [maxMsgSize, setMaxMsgSize] = useState("");
-  const [dupWindow, setDupWindow] = useState("");
+  const init = props.editing?.config;
+  const isEdit = init !== undefined;
+  const [name, setName] = useState(init?.name ?? "");
+  const [description, setDescription] = useState(init?.description ?? "");
+  const [subjectsRaw, setSubjectsRaw] = useState(init?.subjects.join("\n") ?? "");
+  const [storage, setStorage] = useState<StreamStorage>(init?.storage ?? StreamStorage.File);
+  const [retention, setRetention] = useState<StreamRetention>(init?.retention ?? StreamRetention.Limits);
+  const [discard, setDiscard] = useState<StreamDiscard>(init?.discard ?? StreamDiscard.Old);
+  const [replicas, setReplicas] = useState(String(init?.numReplicas || 1));
+  const [maxMessages, setMaxMessages] = useState(init?.maxMessages ? String(init.maxMessages) : "");
+  const [maxBytes, setMaxBytes] = useState(sizeInput(init?.maxBytes));
+  const [maxAge, setMaxAge] = useState(durationInput(init?.maxAgeMs));
+  const [maxMsgSize, setMaxMsgSize] = useState(sizeInput(init?.maxMessageSize));
+  const [dupWindow, setDupWindow] = useState(durationInput(init?.duplicateWindowMs));
 
-  const create = useMutation({
-    mutationFn: (config: StreamConfigDto) => ipc.jetstream.createStream({ connectionId: props.connId, config }),
+  const save = useMutation({
+    mutationFn: (config: StreamConfigDto) =>
+      isEdit
+        ? ipc.jetstream.updateStream({ connectionId: props.connId, config })
+        : ipc.jetstream.createStream({ connectionId: props.connId, config }),
     onSuccess: (_d, config) => {
       void qc.invalidateQueries({ queryKey: streamsKey(props.connId) });
-      props.onCreated(config.name);
+      props.onSaved(config.name);
     },
   });
 
@@ -471,22 +505,40 @@ function CreateStreamForm(props: { connId: string; existing: string[]; onCreated
     duplicateWindowMs: nDup ?? undefined,
     description: description.trim() || undefined,
   };
+  const changes = init ? streamEditDiff(init, config, { bytes: fmtBytes, duration: fmtDuration }) : [];
+  const warnings = props.editing ? streamEditWarnings(props.editing, config) : [];
   const valid =
     trimmed !== "" &&
     nameError === null &&
     subjects.length > 0 &&
-    [nMsgs, nBytes, nAge, nMsgSize, nDup].every((v) => v !== null);
+    [nMsgs, nBytes, nAge, nMsgSize, nDup].every((v) => v !== null) &&
+    (!isEdit || changes.length > 0);
+  // Work queue retention can't be switched to or from after creation.
+  const retentionLocked = isEdit && init.retention === StreamRetention.WorkQueue;
+  const retentionOptions = [
+    { value: StreamRetention.Limits, label: "Limits" },
+    { value: StreamRetention.Interest, label: "Interest" },
+    ...(isEdit && !retentionLocked ? [] : [{ value: StreamRetention.WorkQueue, label: "Work queue" }]),
+  ];
 
   return (
     <form
       className="space-y-4"
       onSubmit={(e) => {
         e.preventDefault();
-        if (valid) create.mutate(config);
+        if (valid) save.mutate(config);
       }}
     >
-      <Field label="Name" error={nameError} hint="Unique per account, e.g. ORDERS.">
-        <input className="field font-mono" value={name} onChange={(e) => setName(e.target.value)} placeholder="ORDERS" autoFocus spellCheck={false} />
+      <Field label="Name" error={nameError} hint={isEdit ? LOCKED_HINT : "Unique per account, e.g. ORDERS."}>
+        <input
+          className="field font-mono read-only:opacity-60"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="ORDERS"
+          autoFocus={!isEdit}
+          readOnly={isEdit}
+          spellCheck={false}
+        />
       </Field>
       <Field label="Subjects" hint={<>One per line or comma separated. Wildcards: <span className="font-mono">*</span> one token, <span className="font-mono">&gt;</span> the rest.</>}>
         <textarea
@@ -502,8 +554,12 @@ function CreateStreamForm(props: { connId: string; existing: string[]; onCreated
       </Field>
 
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Storage" hint={storage === StreamStorage.Memory ? "Lost on server restart." : "Persisted to disk."}>
+        <Field
+          label="Storage"
+          hint={isEdit ? LOCKED_HINT : storage === StreamStorage.Memory ? "Lost on server restart." : "Persisted to disk."}
+        >
           <Select
+            disabled={isEdit}
             value={storage}
             onChange={(v) => setStorage(v as StreamStorage)}
             options={[
@@ -515,7 +571,9 @@ function CreateStreamForm(props: { connId: string; existing: string[]; onCreated
         <Field
           label="Retention"
           hint={
-            retention === StreamRetention.Limits
+            retentionLocked
+              ? "Work queue streams can't change retention."
+              : retention === StreamRetention.Limits
               ? "Keep until a limit is hit."
               : retention === StreamRetention.Interest
                 ? "Keep while consumers still need it."
@@ -523,13 +581,10 @@ function CreateStreamForm(props: { connId: string; existing: string[]; onCreated
           }
         >
           <Select
+            disabled={retentionLocked}
             value={retention}
             onChange={(v) => setRetention(v as StreamRetention)}
-            options={[
-              { value: StreamRetention.Limits, label: "Limits" },
-              { value: StreamRetention.Interest, label: "Interest" },
-              { value: StreamRetention.WorkQueue, label: "Work queue" },
-            ]}
+            options={retentionOptions}
           />
         </Field>
         <Field label="When full" hint={discard === StreamDiscard.Old ? "Drop the oldest messages." : "Reject new publishes."}>
@@ -542,11 +597,13 @@ function CreateStreamForm(props: { connId: string; existing: string[]; onCreated
             ]}
           />
         </Field>
-        <Field label="Replicas" hint="More than 1 needs a cluster.">
+        <Field label="Replicas" hint={isEdit ? "Scaling moves data between servers." : "More than 1 needs a cluster."}>
           <Select
             value={replicas}
             onChange={setReplicas}
-            options={["1", "3", "5"].map((r) => ({ value: r, label: `R${r}` }))}
+            options={[...new Set(["1", "3", "5", String(init?.numReplicas || 1)])]
+              .sort((a, b) => Number(a) - Number(b))
+              .map((r) => ({ value: r, label: `R${r}` }))}
           />
         </Field>
       </div>
@@ -581,9 +638,18 @@ function CreateStreamForm(props: { connId: string; existing: string[]; onCreated
         </div>
       </details>
 
-      {create.isError && <p className="text-xs text-danger">{errorMessage(create.error)}</p>}
-      <Button type="submit" icon="plus" className="w-full" disabled={!valid || create.isPending}>
-        {create.isPending ? "Creating…" : "Create stream"}
+      {isEdit && <ChangePreview changes={changes} warnings={warnings} />}
+      {save.isError && <p className="text-xs text-danger">{errorMessage(save.error)}</p>}
+      <Button type="submit" icon={isEdit ? "check" : "plus"} className="w-full" disabled={!valid || save.isPending}>
+        {isEdit
+          ? save.isPending
+            ? "Saving…"
+            : changes.length === 0
+              ? "No changes"
+              : `Save ${changes.length} change${changes.length === 1 ? "" : "s"}`
+          : save.isPending
+            ? "Creating…"
+            : "Create stream"}
       </Button>
     </form>
   );

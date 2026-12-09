@@ -19,6 +19,18 @@ All notable changes to this project are documented here. Format follows
 - **Dev broker upgraded to NATS 2.15** with a system account, `app` /
   `limited` / `sys` users and an optional 3-node cluster
   (`--profile cluster`). Linux setup steps added to CONTRIBUTING.
+- **Edit streams and consumers.** An Edit button on each stream and durable
+  consumer opens the form prefilled with the current settings. Settings
+  the server never lets change (stream name and storage, retention to or
+  from work queue; consumer ack and deliver policy, start point, pull or
+  push) are locked with the reason shown. Before saving you see each
+  changed field and its consequences, such as how many messages a lowered
+  limit deletes right away. Edits keep settings Studio doesn't show yet
+  (sources, mirror, deny-delete, TTLs, compression, metadata, backoff),
+  and an edit never creates a consumer by mistake.
+- Consumers: set **max ack pending** when creating or editing, and the
+  Config tab and JSON export now include max deliver, ack wait, max ack
+  pending, queue group and the exact start point.
 
 ## [0.4.0] - 2026-12-08
 
