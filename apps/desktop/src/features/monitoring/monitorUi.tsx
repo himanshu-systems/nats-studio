@@ -71,6 +71,8 @@ export interface ChartLine {
   values: number[];
   /** Latest value, formatted with its unit, for the legend. */
   current: string;
+  /** Sample times (ms), one per value: plots against real time. */
+  times?: number[];
 }
 
 export function RateChart({
@@ -81,6 +83,8 @@ export function RateChart({
   scale,
   height = 150,
   spanSec,
+  windowMs,
+  formatValue,
   emptyNote = "Collecting samples…",
 }: {
   title: string;
@@ -91,17 +95,24 @@ export function RateChart({
   height?: number;
   /** Seconds of server time the plotted samples cover (left edge = that long ago). */
   spanSec?: number;
+  /** Time window shown when lines carry `times` (default 60 s). */
+  windowMs?: number;
+  /** Hover values with units. */
+  formatValue?: (v: number) => string;
   emptyNote?: string;
 }): JSX.Element {
   const enough = lines.some((l) => l.values.length > 1);
+  const timed = lines[0]?.times != null;
   return (
     <Panel className="p-4">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <MetricLabel tip={tip}>{title}</MetricLabel>
         <div className="flex items-center gap-3">
-          {lines.map((l) => (
+          {lines.map((l, i) => (
             <span key={l.label} className="flex items-center gap-1.5 text-xs">
-              <span className="h-2 w-2 rounded-full" style={{ background: l.color }} />
+              <svg width="14" height="6" aria-hidden className="shrink-0">
+                <line x1="1" y1="3" x2="13" y2="3" stroke={l.color} strokeWidth="2" strokeLinecap="round" strokeDasharray={i > 0 ? "3 3" : undefined} />
+              </svg>
               <span className="text-muted">{l.label}</span>
               <span className="font-medium tabular-nums text-content">{l.current}</span>
             </span>
@@ -110,7 +121,10 @@ export function RateChart({
       </div>
       {enough ? (
         <LineChart
-          series={lines.map((l) => ({ label: l.label, values: l.values, color: l.color }))}
+          series={lines.map((l, i) => ({ label: l.label, values: l.values, color: l.color, dashed: i > 0 }))}
+          times={timed ? lines[0]!.times : undefined}
+          windowMs={timed ? (windowMs ?? HISTORY_WINDOW_MS) : undefined}
+          formatValue={formatValue}
           height={height}
           area
           niceScale={scale}
@@ -121,10 +135,12 @@ export function RateChart({
           {emptyNote}
         </div>
       )}
+      {!timed && (
       <div className="mt-1 flex justify-between text-[10px] text-faint">
         <span>{enough && spanSec != null ? `${Math.round(spanSec)} s ago` : `last ${Math.round(HISTORY_WINDOW_MS / 1000)} s`}</span>
         <span>now</span>
       </div>
+      )}
     </Panel>
   );
 }

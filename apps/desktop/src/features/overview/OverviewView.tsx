@@ -218,10 +218,11 @@ function Dashboard({ connId }: { connId: string }): JSX.Element {
           title="Client traffic"
           tip="Bytes per second clients sent to (in) and received from (out) this server, from /varz in_client_bytes and out_client_bytes. Route, gateway and leaf node traffic between servers is excluded. In and out are shown separately: one message delivered to 3 subscribers is 1x in and 3x out."
           lines={[
-            { label: "in", color: IN_COLOR, values: traffic.history.map((h) => h.inBytes), current: traffic.rates ? fmtByteRate(traffic.rates.inBytes) : "—" },
-            { label: "out", color: OUT_COLOR, values: traffic.history.map((h) => h.outBytes), current: traffic.rates ? fmtByteRate(traffic.rates.outBytes) : "—" },
+            { label: "in", color: IN_COLOR, values: traffic.history.map((h) => h.inBytes), times: traffic.history.map((h) => h.atMs), current: traffic.rates ? fmtByteRate(traffic.rates.inBytes) : "—" },
+            { label: "out", color: OUT_COLOR, values: traffic.history.map((h) => h.outBytes), times: traffic.history.map((h) => h.atMs), current: traffic.rates ? fmtByteRate(traffic.rates.outBytes) : "—" },
           ]}
           formatY={(b) => fmtBytes(b)}
+          formatValue={fmtByteRate}
           scale="binary"
           height={120}
           spanSec={span}

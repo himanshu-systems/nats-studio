@@ -75,6 +75,13 @@ All notable changes to this project are documented here. Format follows
   page of `/connz` (1,024 connections).
 
 ### Changed
+- **Traffic charts plot against real time.** The axis is labelled
+  `-1m … now`, so a chart no longer stretches while it fills up, and a
+  missed poll shows as a gap instead of a straight line across it. Hovering
+  shows a crosshair with each line's value at that moment. Curves no longer
+  overshoot (a spike can't dip below zero). Axis labels have their own
+  margin instead of sitting on the line, and the second line ("out") is
+  dashed, so both stay visible when they're equal.
 - Consumer Lab redesign: a consumer card with queued, awaiting-ack (against
   max ack pending), redelivered and ack-wait figures; a labeled batch
   control; **Ack all**; and a plain-language note whenever a fetch returns

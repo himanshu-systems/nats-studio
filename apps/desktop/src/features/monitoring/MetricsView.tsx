@@ -161,20 +161,22 @@ function TrafficSection({ traffic }: { traffic: TrafficRates }): JSX.Element {
         <RateChart
           title="Messages per second"
           lines={[
-            { label: "in", color: IN_COLOR, values: history.map((h) => h.inMsgs), current: rates ? fmtMsgRate(rates.inMsgs) : "—" },
-            { label: "out", color: OUT_COLOR, values: history.map((h) => h.outMsgs), current: rates ? fmtMsgRate(rates.outMsgs) : "—" },
+            { label: "in", color: IN_COLOR, values: history.map((h) => h.inMsgs), times: history.map((h) => h.atMs), current: rates ? fmtMsgRate(rates.inMsgs) : "—" },
+            { label: "out", color: OUT_COLOR, values: history.map((h) => h.outMsgs), times: history.map((h) => h.atMs), current: rates ? fmtMsgRate(rates.outMsgs) : "—" },
           ]}
           formatY={(v) => fmtPerSec(v)}
+          formatValue={fmtMsgRate}
           scale="decimal"
           spanSec={span}
         />
         <RateChart
           title="Bytes per second"
           lines={[
-            { label: "in", color: IN_COLOR, values: history.map((h) => h.inBytes), current: rates ? fmtByteRate(rates.inBytes) : "—" },
-            { label: "out", color: OUT_COLOR, values: history.map((h) => h.outBytes), current: rates ? fmtByteRate(rates.outBytes) : "—" },
+            { label: "in", color: IN_COLOR, values: history.map((h) => h.inBytes), times: history.map((h) => h.atMs), current: rates ? fmtByteRate(rates.inBytes) : "—" },
+            { label: "out", color: OUT_COLOR, values: history.map((h) => h.outBytes), times: history.map((h) => h.atMs), current: rates ? fmtByteRate(rates.outBytes) : "—" },
           ]}
           formatY={(v) => fmtBytes(v)}
+          formatValue={fmtByteRate}
           scale="binary"
           spanSec={span}
         />
