@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ConnectionStatus, ipc, type VarzDto } from "@bindings";
 import { useActiveConnection } from "../../lib/activeConnection";
 import { useMonitorUrl } from "../../lib/monitorUrl";
 import { useUiStore } from "../../lib/uiStore";
-import { sumClientTraffic } from "../../lib/clientTraffic";
+import { useTrafficRates } from "../../lib/useTrafficRates";
+import { fmtByteRate, fmtInt } from "../../lib/monitorMetrics";
+import { fmtBytes } from "../jetstream/jsFormat";
+import { IN_COLOR, MetricLabel, MetricTile, OUT_COLOR, RateChart } from "../monitoring/monitorUi";
 import { Badge, Button, EmptyState, Panel, SectionLabel, StatusDot, statusMeta } from "../../components/ui";
 import { Icon } from "../../components/Icon";
 import { LineChart } from "../../components/Chart";
@@ -14,20 +17,7 @@ import { UsageBar } from "../jetstream/jsUi";
 import { errorMessage } from "../messaging/message";
 
 const ACCENT = "rgb(var(--c-accent))";
-const TEAL = "#27c6a0";
-const fmtNum = (n: number): string => n.toLocaleString();
-
-function fmtBytes(n: number): string {
-  if (n < 1024) return `${Math.round(n)} B`;
-  const u = ["KiB", "MiB", "GiB", "TiB"];
-  let v = n / 1024;
-  let i = 0;
-  while (v >= 1024 && i < u.length - 1) {
-    v /= 1024;
-    i += 1;
-  }
-  return `${v.toFixed(1)} ${u[i]}`;
-}
+const fmtNum = fmtInt;
 
 function fmtRtt(micros: number | undefined): string {
   if (micros == null) return "—";
@@ -65,7 +55,7 @@ function Dashboard({ connId }: { connId: string }): JSX.Element {
 
   // Views stay mounted in the background (state persistence across tabs), but
   // that means an always-on poll would keep hitting the server forever after
-  // a single visit — showing up as phantom "traffic" in Data processed/sec
+  // a single visit — showing up as phantom "traffic" in the Client traffic chart
   // even with nothing actually being published. Only poll while this is the
   // instance the user is actually looking at; state (last-seen data) is kept
   // either way, and returning here refetches immediately (react-query's
@@ -74,15 +64,13 @@ function Dashboard({ connId }: { connId: string }): JSX.Element {
 
   const { url, isCustom } = useMonitorUrl();
   const [rtt, setRtt] = useState<number[]>([]);
-  const prevTraffic = useRef<{ t: number; inBytes: number; outBytes: number } | null>(null);
-  const [proc, setProc] = useState<{ rate: number; history: number[] }>({ rate: 0, history: [] });
 
   // Poll streams so "Data stored" / "Streams" reflect publishes & new streams.
   // This is itself a JetStream API request/reply — real NATS traffic on our
   // own connection that /connz can't tell apart from application messages
   // (no subject-level breakdown). A slower interval keeps that self-generated
   // blip infrequent enough not to read as "getting messages" on the
-  // Data processed/sec chart while still refreshing promptly enough to
+  // Client traffic chart while still refreshing promptly enough to
   // reflect new publishes.
   const streams = useQuery({
     queryKey: ["streams", connId],
@@ -96,8 +84,8 @@ function Dashboard({ connId }: { connId: string }): JSX.Element {
     refetchInterval: 1000,
     enabled: isActive,
   });
-  // Polled at the same 1s cadence as varz — its per-connection breakdown is
-  // what "Data processed/sec" uses to count only genuine client traffic.
+  // Polled at the same 1s cadence as varz, for the client table (and the
+  // traffic fallback on servers whose /varz lacks client-only counters).
   const connz = useQuery({
     queryKey: ["monitor", "connz", url],
     queryFn: () => ipc.monitor.connz({ baseUrl: url }),
@@ -126,25 +114,14 @@ function Dashboard({ connId }: { connId: string }): JSX.Element {
     };
   }, [connId, isActive]);
 
-  // Data-processed rate (bytes/sec in+out), from client-connection deltas
-  // only — excludes route/gateway/leafnode/system traffic, so this reflects
-  // what applications actually produced and consumed, not server-internal
-  // chatter between nodes.
-  useEffect(() => {
-    if (!connz.data) return;
-    const traffic = sumClientTraffic(connz.data);
-    const now = Date.now();
-    const p = prevTraffic.current;
-    if (p && now > p.t) {
-      const dt = (now - p.t) / 1000;
-      const rate = Math.max(0, (traffic.inBytes - p.inBytes + (traffic.outBytes - p.outBytes)) / dt);
-      setProc((s) => ({ rate, history: [...s.history, rate].slice(-48) }));
-    }
-    prevTraffic.current = { t: now, inBytes: traffic.inBytes, outBytes: traffic.outBytes };
-  }, [connz.data]);
+  // Client traffic rates from the server's cumulative client-only counters,
+  // timed by the server clock (see lib/monitorMetrics).
+  const traffic = useTrafficRates(varz.data, connz.data);
+  const span = traffic.history.length > 1 ? (traffic.history.at(-1)!.atMs - traffic.history[0]!.atMs) / 1000 : undefined;
 
   const items = streams.data?.streams ?? [];
   const conns = connz.data?.connections ?? [];
+  const clientSubs = conns.reduce((a, c) => a + c.subscriptions, 0);
 
   const totalStored = items.reduce((a, s) => a + s.state.bytes, 0);
   const totalMsgs = items.reduce((a, s) => a + s.state.messages, 0);
@@ -162,7 +139,7 @@ function Dashboard({ connId }: { connId: string }): JSX.Element {
     connected ? { label: "Connected", tone: "positive", icon: "check" } : { label: meta.label, tone: "danger", icon: "x" },
     info?.jetstream ? { label: "JetStream", tone: "positive", icon: "check" } : { label: "No JetStream", tone: "warning", icon: "alert" },
     varz.isError ? { label: "Monitoring off", tone: "warning", icon: "alert" } : { label: "Monitoring", tone: "positive", icon: "check" },
-    v && v.slowConsumers > 0 ? { label: `${v.slowConsumers} slow`, tone: "warning", icon: "alert" } : { label: "No slow consumers", tone: "positive", icon: "check" },
+    v && v.slowConsumers > 0 ? { label: `${v.slowConsumers} slow-consumer events`, tone: "warning", icon: "alert" } : { label: "No slow consumers", tone: "positive", icon: "check" },
   ];
 
   return (
@@ -208,11 +185,13 @@ function Dashboard({ connId }: { connId: string }): JSX.Element {
         {active?.lastError && <p className="mt-3 rounded-lg border border-danger/25 bg-danger/10 px-3 py-2 text-xs text-danger">{active.lastError}</p>}
       </Panel>
 
-      {/* Data stored, data processed, and round-trip — three equal, full-size panels */}
+      {/* Data stored, client traffic, and round-trip — three equal, full-size panels */}
       <div className="grid gap-5 lg:grid-cols-3">
         <Panel className="p-4">
           <div className="flex items-baseline justify-between">
-            <SectionLabel>Data stored (JetStream)</SectionLabel>
+            <MetricLabel tip="Bytes and messages held by the JetStream streams this connection's account can see (sum of each stream's state). Other accounts' streams are not included. Binary units: 1 KiB = 1024 B.">
+              Stored in JetStream
+            </MetricLabel>
             <div className="text-right">
               <div className="text-2xl font-semibold tabular-nums text-content">{fmtBytes(totalStored)}</div>
               <div className="text-[11px] text-muted">{fmtNum(totalMsgs)} messages</div>
@@ -235,24 +214,24 @@ function Dashboard({ connId }: { connId: string }): JSX.Element {
           </div>
         </Panel>
 
-        <Panel className="p-4">
-          <div className="flex items-baseline justify-between">
-            <SectionLabel>Data processed / sec</SectionLabel>
-            <div className="text-2xl font-semibold tabular-nums text-content">{fmtBytes(proc.rate)}/s</div>
-          </div>
-          <div className="mt-3 h-[120px]">
-            {proc.history.length > 1 ? (
-              <LineChart series={[{ label: "bytes/s", values: proc.history, color: TEAL }]} height={120} zeroBased area formatY={(b) => `${fmtBytes(b)}/s`} />
-            ) : (
-              <div className="flex h-full items-center justify-center text-xs text-faint">collecting samples…</div>
-            )}
-          </div>
-          <p className="mt-2 text-[11px] text-faint">Client traffic only — excludes route/gateway/leafnode/system messages between nodes.</p>
-        </Panel>
+        <RateChart
+          title="Client traffic"
+          tip="Bytes per second clients sent to (in) and received from (out) this server, from /varz in_client_bytes and out_client_bytes. Route, gateway and leaf node traffic between servers is excluded. In and out are shown separately: one message delivered to 3 subscribers is 1x in and 3x out."
+          lines={[
+            { label: "in", color: IN_COLOR, values: traffic.history.map((h) => h.inBytes), current: traffic.rates ? fmtByteRate(traffic.rates.inBytes) : "—" },
+            { label: "out", color: OUT_COLOR, values: traffic.history.map((h) => h.outBytes), current: traffic.rates ? fmtByteRate(traffic.rates.outBytes) : "—" },
+          ]}
+          formatY={(b) => fmtBytes(b)}
+          scale="binary"
+          height={120}
+          spanSec={span}
+        />
 
         <Panel className="p-4">
           <div className="flex items-baseline justify-between">
-            <SectionLabel>Round-trip</SectionLabel>
+            <MetricLabel tip="Round-trip time of a PING/PONG from NATS Studio to the server over this connection, measured once per second.">
+              Round-trip
+            </MetricLabel>
             <div className="text-2xl font-semibold tabular-nums text-content">{fmtRtt(rtt.at(-1))}</div>
           </div>
           <div className="mt-3 h-[120px]">
@@ -267,16 +246,34 @@ function Dashboard({ connId }: { connId: string }): JSX.Element {
 
       {/* Stats */}
       <div className="grid gap-4 sm:grid-cols-3">
-        <Stat label="Subscriptions" value={v ? fmtNum(v.subscriptions) : "—"} icon="signal" />
-        <Stat label="Connections" value={v ? fmtNum(v.connections) : "—"} icon="users" />
-        <Stat label="Streams" value={fmtNum(items.length)} icon="database" />
+        <MetricTile
+          label="Subscriptions"
+          tip="All subscriptions on the server across every account (/varz subscriptions), including internal ones for the system account, JetStream and service imports. The client-held part is summed from /connz."
+          value={v ? fmtNum(v.subscriptions) : "—"}
+          sub={connz.data ? `${fmtNum(clientSubs)} held by clients, rest server-internal` : undefined}
+        />
+        <MetricTile
+          label="Connections"
+          tip="Client connections open on the server now (/varz connections), across all accounts. Cluster routes and leaf nodes are not counted."
+          value={v ? fmtNum(v.connections) : "—"}
+          sub={v ? `${fmtNum(v.totalConnections)} accepted since start` : undefined}
+        />
+        <MetricTile
+          label="Streams"
+          tip="JetStream streams visible to this connection's account."
+          value={fmtNum(items.length)}
+          sub={streams.data ? `${fmtNum(totalMsgs)} messages stored` : undefined}
+        />
       </div>
 
       <Capabilities connId={connId} version={info?.version} jetstream={info?.jetstream ?? false} />
 
       {/* Clients */}
       <div>
-        <SectionLabel>Clients on this server ({conns.length})</SectionLabel>
+        <SectionLabel>
+          Clients on this server ({fmtNum(connz.data?.total ?? conns.length)}
+          {connz.data && connz.data.total > conns.length ? `, first ${fmtNum(conns.length)} shown` : ""})
+        </SectionLabel>
         <Panel className="mt-2 overflow-hidden p-0">
           {conns.length === 0 ? (
             <p className="p-4 text-xs text-muted">{varz.isError ? "Monitoring endpoint unreachable — start the server with -m 8222." : "No client connections reported."}</p>
@@ -389,18 +386,6 @@ function Capabilities(props: { connId: string; version?: string; jetstream: bool
         </ul>
       </Panel>
     </div>
-  );
-}
-
-function Stat({ label, value, icon }: { label: string; value: string; icon: string }): JSX.Element {
-  return (
-    <Panel className="p-4">
-      <div className="flex items-center gap-2 text-muted">
-        <Icon name={icon} size={15} />
-        <span className="text-[11px] font-semibold uppercase tracking-wider">{label}</span>
-      </div>
-      <div className="mt-1 text-2xl font-semibold tabular-nums text-content">{value}</div>
-    </Panel>
   );
 }
 
