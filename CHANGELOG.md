@@ -32,6 +32,28 @@ All notable changes to this project are documented here. Format follows
   Config tab and JSON export now include max deliver, ack wait, max ack
   pending, queue group and the exact start point.
 
+### Fixed
+- **Message Browser showed nothing for streams with deleted ranges.** It
+  fetched one sequence at a time, so a work-queue stream whose middle had
+  been consumed (or a limits stream with many deletes) took one request per
+  missing sequence: 10,000 for a 10,000-message gap, minutes over a
+  network. It now asks the server for the next existing message, so a page
+  is at most 50 requests, and real errors are shown instead of an empty
+  list. Empty work-queue and interest streams now say why they're empty.
+- **Consumer Lab fetched nothing with no explanation** once a pull
+  consumer's unacked messages reached its max ack pending, even with
+  messages still queued. It now says delivery is paused, how many are
+  waiting for an ack, and what to do.
+- **Push consumers with a queue group showed no messages in Live Tail.**
+  The server only delivers to that group; "Watch in Live Tail" now
+  subscribes with it.
+
+### Changed
+- Consumer Lab redesign: a consumer card with queued, awaiting-ack (against
+  max ack pending), redelivered and ack-wait figures; a labeled batch
+  control; **Ack all**; and a plain-language note whenever a fetch returns
+  fewer messages than asked for.
+
 ## [0.4.0] - 2026-12-08
 
 ### Added

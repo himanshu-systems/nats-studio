@@ -11,6 +11,7 @@ const api = vi.hoisted(() => ({
   createStream: vi.fn(),
   updateStream: vi.fn(),
   updateConsumer: vi.fn(),
+  fetchMessages: vi.fn(),
   deleteStream: vi.fn(),
   deleteConsumer: vi.fn(),
 }));
@@ -27,6 +28,7 @@ import { useUiStore } from "../../lib/uiStore";
 import { ConfirmProvider } from "../../components/ConfirmDialog";
 import { StreamsView } from "./StreamsView";
 import { ConsumersView } from "./ConsumersView";
+import { ConsumerLabView } from "./ConsumerLabView";
 
 function stream(name: string, over: Partial<StreamInfoDto["state"]> = {}, subjects = [`${name.toLowerCase()}.>`]): StreamInfoDto {
   return {
@@ -75,7 +77,7 @@ function renderView(view: JSX.Element): void {
 beforeEach(() => {
   vi.clearAllMocks();
   window.innerWidth = 1400;
-  useUiStore.setState({ view: "streams", jsTarget: null, tailSubject: null });
+  useUiStore.setState({ view: "streams", jsTarget: null, tailSubject: null, tailQueueGroup: null });
   api.listStreams.mockResolvedValue({ streams: [stream("ORDERS", { messages: 1_204_511 }), stream("AUDIT", { messages: 9 })] });
   api.listConsumers.mockImplementation(async ({ streamName }: { streamName: string }) => ({
     consumers:
@@ -264,5 +266,51 @@ describe("Consumers view", () => {
     await waitFor(() => expect(within(table).getAllByRole("row")).toHaveLength(2));
     expect(within(table).getByText("tap")).toBeInTheDocument();
     expect(useUiStore.getState().jsTarget).toBeNull();
+  });
+});
+
+describe("Consumer Lab", () => {
+  it("explains a fetch that returns nothing because max ack pending is full", async () => {
+    const user = userEvent.setup();
+    api.listConsumers.mockImplementation(async ({ streamName }: { streamName: string }) => ({
+      consumers:
+        streamName === "ORDERS"
+          ? [consumer("puller", "AUDIT", { numPending: 15, numAckPending: 5, maxAckPending: 5, ackWaitSeconds: 30 })]
+          : [],
+    }));
+    api.fetchMessages.mockResolvedValue({ messages: [] });
+    renderView(<ConsumerLabView />);
+    await user.click(await screen.findByRole("button", { name: "Fetch" }));
+    expect(await screen.findByText(/Delivery paused: 5 of 5 allowed messages are waiting for an ack/)).toBeInTheDocument();
+    expect(screen.getByText(/15 more are queued/)).toBeInTheDocument();
+  });
+
+  it("acks every fetched message at once", async () => {
+    const user = userEvent.setup();
+    api.listConsumers.mockImplementation(async ({ streamName }: { streamName: string }) => ({
+      consumers: streamName === "ORDERS" ? [consumer("puller", "AUDIT", { numPending: 2 })] : [],
+    }));
+    const msg = (seq: number) => ({ streamSeq: seq, numDelivered: 1, subject: "audit.x", payloadBase64: btoa("hi"), size: 2, ackSubject: `$JS.ACK.${seq}`, headers: [] });
+    api.fetchMessages.mockResolvedValue({ messages: [msg(1), msg(2)] });
+    const publish = vi.spyOn((await import("@bindings")).ipc.pubsub, "publish").mockResolvedValue(undefined as never);
+    renderView(<ConsumerLabView />);
+    await user.click(await screen.findByRole("button", { name: "Fetch" }));
+    await user.click(await screen.findByRole("button", { name: "Ack all (2)" }));
+    await waitFor(() => expect(screen.getAllByText("Acked")).toHaveLength(2));
+    expect(publish.mock.calls.map((c) => c[0].subject)).toEqual(["$JS.ACK.1", "$JS.ACK.2"]);
+  });
+
+  it("opens a push consumer with a queue group in Live Tail with that group", async () => {
+    const user = userEvent.setup();
+    api.listConsumers.mockImplementation(async ({ streamName }: { streamName: string }) => ({
+      consumers:
+        streamName === "ORDERS"
+          ? [consumer("tap", "AUDIT", { isPull: false, deliverSubject: "audit.tap", deliverGroup: "workers" })]
+          : [],
+    }));
+    renderView(<ConsumerLabView />);
+    expect(await screen.findByText(/delivers only to the queue group/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Watch “audit.tap” in Live Tail/ }));
+    expect(useUiStore.getState()).toMatchObject({ view: "livetail", tailSubject: "audit.tap", tailQueueGroup: "workers" });
   });
 });

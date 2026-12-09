@@ -248,3 +248,60 @@ export function consumerEditDiff(before: ConsumerConfigDto, after: ConsumerConfi
   change(out, "Queue group", before.deliverGroup, after.deliverGroup, (v) => v || "—");
   return out;
 }
+
+// --- Consumer Lab -----------------------------------------------------------
+
+/** Why a pull fetch returned fewer messages than asked for, in plain words. */
+export interface FetchExplanation {
+  tone: "info" | "warn";
+  title: string;
+  detail: string;
+}
+
+/**
+ * Explain a short fetch from the consumer's counters (read after the fetch).
+ * The server doesn't say why it stopped delivering in the common cases, e.g.
+ * max ack pending reached: it just lets the wait expire.
+ */
+export function explainFetch(
+  info: ConsumerInfoDto,
+  requested: number,
+  received: number,
+  stoppedReason?: string,
+): FetchExplanation | null {
+  if (stoppedReason) {
+    return { tone: "warn", title: "The server ended the fetch early", detail: stoppedReason };
+  }
+  if (received >= requested) return null;
+  const pending = info.numPending ?? 0;
+  const ackPending = info.numAckPending ?? 0;
+  const max = info.maxAckPending;
+  const wait = info.ackWaitSeconds ? `${info.ackWaitSeconds}s` : "the ack wait";
+  const n = (v: number): string => v.toLocaleString();
+  if (max !== undefined && max > 0 && ackPending >= max && pending > 0) {
+    return {
+      tone: "warn",
+      title: `Delivery paused: ${n(ackPending)} of ${n(max)} allowed messages are waiting for an ack`,
+      detail: `${n(pending)} more are queued, but the server stops handing out messages once "max ack pending" is reached. Ack, nak or term the messages you fetched, or wait ${wait} for unacked ones to be redelivered.`,
+    };
+  }
+  if (pending === 0 && ackPending > 0) {
+    return {
+      tone: "info",
+      title: `Nothing new: ${n(ackPending)} message(s) delivered and waiting for an ack`,
+      detail: `Every message has been handed out. Unacked ones are redelivered after ${wait}, or right away if you nak them.`,
+    };
+  }
+  if (pending === 0) {
+    return {
+      tone: "info",
+      title: "Caught up",
+      detail: "This consumer has no messages left to deliver. Publish to the stream, or browse its history in Message Browser.",
+    };
+  }
+  return {
+    tone: "info",
+    title: `Got ${n(received)} of ${n(requested)}`,
+    detail: `${n(pending)} still queued. Another client may be pulling from this consumer at the same time, or the 2s wait ended before more arrived.`,
+  };
+}

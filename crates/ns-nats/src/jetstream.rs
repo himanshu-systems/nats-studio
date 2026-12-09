@@ -271,10 +271,22 @@ impl JetStreamManager for AsyncJetStream {
             .await
             .map_err(|e| js_err("fetch messages", &e, ErrorCode::Internal))?;
         let mut out = Vec::new();
-        while let Some(Ok(msg)) = msgs.next().await {
-            out.push(fetched_to_dto(&msg));
+        let mut stopped_reason = None;
+        while let Some(item) = msgs.next().await {
+            match item {
+                Ok(msg) => out.push(fetched_to_dto(&msg)),
+                // A status from the server (409 max ack pending, leadership
+                // change, ...) ends the batch: report it instead of dropping it.
+                Err(e) => {
+                    stopped_reason = Some(e.to_string());
+                    break;
+                }
+            }
         }
-        Ok(FetchMessagesResponse { messages: out })
+        Ok(FetchMessagesResponse {
+            messages: out,
+            stopped_reason,
+        })
     }
 
     async fn get_messages(
@@ -298,11 +310,19 @@ impl JetStreamManager for AsyncJetStream {
         let mut messages = Vec::new();
         let mut seq = start_seq.max(first);
         while seq <= last && messages.len() < cap {
-            // Deleted/purged sequences return an error; skip the gap and advance.
-            if let Ok(msg) = s.get_raw_message(seq).await {
-                messages.push(stored_to_dto(&msg));
+            // "First message at or after `seq` on any subject": the server skips
+            // deleted ranges itself. Fetching sequence by sequence took one round
+            // trip per gap, so a work-queue stream with consumed messages in the
+            // middle (or a limits stream with interior deletes) looked empty.
+            match s.get_first_raw_message_by_subject(">", seq).await {
+                Ok(msg) => {
+                    let next = msg.sequence + 1;
+                    messages.push(stored_to_dto(&msg));
+                    seq = next;
+                }
+                Err(e) if is_no_message(&e) => break,
+                Err(e) => return Err(js_err("get message", &e, ErrorCode::Internal)),
             }
-            seq += 1;
         }
         Ok(GetMessagesResponse {
             messages,
@@ -952,6 +972,16 @@ fn account_dto(a: &jetstream::account::Account) -> JsAccountInfoDto {
     }
 }
 
+/// The server's "no message at or after this sequence" reply (JS error 10037).
+fn is_no_message(e: &jetstream::stream::RawMessageError) -> bool {
+    use jetstream::stream::RawMessageErrorKind as K;
+    match e.kind() {
+        K::NoMessageFound => true,
+        K::JetStream(inner) => inner.error_code() == jetstream::ErrorCode::NO_MESSAGE_FOUND,
+        _ => false,
+    }
+}
+
 fn js_err(context: &str, err: &impl Display, fallback: ErrorCode) -> CoreError {
     let message = err.to_string();
     let lower = message.to_lowercase();
@@ -1307,6 +1337,54 @@ mod tests {
     /// correctly (`isPull: false`, `deliverSubject` set) — exercising the
     /// exact DTOs the Consumers page sends. Ignored by default; run with a
     /// local `nats-server` on 127.0.0.1:4222 via `cargo test -p ns-nats -- --ignored`.
+    /// Browsing must jump over deleted ranges in one request, e.g. a work-queue
+    /// stream whose middle was consumed, instead of one round trip per sequence.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "requires a local nats-server on 127.0.0.1:4222"]
+    async fn live_browse_skips_deleted_ranges() {
+        let client = async_nats::connect("127.0.0.1:4222")
+            .await
+            .expect("connect to local nats-server");
+        let raw = jetstream::new(client.clone());
+        let js = AsyncJetStream::new(client);
+        let pid = std::process::id();
+        let name = format!("BROWSE_GAP_{pid}");
+        let subject = format!("browsegap.{pid}");
+        let _ = raw.delete_stream(&name).await;
+        let stream = raw
+            .create_stream(Config {
+                name: name.clone(),
+                subjects: vec![subject.clone()],
+                storage: StorageType::Memory,
+                ..Default::default()
+            })
+            .await
+            .expect("create stream");
+        for i in 0..3000u32 {
+            raw.publish(subject.clone(), i.to_string().into())
+                .await
+                .expect("publish")
+                .await
+                .expect("ack");
+        }
+        // Delete a big middle range: keep 1..=5 and 2996..=3000.
+        for seq in 6..=2995 {
+            stream.delete_message(seq).await.expect("delete");
+        }
+
+        let started = std::time::Instant::now();
+        let page = js.get_messages(&name, 1, 50).await.expect("browse");
+        let elapsed = started.elapsed();
+        let seqs: Vec<u64> = page.messages.iter().map(|m| m.seq).collect();
+        assert_eq!(seqs, vec![1, 2, 3, 4, 5, 2996, 2997, 2998, 2999, 3000]);
+        // 10 lookups, not ~3000: generous bound for a slow CI box.
+        assert!(elapsed < Duration::from_secs(1), "took {elapsed:?}");
+
+        let tail = js.get_messages(&name, 6, 50).await.expect("browse");
+        assert_eq!(tail.messages.first().map(|m| m.seq), Some(2996));
+        raw.delete_stream(&name).await.expect("cleanup");
+    }
+
     /// Editing through the DTO must not reset settings the DTO does not model.
     #[tokio::test(flavor = "multi_thread")]
     #[ignore = "requires a local nats-server on 127.0.0.1:4222"]

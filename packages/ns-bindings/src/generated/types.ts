@@ -440,6 +440,12 @@ export interface FetchedMessageDto {
 
 export interface FetchMessagesResponse {
 	messages: FetchedMessageDto[];
+	/**
+	 * Why the batch ended early, as the server reported it (e.g. max ack
+	 * pending reached). `None` when it ended normally (full batch, or no
+	 * more messages before the wait expired).
+	 */
+	stoppedReason?: string;
 }
 
 export interface GetMessagesRequest {

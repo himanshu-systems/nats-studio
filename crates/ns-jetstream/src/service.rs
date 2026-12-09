@@ -828,7 +828,10 @@ mod tests {
                     headers: vec![],
                 })
                 .collect();
-            Ok(FetchMessagesResponse { messages })
+            Ok(FetchMessagesResponse {
+                messages,
+                stopped_reason: None,
+            })
         }
         async fn get_messages(
             &self,

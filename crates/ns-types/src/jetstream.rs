@@ -369,6 +369,11 @@ pub struct FetchMessagesRequest {
 #[serde(rename_all = "camelCase")]
 pub struct FetchMessagesResponse {
     pub messages: Vec<FetchedMessageDto>,
+    /// Why the batch ended early, as the server reported it (e.g. max ack
+    /// pending reached). `None` when it ended normally (full batch, or no
+    /// more messages before the wait expired).
+    #[serde(default)]
+    pub stopped_reason: Option<String>,
 }
 
 // --- Account info / capabilities -------------------------------------------

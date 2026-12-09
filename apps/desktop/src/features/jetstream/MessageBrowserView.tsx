@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ipc } from "@bindings";
-import type { MessageView, StoredMessageDto } from "@bindings";
+import { ipc, StreamRetention } from "@bindings";
+import type { MessageView, StoredMessageDto, StreamInfoDto } from "@bindings";
 import { LIST_REFETCH_MS } from "../../lib/liveEvents";
 import { useJsTarget } from "../../lib/uiStore";
 import { RequireConnection } from "../../components/RequireConnection";
@@ -63,6 +63,7 @@ function Browser({ connId }: { connId: string }): JSX.Element {
   const [pickedStream, setPickedStream] = useState<string | null>(null);
   const stream = pickedStream ?? streamNames[0] ?? null;
 
+  const streamInfo = streams.data?.streams.find((s) => s.config.name === stream);
   const [startSeq, setStartSeq] = useState(1);
   const [selected, setSelected] = useState<number | null>(null);
   const [downloaded, flash] = useFlash();
@@ -198,7 +199,7 @@ function Browser({ connId }: { connId: string }): JSX.Element {
             {page.isError && <ErrorNote className="m-2" error={page.error} />}
 
             {messages.length === 0 && !page.isLoading ? (
-              <p className="p-3 text-xs text-muted">No messages in this stream range.</p>
+              <p className="p-3 text-xs text-muted">{emptyReason(streamInfo, startSeq, lastSeq)}</p>
             ) : (
               <ul className="min-h-0 divide-y divide-border/50 overflow-auto">
                 {messages.map((m) => (
@@ -244,6 +245,21 @@ function Browser({ connId }: { connId: string }): JSX.Element {
       )}
     </div>
   );
+}
+
+/** Why a page is empty, in terms of the stream's retention. */
+export function emptyReason(info: StreamInfoDto | undefined, startSeq: number, lastSeq: number): string {
+  if (info && (info.state.messages ?? 0) === 0) {
+    if (info.config.retention === StreamRetention.WorkQueue) {
+      return "This work-queue stream is empty: a message is removed as soon as a consumer acks it. Publish more, or browse while consumers are stopped.";
+    }
+    if (info.config.retention === StreamRetention.Interest) {
+      return "This interest stream is empty: messages are removed once every consumer has acked them, and are not kept at all while it has no consumers.";
+    }
+    return "This stream has no messages yet.";
+  }
+  if (startSeq > lastSeq) return `Nothing after #${lastSeq.toLocaleString()} yet.`;
+  return "No messages in this range: they were deleted, purged or expired.";
 }
 
 /** Jump straight to a sequence instead of paging 50-at-a-time — e.g. "seq 233"

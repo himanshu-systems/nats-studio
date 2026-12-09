@@ -13,7 +13,10 @@ interface UiState {
    * then clears it, so the same request can be made again later.
    */
   tailSubject: string | null;
-  openLiveTail: (subject: string) => void;
+  /** Queue group to watch `tailSubject` with: a push consumer that has a
+   *  deliver group only delivers to subscribers in that group. */
+  tailQueueGroup: string | null;
+  openLiveTail: (subject: string, queueGroup?: string) => void;
   clearTailSubject: () => void;
   /**
    * A stream (and optionally consumer) handed to another JetStream view —
@@ -39,8 +42,9 @@ export const useUiStore = create<UiState>((set) => ({
   sidebarCollapsed: false,
   toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
   tailSubject: null,
-  openLiveTail: (subject) => set({ view: "livetail", tailSubject: subject }),
-  clearTailSubject: () => set({ tailSubject: null }),
+  tailQueueGroup: null,
+  openLiveTail: (subject, queueGroup) => set({ view: "livetail", tailSubject: subject, tailQueueGroup: queueGroup ?? null }),
+  clearTailSubject: () => set({ tailSubject: null, tailQueueGroup: null }),
   jsTarget: null,
   openJetStream: (target) => set({ view: target.view, jsTarget: target }),
   clearJsTarget: () => set({ jsTarget: null }),

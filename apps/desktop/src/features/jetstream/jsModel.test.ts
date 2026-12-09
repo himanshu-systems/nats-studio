@@ -7,6 +7,7 @@ import {
   consumerEditDiff,
   consumerHealth,
   consumerToConfig,
+  explainFetch,
   streamApiConfig,
   streamEditDiff,
   streamEditWarnings,
@@ -190,5 +191,38 @@ describe("editing", () => {
       { label: "Max deliver", from: "5", to: "unlimited" },
       { label: "Ack wait", from: "30s", to: "60s" },
     ]);
+  });
+});
+
+describe("explainFetch", () => {
+  it("explains a fetch blocked by max ack pending", () => {
+    const e = explainFetch(consumer({ numPending: 15, numAckPending: 5, maxAckPending: 5, ackWaitSeconds: 30 }), 10, 0);
+    expect(e?.tone).toBe("warn");
+    expect(e?.title).toMatch(/5 of 5 allowed messages are waiting for an ack/);
+    expect(e?.detail).toMatch(/15 more are queued.*30s/);
+  });
+
+  it("says when everything is delivered but unacked, or fully caught up", () => {
+    expect(explainFetch(consumer({ numPending: 0, numAckPending: 3 }), 10, 0)?.title).toMatch(/3 message\(s\) delivered and waiting/);
+    expect(explainFetch(consumer({ numPending: 0, numAckPending: 0 }), 10, 0)?.title).toBe("Caught up");
+  });
+
+  it("is silent for a full batch, and passes the server's own reason through", () => {
+    expect(explainFetch(consumer({ numPending: 50 }), 10, 10)).toBeNull();
+    expect(explainFetch(consumer(), 10, 2, "leadership change")?.detail).toBe("leadership change");
+  });
+});
+
+describe("Message Browser empty states", () => {
+  it("explains an empty work-queue or interest stream by its retention", async () => {
+    const { emptyReason } = await import("./MessageBrowserView");
+    const info = (retention: StreamRetention, messages: number): StreamInfoDto => ({
+      config: stream({ retention }),
+      state: { messages, bytes: 0, firstSeq: 11, lastSeq: 10, consumerCount: 1, numSubjects: 0, numDeleted: 0 },
+      createdRfc3339: "2026-01-01T00:00:00Z",
+    });
+    expect(emptyReason(info(StreamRetention.WorkQueue, 0), 1, 10)).toMatch(/removed as soon as a consumer acks/);
+    expect(emptyReason(info(StreamRetention.Interest, 0), 1, 10)).toMatch(/every consumer has acked/);
+    expect(emptyReason(info(StreamRetention.Limits, 5), 11, 10)).toBe("Nothing after #10 yet.");
   });
 });

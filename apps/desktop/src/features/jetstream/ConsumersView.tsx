@@ -400,7 +400,7 @@ function ConsumerDetail(props: { row: Row; streamInfo?: StreamInfoDto; onEdit: (
             </Button>
           ) : (
             info.deliverSubject && (
-              <Button size="sm" variant="outline" icon="signal" onClick={() => openLiveTail(info.deliverSubject!)}>
+              <Button size="sm" variant="outline" icon="signal" onClick={() => openLiveTail(info.deliverSubject!, info.deliverGroup)}>
                 Watch in Live Tail
               </Button>
             )

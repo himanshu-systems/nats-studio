@@ -45,12 +45,15 @@ function LiveTail({ connId }: { connId: string }): JSX.Element {
   // Another view (e.g. a push consumer in Consumer Lab) asked us to watch a
   // specific subject — pre-fill the input and hand the request back.
   const tailSubject = useUiStore((s) => s.tailSubject);
+  const tailQueueGroup = useUiStore((s) => s.tailQueueGroup);
   const clearTailSubject = useUiStore((s) => s.clearTailSubject);
   useEffect(() => {
     if (tailSubject === null) return;
     setSubject(tailSubject);
+    // A push consumer with a deliver group sends nothing to plain subscribers.
+    setQueueGroup(tailQueueGroup ?? "");
     clearTailSubject();
-  }, [tailSubject, clearTailSubject]);
+  }, [tailSubject, tailQueueGroup, clearTailSubject]);
 
   const pausedRef = useRef(false);
   pausedRef.current = paused;
