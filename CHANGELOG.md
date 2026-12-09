@@ -6,6 +6,42 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Fixed
+- **Message and byte rates on Metrics and Overview were too low when clients
+  connect and disconnect.** They were summed over the connections open at
+  each poll, so traffic from short-lived connections was lost: with 1,000
+  msg/s from one long-lived client plus 2,000 msg/s from short-lived ones,
+  Metrics showed about 1,000 msg/s. Rates now come from the server's own
+  client-only counters (`/varz` `in_client_*` / `out_client_*`) and are
+  timed by the server clock (`now`), so the same load shows 2,990 to 3,000 msg/s.
+  The "Msgs in/out" and "Bytes in/out" totals had the same problem (8,271
+  shown when the server had received 129,925) and now show the server totals
+  since start.
+- A server restart, or returning to the view after a pause, now starts the
+  chart over. Before, it showed a rate of 0 or a long-window average as if
+  it were current.
+- Rates below 1 msg/s are shown with a decimal (`0.3 msg/s`) instead of
+  being rounded to `0`.
+- Chart axes now have round-number gridlines (KiB/MiB steps for byte
+  charts). An idle chart no longer shows labels like `2, 1, 1, 0`.
+- Overview's client count uses the server's total, not just the first
+  page of `/connz` (1,024 connections).
+
+### Changed
+- **Metrics page redesigned.** Rates are the main numbers and each tile
+  shows its unit. Totals since server start appear below each rate. New
+  server tiles: CPU (as % of one core and as a share of all cores), memory
+  (RSS, MiB), connections against `max_connections`, and slow-consumer
+  events (marked as cumulative). JetStream file and memory usage is shown
+  against the server limits, with API request and error counts. Every
+  metric has an (i) tooltip that says what it measures and which endpoint
+  field it comes from.
+- Overview's "Data processed / sec" (in+out added together) is now "Client
+  traffic" with separate in and out lines. Adding them double-counted
+  fan-out. "Subscriptions" now says how many the clients hold and how many
+  are the server's own: an idle server reports about 100 subscriptions and
+  all of them are internal.
+
 ## [0.4.0] - 2026-12-08
 
 ### Added
