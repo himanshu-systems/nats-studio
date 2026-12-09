@@ -28,6 +28,13 @@ All notable changes to this project are documented here. Format follows
   limit deletes right away. Edits keep settings Studio doesn't show yet
   (sources, mirror, deny-delete, TTLs, compression, metadata, backoff),
   and an edit never creates a consumer by mistake.
+- **Subject suggestions in Live Tail.** As you type, the subject box
+  suggests subjects that actually hold messages in your streams (with
+  message counts), stream subject filters, push consumers' deliver
+  subjects and your recent subjects. Typing `orders.` offers each branch
+  one level down (`orders.eu.>`, `orders.us.>`) with the messages under
+  it; typing a wildcard lists what it would receive. Keyboard: arrows,
+  Enter/Tab to pick, Escape to close.
 - Consumers: set **max ack pending** when creating or editing, and the
   Config tab and JSON export now include max deliver, ack wait, max ack
   pending, queue group and the exact start point.

@@ -25,7 +25,7 @@ use ns_types::{
     ConsumerConfigDto, ConsumerInfoDto, ErrorCode, FetchMessagesResponse, FetchedMessageDto,
     GetMessagesResponse, GetObjectResponse, JsAccountInfoDto, KvBucketDto, KvEntryDto,
     MessageHeader, ObjectBucketDto, ObjectInfoDto, StoredMessageDto, StreamConfigDto,
-    StreamDiscard, StreamInfoDto, StreamRetention, StreamStateDto, StreamStorage,
+    StreamDiscard, StreamInfoDto, StreamRetention, StreamStateDto, StreamStorage, SubjectCountDto,
 };
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
@@ -153,6 +153,39 @@ impl JetStreamManager for AsyncJetStream {
         }
         .map_err(|e| js_err("purge stream", &e, ErrorCode::Internal))?;
         Ok(response.purged)
+    }
+
+    async fn stream_subjects(
+        &self,
+        stream: &str,
+        filter: &str,
+        limit: usize,
+    ) -> Result<(Vec<SubjectCountDto>, bool), CoreError> {
+        let s = self
+            .ctx
+            .get_stream(stream)
+            .await
+            .map_err(|e| js_err("get stream", &e, ErrorCode::StreamNotFound))?;
+        let mut pages = s
+            .info_with_subjects(filter)
+            .await
+            .map_err(|e| js_err("stream subjects", &e, ErrorCode::Internal))?;
+        let mut out = Vec::new();
+        let mut truncated = false;
+        while let Some(item) = pages.next().await {
+            let (subject, messages) =
+                item.map_err(|e| js_err("stream subjects", &e, ErrorCode::Internal))?;
+            if out.len() == limit {
+                truncated = true;
+                break;
+            }
+            out.push(SubjectCountDto {
+                subject,
+                messages: messages as u64,
+            });
+        }
+        out.sort_by(|a, b| b.messages.cmp(&a.messages).then(a.subject.cmp(&b.subject)));
+        Ok((out, truncated))
     }
 
     async fn list_consumers(&self, stream: &str) -> Result<Vec<ConsumerInfoDto>, CoreError> {
@@ -1337,6 +1370,57 @@ mod tests {
     /// correctly (`isPull: false`, `deliverSubject` set) — exercising the
     /// exact DTOs the Consumers page sends. Ignored by default; run with a
     /// local `nats-server` on 127.0.0.1:4222 via `cargo test -p ns-nats -- --ignored`.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "requires a local nats-server on 127.0.0.1:4222"]
+    async fn live_stream_subjects_lists_concrete_subjects_with_counts() {
+        let client = async_nats::connect("127.0.0.1:4222")
+            .await
+            .expect("connect to local nats-server");
+        let raw = jetstream::new(client.clone());
+        let js = AsyncJetStream::new(client);
+        let pid = std::process::id();
+        let name = format!("SUBJ_PROBE_{pid}");
+        let _ = raw.delete_stream(&name).await;
+        raw.create_stream(Config {
+            name: name.clone(),
+            subjects: vec![format!("subjprobe.{pid}.>")],
+            storage: StorageType::Memory,
+            ..Default::default()
+        })
+        .await
+        .expect("create stream");
+        for (region, n) in [("eu", 3), ("us", 1), ("apac", 2)] {
+            for _ in 0..n {
+                raw.publish(format!("subjprobe.{pid}.{region}"), "x".into())
+                    .await
+                    .expect("publish")
+                    .await
+                    .expect("ack");
+            }
+        }
+        let (all, truncated) = js
+            .stream_subjects(&name, ">", 1000)
+            .await
+            .expect("subjects");
+        let got: Vec<(String, u64)> = all
+            .iter()
+            .map(|s| (s.subject.clone(), s.messages))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (format!("subjprobe.{pid}.eu"), 3),
+                (format!("subjprobe.{pid}.apac"), 2),
+                (format!("subjprobe.{pid}.us"), 1),
+            ]
+        );
+        assert!(!truncated);
+        let (capped, truncated) = js.stream_subjects(&name, ">", 2).await.expect("subjects");
+        assert_eq!(capped.len(), 2);
+        assert!(truncated);
+        raw.delete_stream(&name).await.expect("cleanup");
+    }
+
     /// Browsing must jump over deleted ranges in one request, e.g. a work-queue
     /// stream whose middle was consumed, instead of one round trip per sequence.
     #[tokio::test(flavor = "multi_thread")]

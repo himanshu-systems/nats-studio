@@ -63,6 +63,8 @@ import type {
   SavedRequestInput,
   Settings,
   StreamInfoDto,
+  StreamSubjectsRequest,
+  StreamSubjectsResponse,
   SubStreamEvent,
   SubscribeRequest,
   SubscriptionHandle,
@@ -180,6 +182,8 @@ export const ipc = {
     getStream: (req: GetStreamRequest) => call<StreamInfoDto>("js_get_stream", req),
     createStream: (req: CreateStreamRequest) => call<StreamInfoDto>("js_create_stream", req),
     updateStream: (req: UpdateStreamRequest) => call<StreamInfoDto>("js_update_stream", req),
+    streamSubjects: (req: StreamSubjectsRequest) =>
+      call<StreamSubjectsResponse>("js_stream_subjects", req),
     deleteStream: (req: DeleteStreamRequest) => call<void>("js_delete_stream", req),
     purgeStream: (req: PurgeStreamRequest) =>
       call<PurgeStreamResponse>("js_purge_stream", req),

@@ -19,10 +19,15 @@ use ns_types::{
     ListObjectBucketsResponse, ListObjectsRequest, ListObjectsResponse, ListStreamsRequest,
     ListStreamsResponse, ObjectCreateBucketRequest, ObjectInfoDto, ObjectPutRequest,
     ObjectStreamRequest, PurgeStreamRequest, PurgeStreamResponse, StreamConfigDto, StreamInfoDto,
-    StreamRetention, UpdateConsumerRequest, UpdateStreamRequest,
+    StreamRetention, StreamSubjectsRequest, StreamSubjectsResponse, UpdateConsumerRequest,
+    UpdateStreamRequest,
 };
 
 use crate::error::JetStreamError;
+
+/// Most subjects returned per stream by [`JetStreamService::stream_subjects`]:
+/// enough to suggest from, small enough for a stream with millions of subjects.
+pub const MAX_STREAM_SUBJECTS: usize = 1000;
 
 /// Stream management (list / get / create / delete / purge) over a live connection.
 pub struct JetStreamService {
@@ -154,6 +159,34 @@ impl JetStreamService {
             .await?;
         let purged = js.purge_stream(name, spec).await?;
         Ok(PurgeStreamResponse { purged })
+    }
+
+    /// The concrete subjects a stream holds messages on (for suggestions),
+    /// capped at [`MAX_STREAM_SUBJECTS`].
+    pub async fn stream_subjects(
+        &self,
+        req: StreamSubjectsRequest,
+    ) -> Result<StreamSubjectsResponse, JetStreamError> {
+        let stream = require_name(&req.stream)?;
+        let filter = req
+            .filter
+            .as_deref()
+            .map(str::trim)
+            .filter(|f| !f.is_empty())
+            .unwrap_or(">");
+        let js = self
+            .provider
+            .client(&req.connection_id)
+            .await?
+            .jetstream()
+            .await?;
+        let (subjects, truncated) = js
+            .stream_subjects(stream, filter, MAX_STREAM_SUBJECTS)
+            .await?;
+        Ok(StreamSubjectsResponse {
+            subjects,
+            truncated,
+        })
     }
 
     /// List a stream's consumers.
@@ -605,6 +638,7 @@ mod tests {
         KvBucketDto, KvCreateBucketRequest, KvEntryDto, ObjectBucketDto, ObjectCreateBucketRequest,
         ObjectInfoDto, ObjectPutRequest, ServerInfoDto, StoredMessageDto, StreamConfigDto,
         StreamDiscard, StreamInfoDto, StreamRetention, StreamStateDto, StreamStorage,
+        SubjectCountDto,
     };
 
     use super::*;
@@ -772,6 +806,24 @@ mod tests {
         async fn purge_stream(&self, name: &str, spec: PurgeSpec) -> Result<u64, CoreError> {
             self.purged.lock().unwrap().push((name.to_owned(), spec));
             Ok(42)
+        }
+        async fn stream_subjects(
+            &self,
+            _stream: &str,
+            filter: &str,
+            limit: usize,
+        ) -> Result<(Vec<SubjectCountDto>, bool), CoreError> {
+            let all = ["orders.eu.created", "orders.us.created", "orders.eu.paid"];
+            let hits: Vec<SubjectCountDto> = all
+                .iter()
+                .filter(|s| filter == ">" || s.starts_with(filter.trim_end_matches('>')))
+                .map(|s| SubjectCountDto {
+                    subject: (*s).to_owned(),
+                    messages: 1,
+                })
+                .collect();
+            let truncated = hits.len() > limit;
+            Ok((hits.into_iter().take(limit).collect(), truncated))
         }
         async fn list_consumers(&self, stream: &str) -> Result<Vec<ConsumerInfoDto>, CoreError> {
             Ok(vec![
@@ -1139,6 +1191,30 @@ mod tests {
         assert!(stream_update_violations(&a, &b).is_empty());
         b.name = "OTHER".into();
         assert_eq!(stream_update_violations(&a, &b).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn stream_subjects_defaults_to_every_subject() {
+        let (svc, _) = service();
+        let all = svc
+            .stream_subjects(StreamSubjectsRequest {
+                connection_id: "c1".into(),
+                stream: "ORDERS".into(),
+                filter: Some("  ".into()),
+            })
+            .await
+            .expect("subjects");
+        assert_eq!(all.subjects.len(), 3);
+        assert!(!all.truncated);
+        let eu = svc
+            .stream_subjects(StreamSubjectsRequest {
+                connection_id: "c1".into(),
+                stream: "ORDERS".into(),
+                filter: Some("orders.eu.>".into()),
+            })
+            .await
+            .expect("subjects");
+        assert_eq!(eu.subjects.len(), 2);
     }
 
     #[tokio::test]

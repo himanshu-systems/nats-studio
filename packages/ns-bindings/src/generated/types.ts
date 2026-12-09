@@ -956,6 +956,27 @@ export interface Settings {
 	confirmDestructiveActions: boolean;
 }
 
+/** The concrete subjects a stream holds messages on, for subject suggestions. */
+export interface StreamSubjectsRequest {
+	connectionId: string;
+	stream: string;
+	/** Subject filter (wildcards allowed); `None` = every subject (`>`). */
+	filter?: string;
+}
+
+export interface SubjectCountDto {
+	subject: string;
+	/** Messages currently stored on this subject. */
+	messages: number;
+}
+
+export interface StreamSubjectsResponse {
+	/** Most messages first. */
+	subjects: SubjectCountDto[];
+	/** `true` when the stream has more subjects than were returned. */
+	truncated: boolean;
+}
+
 export interface SubscribeRequest {
 	connectionId: string;
 	subject: string;

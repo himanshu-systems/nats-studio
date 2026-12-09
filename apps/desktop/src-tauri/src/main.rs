@@ -77,6 +77,7 @@ fn main() {
             commands::js_get_stream,
             commands::js_create_stream,
             commands::js_update_stream,
+            commands::js_stream_subjects,
             commands::js_delete_stream,
             commands::js_purge_stream,
             commands::js_list_consumers,

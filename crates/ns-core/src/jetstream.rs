@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use ns_types::{
     ConsumerConfigDto, ConsumerInfoDto, ErrorCode, FetchMessagesResponse, GetMessagesResponse,
     GetObjectResponse, JsAccountInfoDto, KvBucketDto, KvEntryDto, ObjectBucketDto, ObjectInfoDto,
-    StreamConfigDto, StreamInfoDto,
+    StreamConfigDto, StreamInfoDto, SubjectCountDto,
 };
 
 use crate::CoreError;
@@ -43,6 +43,14 @@ pub trait JetStreamManager: Send + Sync {
     async fn delete_stream(&self, name: &str) -> Result<(), CoreError>;
     /// Purge messages from a stream; returns the number of purged messages.
     async fn purge_stream(&self, name: &str, spec: PurgeSpec) -> Result<u64, CoreError>;
+    /// Up to `limit` concrete subjects holding messages in `stream` that match
+    /// `filter`, with message counts; `true` if more were available.
+    async fn stream_subjects(
+        &self,
+        stream: &str,
+        filter: &str,
+        limit: usize,
+    ) -> Result<(Vec<SubjectCountDto>, bool), CoreError>;
     /// All consumers of a given stream.
     async fn list_consumers(&self, stream: &str) -> Result<Vec<ConsumerInfoDto>, CoreError>;
     /// Create a durable pull consumer on a stream from the given configuration.

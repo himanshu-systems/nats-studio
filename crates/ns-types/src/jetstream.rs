@@ -376,6 +376,38 @@ pub struct FetchMessagesResponse {
     pub stopped_reason: Option<String>,
 }
 
+// --- Stream subjects -------------------------------------------------------
+
+/// The concrete subjects a stream holds messages on, for subject suggestions.
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StreamSubjectsRequest {
+    pub connection_id: String,
+    pub stream: String,
+    /// Subject filter (wildcards allowed); `None` = every subject (`>`).
+    pub filter: Option<String>,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubjectCountDto {
+    pub subject: String,
+    /// Messages currently stored on this subject.
+    pub messages: U64,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StreamSubjectsResponse {
+    /// Most messages first.
+    pub subjects: Vec<SubjectCountDto>,
+    /// `true` when the stream has more subjects than were returned.
+    pub truncated: bool,
+}
+
 // --- Account info / capabilities -------------------------------------------
 
 /// The account's JetStream usage, limits and API level, from `$JS.API.INFO`.

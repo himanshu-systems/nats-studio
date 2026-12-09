@@ -18,9 +18,10 @@ use ns_types::{
     ListStreamsRequest, ListStreamsResponse, LogRecordDto, MessageView, MonitorRequest,
     ObjectCreateBucketRequest, ObjectInfoDto, ObjectProgress, ObjectPutRequest,
     ObjectStreamRequest, PublishRequest, PurgeStreamRequest, PurgeStreamResponse, RequestRequest,
-    SavedRequestDto, Settings, StreamInfoDto, SubStreamEvent, SubscribeRequest, SubscriptionHandle,
-    UnsubscribeRequest, UpdateConsumerRequest, UpdateProfileRequest, UpdateSavedRequestRequest,
-    UpdateSettingsRequest, UpdateStreamRequest, VarzDto,
+    SavedRequestDto, Settings, StreamInfoDto, StreamSubjectsRequest, StreamSubjectsResponse,
+    SubStreamEvent, SubscribeRequest, SubscriptionHandle, UnsubscribeRequest,
+    UpdateConsumerRequest, UpdateProfileRequest, UpdateSavedRequestRequest, UpdateSettingsRequest,
+    UpdateStreamRequest, VarzDto,
 };
 use tauri::ipc::Channel;
 use tauri::State;
@@ -269,6 +270,14 @@ pub async fn js_purge_stream(
 }
 
 // --- jetstream: consumers ----------------------------------------------------
+
+#[tauri::command]
+pub async fn js_stream_subjects(
+    req: StreamSubjectsRequest,
+    state: State<'_, AppState>,
+) -> Result<StreamSubjectsResponse, IpcError> {
+    map_ipc(state.jetstream.stream_subjects(req).await)
+}
 
 #[tauri::command]
 pub async fn js_list_consumers(
