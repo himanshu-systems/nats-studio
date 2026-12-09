@@ -193,7 +193,7 @@ function ServerSection({ v, clientSubs, listed }: { v: VarzDto; clientSubs?: num
   return (
     <section className="space-y-3">
       <MetricLabel>Server</MetricLabel>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 2xl:grid-cols-6">
         <MetricTile
           label="Connections"
           tip="Client connections open now (/varz connections). Cluster routes and leaf nodes are not clients and are listed separately."
