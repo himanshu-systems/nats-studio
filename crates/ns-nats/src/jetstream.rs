@@ -92,9 +92,22 @@ impl JetStreamManager for AsyncJetStream {
     }
 
     async fn update_stream(&self, config: StreamConfigDto) -> Result<StreamInfoDto, CoreError> {
+        // Read-modify-write: a config built from the DTO alone would reset every
+        // setting the DTO does not model (sources, mirror, deny_delete, ...).
+        let mut stream = self
+            .ctx
+            .get_stream(&config.name)
+            .await
+            .map_err(|e| js_err("get stream", &e, ErrorCode::StreamNotFound))?;
+        let current = stream
+            .info()
+            .await
+            .map_err(|e| js_err("stream info", &e, ErrorCode::StreamNotFound))?
+            .config
+            .clone();
         let info = self
             .ctx
-            .update_stream(&dto_to_config(config))
+            .update_stream(&overlay_stream(current, config))
             .await
             .map_err(|e| js_err("update stream", &e, ErrorCode::Internal))?;
         info_to_dto(&info)
@@ -192,6 +205,30 @@ impl JetStreamManager for AsyncJetStream {
             }
         };
         Ok(dto)
+    }
+
+    async fn update_consumer(
+        &self,
+        stream: &str,
+        config: ConsumerConfigDto,
+    ) -> Result<ConsumerInfoDto, CoreError> {
+        let stream_h = self
+            .ctx
+            .get_stream(stream)
+            .await
+            .map_err(|e| js_err("get stream", &e, ErrorCode::StreamNotFound))?;
+        let current = stream_h
+            .consumer_info(&config.durable_name)
+            .await
+            .map_err(|e| js_err("consumer info", &e, ErrorCode::StreamNotFound))?
+            .config;
+        // `update_consumer` uses action=update, so the server refuses to create
+        // a consumer that does not exist.
+        let consumer = stream_h
+            .update_consumer(overlay_consumer(current, config))
+            .await
+            .map_err(|e| js_err("update consumer", &e, ErrorCode::Internal))?;
+        Ok(consumer_to_dto(consumer.cached_info()))
     }
 
     async fn delete_consumer(&self, stream: &str, name: &str) -> Result<(), CoreError> {
@@ -741,7 +778,49 @@ fn consumer_to_dto(info: &consumer::Info) -> ConsumerInfoDto {
         num_waiting: info.num_waiting as u64,
         ack_floor_stream_seq: info.ack_floor.stream_sequence,
         delivered_stream_seq: info.delivered.stream_sequence,
+        deliver_group: info.config.deliver_group.clone(),
+        max_deliver: u64::try_from(info.config.max_deliver)
+            .ok()
+            .filter(|v| *v > 0),
+        ack_wait_seconds: (!info.config.ack_wait.is_zero())
+            .then_some(info.config.ack_wait.as_secs()),
+        max_ack_pending: u64::try_from(info.config.max_ack_pending)
+            .ok()
+            .filter(|v| *v > 0),
+        opt_start_seq: match info.config.deliver_policy {
+            DeliverPolicy::ByStartSequence { start_sequence } => Some(start_sequence),
+            _ => None,
+        },
+        opt_start_time: match info.config.deliver_policy {
+            DeliverPolicy::ByStartTime { start_time } => start_time.format(&Rfc3339).ok(),
+            _ => None,
+        },
     }
+}
+
+/// Overlay the DTO's mutable consumer fields onto the live config. Immutable
+/// ones (policies, start position, pull vs push) are left alone: the service
+/// has already rejected any attempt to change them.
+fn overlay_consumer(mut cfg: consumer::Config, dto: ConsumerConfigDto) -> consumer::Config {
+    // A consumer filtering on several subjects keeps them; the single-filter
+    // field cannot express that set, and setting both is a server error.
+    if cfg.filter_subjects.is_empty() {
+        cfg.filter_subject = dto.filter_subject.unwrap_or_default();
+    }
+    cfg.max_deliver = dto.max_deliver.map_or(-1, |v| v as i64);
+    cfg.ack_wait = dto
+        .ack_wait_seconds
+        .filter(|s| *s > 0)
+        .map(Duration::from_secs)
+        .unwrap_or_default();
+    cfg.max_ack_pending = dto.max_ack_pending.map_or(0, |v| v as i64);
+    if cfg.deliver_subject.is_some() {
+        if let Some(subject) = dto.deliver_subject.filter(|s| !s.trim().is_empty()) {
+            cfg.deliver_subject = Some(subject);
+        }
+        cfg.deliver_group = dto.deliver_group.filter(|g| !g.trim().is_empty());
+    }
+    cfg
 }
 
 /// Ack + deliver policy, shared between pull and push config builders. Unknown
@@ -796,6 +875,8 @@ fn dto_to_pull_config(dto: ConsumerConfigDto) -> Result<consumer::pull::Config, 
             .filter(|s| *s > 0)
             .map(Duration::from_secs)
             .unwrap_or_default(),
+        // 0 is omitted on the wire, so the server applies its default (1000).
+        max_ack_pending: dto.max_ack_pending.map_or(0, |v| v as i64),
         ..Default::default()
     })
 }
@@ -821,6 +902,8 @@ fn dto_to_push_config(
             .filter(|s| *s > 0)
             .map(Duration::from_secs)
             .unwrap_or_default(),
+        // 0 is omitted on the wire, so the server applies its default (1000).
+        max_ack_pending: dto.max_ack_pending.map_or(0, |v| v as i64),
         ..Default::default()
     })
 }
@@ -961,6 +1044,24 @@ fn dto_to_config(dto: StreamConfigDto) -> Config {
         description: dto.description,
         ..Default::default()
     }
+}
+
+/// Overlay the DTO's fields onto a stream's live config, keeping everything
+/// the DTO does not model. Field mapping matches [`dto_to_config`].
+fn overlay_stream(mut cfg: Config, dto: StreamConfigDto) -> Config {
+    let from_dto = dto_to_config(dto);
+    cfg.subjects = from_dto.subjects;
+    cfg.retention = from_dto.retention;
+    cfg.storage = from_dto.storage;
+    cfg.discard = from_dto.discard;
+    cfg.max_messages = from_dto.max_messages;
+    cfg.max_bytes = from_dto.max_bytes;
+    cfg.max_age = from_dto.max_age;
+    cfg.max_message_size = from_dto.max_message_size;
+    cfg.num_replicas = from_dto.num_replicas;
+    cfg.duplicate_window = from_dto.duplicate_window;
+    cfg.description = from_dto.description;
+    cfg
 }
 
 fn state_to_dto(s: &State) -> StreamStateDto {
@@ -1138,6 +1239,52 @@ mod tests {
         assert_eq!(err.code(), ErrorCode::InvalidArgument);
     }
 
+    #[test]
+    fn overlay_stream_changes_modelled_fields_and_keeps_the_rest() {
+        let live = Config {
+            name: "S".into(),
+            subjects: vec!["s.>".into()],
+            sealed: false,
+            deny_delete: true,
+            deny_purge: true,
+            sources: Some(vec![jetstream::stream::Source {
+                name: "UPSTREAM".into(),
+                ..Default::default()
+            }]),
+            max_messages_per_subject: 7,
+            ..Default::default()
+        };
+        let mut dto = config_to_dto(&live);
+        dto.max_bytes = Some(1 << 20);
+        dto.subjects = vec!["s.>".into(), "t.>".into()];
+        let out = overlay_stream(live, dto);
+        assert_eq!(out.max_bytes, 1 << 20);
+        assert_eq!(out.subjects.len(), 2);
+        assert!(out.deny_delete && out.deny_purge);
+        assert_eq!(out.max_messages_per_subject, 7);
+        assert_eq!(out.sources.map(|s| s.len()), Some(1));
+    }
+
+    #[test]
+    fn overlay_consumer_keeps_multi_filters_and_never_turns_pull_into_push() {
+        let live = consumer::Config {
+            durable_name: Some("c".into()),
+            filter_subjects: vec!["a.>".into(), "b.>".into()],
+            description: Some("keep".into()),
+            ..Default::default()
+        };
+        let mut dto = base_consumer_config("c");
+        dto.filter_subject = Some("x.>".into());
+        dto.deliver_subject = Some("deliver.c".into());
+        dto.max_ack_pending = Some(10);
+        let out = overlay_consumer(live, dto);
+        assert_eq!(out.filter_subjects.len(), 2);
+        assert!(out.filter_subject.is_empty());
+        assert!(out.deliver_subject.is_none(), "pull consumer became push");
+        assert_eq!(out.max_ack_pending, 10);
+        assert_eq!(out.description.as_deref(), Some("keep"));
+    }
+
     fn base_consumer_config(durable: &str) -> ConsumerConfigDto {
         ConsumerConfigDto {
             durable_name: durable.to_owned(),
@@ -1150,6 +1297,7 @@ mod tests {
             deliver_group: None,
             max_deliver: None,
             ack_wait_seconds: None,
+            max_ack_pending: None,
         }
     }
 
@@ -1159,6 +1307,91 @@ mod tests {
     /// correctly (`isPull: false`, `deliverSubject` set) — exercising the
     /// exact DTOs the Consumers page sends. Ignored by default; run with a
     /// local `nats-server` on 127.0.0.1:4222 via `cargo test -p ns-nats -- --ignored`.
+    /// Editing through the DTO must not reset settings the DTO does not model.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "requires a local nats-server on 127.0.0.1:4222"]
+    async fn live_update_keeps_settings_the_dto_does_not_model() {
+        use std::collections::HashMap;
+        let client = async_nats::connect("127.0.0.1:4222")
+            .await
+            .expect("connect to local nats-server");
+        let raw = jetstream::new(client.clone());
+        let js = AsyncJetStream::new(client);
+        let pid = std::process::id();
+        let name = format!("EDIT_PROBE_{pid}");
+        let _ = raw.delete_stream(&name).await;
+
+        raw.create_stream(Config {
+            name: name.clone(),
+            subjects: vec![format!("editprobe.{pid}.>")],
+            storage: StorageType::File,
+            deny_delete: true,
+            allow_rollup: true,
+            max_messages_per_subject: 3,
+            allow_message_ttl: true,
+            compression: Some(jetstream::stream::Compression::S2),
+            metadata: HashMap::from([("owner".to_owned(), "team-a".to_owned())]),
+            ..Default::default()
+        })
+        .await
+        .expect("create stream");
+
+        // Edit the way the UI does: read the DTO, change two fields, send it back.
+        let mut dto = js.get_stream(&name).await.expect("get").config;
+        dto.max_messages = Some(500);
+        dto.description = Some("edited".to_owned());
+        let edited = js.update_stream(dto).await.expect("update stream");
+        assert_eq!(edited.config.max_messages, Some(500));
+        assert_eq!(edited.config.description.as_deref(), Some("edited"));
+
+        let mut stream = raw.get_stream(&name).await.expect("get stream");
+        let cfg = stream.info().await.expect("info").config.clone();
+        assert!(cfg.deny_delete, "deny_delete was reset");
+        assert!(cfg.allow_rollup, "allow_rollup was reset");
+        assert_eq!(cfg.max_messages_per_subject, 3);
+        assert!(cfg.allow_message_ttl, "allow_msg_ttl was reset");
+        assert_eq!(cfg.compression, Some(jetstream::stream::Compression::S2));
+        assert_eq!(
+            cfg.metadata.get("owner").map(String::as_str),
+            Some("team-a")
+        );
+
+        // Consumer: backoff, description and metadata survive an edit.
+        stream
+            .create_consumer(consumer::pull::Config {
+                durable_name: Some("editable".to_owned()),
+                description: Some("keep me".to_owned()),
+                max_deliver: 5,
+                backoff: vec![Duration::from_secs(1), Duration::from_secs(2)],
+                metadata: HashMap::from([("tier".to_owned(), "gold".to_owned())]),
+                ..Default::default()
+            })
+            .await
+            .expect("create consumer");
+        let mut cdto = base_consumer_config("editable");
+        cdto.max_deliver = Some(6);
+        cdto.max_ack_pending = Some(20);
+        cdto.filter_subject = Some(format!("editprobe.{pid}.eu"));
+        let info = js
+            .update_consumer(&name, cdto)
+            .await
+            .expect("update consumer");
+        assert_eq!(info.max_deliver, Some(6));
+        assert_eq!(info.max_ack_pending, Some(20));
+        let ccfg = stream.consumer_info("editable").await.expect("info").config;
+        assert_eq!(ccfg.description.as_deref(), Some("keep me"));
+        assert_eq!(ccfg.backoff.len(), 2, "backoff was reset");
+        assert_eq!(ccfg.metadata.get("tier").map(String::as_str), Some("gold"));
+
+        // An update never creates a consumer.
+        let missing = js
+            .update_consumer(&name, base_consumer_config("does_not_exist"))
+            .await;
+        assert!(missing.is_err(), "update created a consumer");
+
+        raw.delete_stream(&name).await.expect("cleanup");
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     #[ignore = "requires a local nats-server on 127.0.0.1:4222"]
     async fn live_account_info_reports_api_level_and_counts() {

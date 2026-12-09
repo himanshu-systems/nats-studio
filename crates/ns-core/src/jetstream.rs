@@ -35,7 +35,9 @@ pub trait JetStreamManager: Send + Sync {
     async fn get_stream(&self, name: &str) -> Result<StreamInfoDto, CoreError>;
     /// Create a stream from the given configuration.
     async fn create_stream(&self, config: StreamConfigDto) -> Result<StreamInfoDto, CoreError>;
-    /// Update an existing stream's configuration.
+    /// Change an existing stream. The DTO's fields are overlaid onto the
+    /// stream's live config, so settings the DTO does not model (sources,
+    /// mirror, metadata, deny-delete, TTLs, ...) are kept as they are.
     async fn update_stream(&self, config: StreamConfigDto) -> Result<StreamInfoDto, CoreError>;
     /// Delete a stream by name.
     async fn delete_stream(&self, name: &str) -> Result<(), CoreError>;
@@ -45,6 +47,14 @@ pub trait JetStreamManager: Send + Sync {
     async fn list_consumers(&self, stream: &str) -> Result<Vec<ConsumerInfoDto>, CoreError>;
     /// Create a durable pull consumer on a stream from the given configuration.
     async fn create_consumer(
+        &self,
+        stream: &str,
+        config: ConsumerConfigDto,
+    ) -> Result<ConsumerInfoDto, CoreError>;
+    /// Change an existing durable consumer (`config.durable_name`). Only the
+    /// fields the config models are overlaid onto the consumer's live config;
+    /// everything else (backoff, metadata, ...) is kept. Never creates one.
+    async fn update_consumer(
         &self,
         stream: &str,
         config: ConsumerConfigDto,

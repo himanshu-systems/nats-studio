@@ -19,8 +19,8 @@ use ns_types::{
     ObjectCreateBucketRequest, ObjectInfoDto, ObjectProgress, ObjectPutRequest,
     ObjectStreamRequest, PublishRequest, PurgeStreamRequest, PurgeStreamResponse, RequestRequest,
     SavedRequestDto, Settings, StreamInfoDto, SubStreamEvent, SubscribeRequest, SubscriptionHandle,
-    UnsubscribeRequest, UpdateProfileRequest, UpdateSavedRequestRequest, UpdateSettingsRequest,
-    VarzDto,
+    UnsubscribeRequest, UpdateConsumerRequest, UpdateProfileRequest, UpdateSavedRequestRequest,
+    UpdateSettingsRequest, UpdateStreamRequest, VarzDto,
 };
 use tauri::ipc::Channel;
 use tauri::State;
@@ -245,6 +245,14 @@ pub async fn js_create_stream(
 }
 
 #[tauri::command]
+pub async fn js_update_stream(
+    req: UpdateStreamRequest,
+    state: State<'_, AppState>,
+) -> Result<StreamInfoDto, IpcError> {
+    map_ipc(state.jetstream.update_stream(req).await)
+}
+
+#[tauri::command]
 pub async fn js_delete_stream(
     req: DeleteStreamRequest,
     state: State<'_, AppState>,
@@ -276,6 +284,14 @@ pub async fn js_create_consumer(
     state: State<'_, AppState>,
 ) -> Result<ConsumerInfoDto, IpcError> {
     map_ipc(state.jetstream.create_consumer(req).await)
+}
+
+#[tauri::command]
+pub async fn js_update_consumer(
+    req: UpdateConsumerRequest,
+    state: State<'_, AppState>,
+) -> Result<ConsumerInfoDto, IpcError> {
+    map_ipc(state.jetstream.update_consumer(req).await)
 }
 
 #[tauri::command]

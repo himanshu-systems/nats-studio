@@ -243,6 +243,8 @@ export interface ConsumerConfigDto {
 	maxDeliver?: number;
 	/** Redelivery wait, in seconds. `None` / `0` = server default. */
 	ackWaitSeconds?: number;
+	/** Max unacknowledged messages in flight. `None` = server default (1000). */
+	maxAckPending?: number;
 }
 
 /**
@@ -275,6 +277,18 @@ export interface ConsumerInfoDto {
 	numWaiting: number;
 	ackFloorStreamSeq: number;
 	deliveredStreamSeq: number;
+	/** Push consumers only: the queue group delivering to `deliver_subject`. */
+	deliverGroup?: string;
+	/** Max delivery attempts; `None` = unlimited. */
+	maxDeliver?: number;
+	/** Redelivery wait in whole seconds; `None` = not reported. */
+	ackWaitSeconds?: number;
+	/** Max unacknowledged messages in flight; `None` = unlimited. */
+	maxAckPending?: number;
+	/** Starting sequence for `byStartSequence` (immutable after creation). */
+	optStartSeq?: number;
+	/** Starting time (RFC 3339) for `byStartTime` (immutable after creation). */
+	optStartTime?: string;
 }
 
 export interface CreateConsumerRequest {
@@ -966,6 +980,18 @@ export interface UnsubscribeRequest {
 	subscriptionId: string;
 }
 
+/**
+ * Change an existing durable consumer. Only the mutable fields take effect;
+ * the service rejects changes to `ackPolicy`, `deliverPolicy`, the start
+ * position and pull <-> push, which the server never allows. Fails if the
+ * consumer does not exist (it is never created by an update).
+ */
+export interface UpdateConsumerRequest {
+	connectionId: string;
+	streamName: string;
+	config: ConsumerConfigDto;
+}
+
 export interface UpdateProfileRequest {
 	profile: ConnectionProfile;
 }
@@ -976,6 +1002,17 @@ export interface UpdateSavedRequestRequest {
 
 export interface UpdateSettingsRequest {
 	settings: Settings;
+}
+
+/**
+ * Change an existing stream. The adapter overlays these fields onto the
+ * stream's live config, so settings Studio does not model (sources, mirror,
+ * metadata, deny-delete, ...) are kept. The service rejects the changes the
+ * server never allows: name, storage, and retention to or from `workQueue`.
+ */
+export interface UpdateStreamRequest {
+	connectionId: string;
+	config: StreamConfigDto;
 }
 
 export interface UserPasswordAuth {

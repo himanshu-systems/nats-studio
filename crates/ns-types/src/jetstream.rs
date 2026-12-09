@@ -119,6 +119,18 @@ pub struct CreateStreamRequest {
     pub config: StreamConfigDto,
 }
 
+/// Change an existing stream. The adapter overlays these fields onto the
+/// stream's live config, so settings Studio does not model (sources, mirror,
+/// metadata, deny-delete, ...) are kept. The service rejects the changes the
+/// server never allows: name, storage, and retention to or from `workQueue`.
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateStreamRequest {
+    pub connection_id: String,
+    pub config: StreamConfigDto,
+}
+
 #[typeshare]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -175,6 +187,24 @@ pub struct ConsumerInfoDto {
     pub num_waiting: U64,
     pub ack_floor_stream_seq: U64,
     pub delivered_stream_seq: U64,
+    /// Push consumers only: the queue group delivering to `deliver_subject`.
+    #[serde(default)]
+    pub deliver_group: Option<String>,
+    /// Max delivery attempts; `None` = unlimited.
+    #[serde(default)]
+    pub max_deliver: Option<U64>,
+    /// Redelivery wait in whole seconds; `None` = not reported.
+    #[serde(default)]
+    pub ack_wait_seconds: Option<U64>,
+    /// Max unacknowledged messages in flight; `None` = unlimited.
+    #[serde(default)]
+    pub max_ack_pending: Option<U64>,
+    /// Starting sequence for `byStartSequence` (immutable after creation).
+    #[serde(default)]
+    pub opt_start_seq: Option<U64>,
+    /// Starting time (RFC 3339) for `byStartTime` (immutable after creation).
+    #[serde(default)]
+    pub opt_start_time: Option<String>,
 }
 
 #[typeshare]
@@ -230,12 +260,28 @@ pub struct ConsumerConfigDto {
     pub max_deliver: Option<U64>,
     /// Redelivery wait, in seconds. `None` / `0` = server default.
     pub ack_wait_seconds: Option<U64>,
+    /// Max unacknowledged messages in flight. `None` = server default (1000).
+    #[serde(default)]
+    pub max_ack_pending: Option<U64>,
 }
 
 #[typeshare]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateConsumerRequest {
+    pub connection_id: String,
+    pub stream_name: String,
+    pub config: ConsumerConfigDto,
+}
+
+/// Change an existing durable consumer. Only the mutable fields take effect;
+/// the service rejects changes to `ackPolicy`, `deliverPolicy`, the start
+/// position and pull <-> push, which the server never allows. Fails if the
+/// consumer does not exist (it is never created by an update).
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateConsumerRequest {
     pub connection_id: String,
     pub stream_name: String,
     pub config: ConsumerConfigDto,

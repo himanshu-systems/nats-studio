@@ -66,6 +66,8 @@ import type {
   SubStreamEvent,
   SubscribeRequest,
   SubscriptionHandle,
+  UpdateConsumerRequest,
+  UpdateStreamRequest,
   VarzDto,
 } from "./generated/types";
 
@@ -177,6 +179,7 @@ export const ipc = {
       call<ListStreamsResponse>("js_list_streams", req),
     getStream: (req: GetStreamRequest) => call<StreamInfoDto>("js_get_stream", req),
     createStream: (req: CreateStreamRequest) => call<StreamInfoDto>("js_create_stream", req),
+    updateStream: (req: UpdateStreamRequest) => call<StreamInfoDto>("js_update_stream", req),
     deleteStream: (req: DeleteStreamRequest) => call<void>("js_delete_stream", req),
     purgeStream: (req: PurgeStreamRequest) =>
       call<PurgeStreamResponse>("js_purge_stream", req),
@@ -184,6 +187,8 @@ export const ipc = {
       call<ListConsumersResponse>("js_list_consumers", req),
     createConsumer: (req: CreateConsumerRequest) =>
       call<ConsumerInfoDto>("js_create_consumer", req),
+    updateConsumer: (req: UpdateConsumerRequest) =>
+      call<ConsumerInfoDto>("js_update_consumer", req),
     deleteConsumer: (req: DeleteConsumerRequest) => call<void>("js_delete_consumer", req),
     fetchMessages: (req: FetchMessagesRequest) =>
       call<FetchMessagesResponse>("js_fetch_messages", req),
