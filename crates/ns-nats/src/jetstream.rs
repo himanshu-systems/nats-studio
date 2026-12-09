@@ -1161,6 +1161,43 @@ mod tests {
     /// local `nats-server` on 127.0.0.1:4222 via `cargo test -p ns-nats -- --ignored`.
     #[tokio::test(flavor = "multi_thread")]
     #[ignore = "requires a local nats-server on 127.0.0.1:4222"]
+    async fn live_account_info_reports_api_level_and_counts() {
+        let client = async_nats::connect("127.0.0.1:4222")
+            .await
+            .expect("connect to local nats-server");
+        let js = AsyncJetStream::new(client);
+        let before = js.account_info().await.expect("account info");
+        // Every server new enough to report a level reports >= 1 (2.11+).
+        assert!(before.api_level >= 1, "api level: {}", before.api_level);
+
+        let name = format!("ACCT_PROBE_{}", std::process::id());
+        js.create_stream(StreamConfigDto {
+            name: name.clone(),
+            subjects: vec![format!("acctprobe.{}", std::process::id())],
+            retention: StreamRetention::Limits,
+            storage: StreamStorage::Memory,
+            discard: StreamDiscard::Old,
+            max_messages: None,
+            max_bytes: None,
+            max_age_ms: None,
+            max_message_size: None,
+            num_replicas: 1,
+            duplicate_window_ms: None,
+            description: None,
+        })
+        .await
+        .expect("create stream");
+        let after = js.account_info().await.expect("account info");
+        js.delete_stream(&name).await.expect("delete stream");
+
+        // Other live tests create streams concurrently, so only assert that our
+        // stream is counted, not an exact delta.
+        assert!(after.streams >= 1, "streams: {}", after.streams);
+        assert!(after.api_total > before.api_total);
+    }
+
+    #[tokio::test]
+    #[ignore = "requires a local nats-server on 127.0.0.1:4222"]
     async fn live_pull_by_start_sequence_and_push_consumer_deliver() {
         let client = async_nats::connect("127.0.0.1:4222")
             .await
