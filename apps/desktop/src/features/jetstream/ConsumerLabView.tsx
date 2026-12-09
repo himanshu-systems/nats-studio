@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ipc, NatsStudioError, PayloadEncoding } from "@bindings";
 import type { FetchedMessageDto, MessageView } from "@bindings";
@@ -9,7 +9,6 @@ import { Badge, Button, EmptyState, Panel, SectionLabel, cx } from "../../compon
 import { Select } from "../../components/Select";
 import { ErrorNote } from "../../components/ErrorNote";
 import { useConfirm } from "../../components/ConfirmDialog";
-import { Icon } from "../../components/Icon";
 import { PayloadView } from "../messaging/message";
 import { explainFetch } from "./jsModel";
 import { UsageBar } from "./jsUi";
@@ -96,6 +95,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
   const [actErrors, setActErrors] = useState<Record<number, unknown>>({});
   const [actingSeq, setActingSeq] = useState<number | null>(null);
   const [lastFetch, setLastFetch] = useState<{ requested: number; received: number; stoppedReason?: string } | null>(null);
+  const [selected, setSelected] = useState(0);
 
   const pickStream = (v: string | null): void => {
     setPickedStream(v);
@@ -104,6 +104,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
     setMessages([]);
     setActed({});
     setActErrors({});
+    setSelected(0);
   };
   const pickConsumer = (v: string | null): void => {
     setPickedConsumer(v);
@@ -111,6 +112,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
     setMessages([]);
     setActed({});
     setActErrors({});
+    setSelected(0);
   };
   // "Open in Consumer Lab" from the Consumers view.
   useJsTarget("consumerlab", (t) => {
@@ -128,6 +130,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
       }),
     onSuccess: (resp) => {
       setMessages(resp.messages);
+      setSelected(0);
       setActed({});
       setActErrors({});
       setLastFetch({ requested: batch, received: resp.messages.length, stoppedReason: resp.stoppedReason });
@@ -168,6 +171,14 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
       {
         onSuccess: () => {
           setActed((a) => ({ ...a, [msg.streamSeq]: action }));
+          // Move on to the next message still waiting for a decision.
+          const at = messages.indexOf(msg);
+          if (at === selected) {
+            const next = messages.findIndex(
+              (m, i) => i > at && m.ackSubject && acted[m.streamSeq] === undefined,
+            );
+            if (next >= 0) setSelected(next);
+          }
           refreshConsumers();
         },
         onError: (err) => {
@@ -210,7 +221,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
     lastFetch && consumerInfo ? explainFetch(consumerInfo, lastFetch.requested, lastFetch.received, lastFetch.stoppedReason) : null;
 
   return (
-    <div className="h-full space-y-3 overflow-auto p-4">
+    <div className="flex h-full flex-col gap-3 overflow-auto p-4 [&>*]:shrink-0">
       <div className="flex flex-wrap items-center gap-2">
         <SectionLabel>Consumer Lab</SectionLabel>
         <Select
@@ -356,18 +367,28 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
           </EmptyState>
         ) : null
       ) : (
-        <ul className="space-y-2.5">
-          {messages.map((m, i) => (
-            <MessageRow
-              key={`${m.streamSeq}-${i}`}
-              msg={m}
-              acted={acted[m.streamSeq]}
-              acting={actingSeq === m.streamSeq || ackingAll}
-              error={actErrors[m.streamSeq]}
+        <div className="grid min-h-[440px] flex-1 !shrink gap-3 lg:grid-cols-[minmax(240px,320px)_minmax(0,1fr)]">
+          <MessageList
+            messages={messages}
+            acted={acted}
+            errors={actErrors}
+            selected={selected}
+            onSelect={setSelected}
+            onAct={(m, action) => {
+              if (!acted[m.streamSeq] && m.ackSubject && !ackingAll && actingSeq === null) act(m, action);
+            }}
+          />
+          {messages[selected] && (
+            <MessageDetail
+              key={`${messages[selected]!.streamSeq}-${selected}`}
+              msg={messages[selected]!}
+              acted={acted[messages[selected]!.streamSeq]}
+              acting={actingSeq === messages[selected]!.streamSeq || ackingAll}
+              error={actErrors[messages[selected]!.streamSeq]}
               onAct={act}
             />
-          ))}
-        </ul>
+          )}
+        </div>
       )}
     </div>
   );
@@ -397,7 +418,97 @@ const ACTED_TONE: Record<AckAction, "positive" | "warning" | "danger"> = {
   term: "danger",
 };
 
-function MessageRow({
+/** Compact, keyboard-navigable list of the fetched batch. */
+function MessageList({
+  messages,
+  acted,
+  errors,
+  selected,
+  onSelect,
+  onAct,
+}: {
+  messages: FetchedMessageDto[];
+  acted: Record<number, AckAction>;
+  errors: Record<number, unknown>;
+  selected: number;
+  onSelect: (i: number) => void;
+  onAct: (msg: FetchedMessageDto, action: AckAction) => void;
+}): JSX.Element {
+  const listRef = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    listRef.current?.querySelector<HTMLElement>(`[data-index="${selected}"]`)?.scrollIntoView?.({ block: "nearest" });
+  }, [selected]);
+  const decided = messages.filter((m) => acted[m.streamSeq] !== undefined).length;
+
+  const onKey = (e: React.KeyboardEvent): void => {
+    const cur = messages[selected];
+    if (e.key === "ArrowDown" || e.key === "j") onSelect(Math.min(messages.length - 1, selected + 1));
+    else if (e.key === "ArrowUp" || e.key === "k") onSelect(Math.max(0, selected - 1));
+    else if ((e.key === "a" || e.key === "n") && cur) onAct(cur, e.key === "a" ? "ack" : "nak");
+    else return;
+    e.preventDefault();
+  };
+
+  return (
+    <Panel className="flex min-h-0 flex-col overflow-hidden">
+      <div className="flex items-center justify-between border-b border-border px-3 py-2 text-[11px] text-muted">
+        <span>
+          {messages.length} fetched · {decided} decided
+        </span>
+        <span className="text-faint" title="Keyboard: ↑/↓ to move, A to ack, N to nak">
+          ↑↓ · A ack · N nak
+        </span>
+      </div>
+      <ul
+        ref={listRef}
+        role="listbox"
+        aria-label="Fetched messages"
+        tabIndex={0}
+        onKeyDown={onKey}
+        className="min-h-0 flex-1 overflow-auto outline-none"
+      >
+        {messages.map((m, i) => {
+          const state = acted[m.streamSeq];
+          const failed = errors[m.streamSeq] !== undefined;
+          const preview = toView(m).preview;
+          return (
+            <li
+              key={`${m.streamSeq}-${i}`}
+              role="option"
+              aria-selected={i === selected}
+              data-index={i}
+              onClick={() => onSelect(i)}
+              className={cx(
+                "cursor-pointer border-b border-l-2 border-b-border/60 px-3 py-1.5",
+                i === selected ? "border-l-accent bg-accent/10" : "border-l-transparent hover:bg-surface-2",
+                state && "opacity-55",
+              )}
+            >
+              <div className="flex items-center gap-2 text-xs">
+                <span className="shrink-0 font-mono tabular-nums text-muted">#{m.streamSeq > 0 ? m.streamSeq : "—"}</span>
+                <span className="min-w-0 flex-1 truncate font-mono text-content">{m.subject}</span>
+                {m.numDelivered > 1 && (
+                  <span className="shrink-0 font-mono text-[10px] text-warning" title={`Delivered ${m.numDelivered} times`}>
+                    ×{m.numDelivered}
+                  </span>
+                )}
+                {failed ? (
+                  <span className="shrink-0 text-[10px] font-medium text-danger">failed</span>
+                ) : state ? (
+                  <Badge tone={ACTED_TONE[state]}>{ACTED_LABEL[state]}</Badge>
+                ) : null}
+              </div>
+              <div className="truncate font-mono text-[11px] text-faint">{preview || "(empty payload)"}</div>
+            </li>
+          );
+        })}
+      </ul>
+    </Panel>
+  );
+}
+
+/** The selected message: decision buttons on top, payload and headers below. */
+function MessageDetail({
   msg,
   acted,
   acting,
@@ -411,18 +522,15 @@ function MessageRow({
   onAct: (msg: FetchedMessageDto, action: AckAction) => void;
 }): JSX.Element {
   const confirm = useConfirm();
-  const [open, setOpen] = useState(false);
   const view = toView(msg);
   return (
-    <Panel className={acted ? "space-y-3 p-4 opacity-60" : "space-y-3 p-4"}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <Panel className="flex min-h-0 flex-col overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
         <div className="flex min-w-0 items-center gap-2">
           <Badge tone="neutral">{msg.streamSeq > 0 ? `#${msg.streamSeq}` : "#—"}</Badge>
-          <Badge tone={msg.numDelivered > 1 ? "warning" : "neutral"}>
-            delivered ×{msg.numDelivered}
-          </Badge>
-          <span className="truncate font-mono text-sm text-content">{msg.subject}</span>
-          <span className="shrink-0 tabular-nums text-faint">{msg.size} B</span>
+          <span className="truncate font-mono text-sm font-medium text-content">{msg.subject}</span>
+          <Badge tone={msg.numDelivered > 1 ? "warning" : "neutral"}>delivered ×{msg.numDelivered}</Badge>
+          <span className="shrink-0 text-xs tabular-nums text-faint">{msg.size.toLocaleString()} B</span>
         </div>
         {acted ? (
           <Badge tone={ACTED_TONE[acted]}>{ACTED_LABEL[acted]}</Badge>
@@ -461,20 +569,14 @@ function MessageRow({
           </div>
         )}
       </div>
-      {error !== undefined && <ErrorNote error={error} />}
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center gap-1.5 rounded-md text-left text-xs text-muted transition-colors hover:text-content"
-      >
-        <Icon
-          name="chevron-down"
-          size={12}
-          className={cx("shrink-0 transition-transform", open && "rotate-180")}
-        />
-        {open ? <span>Hide payload</span> : <span className="truncate font-mono">{view.preview || "(empty payload)"}</span>}
-      </button>
-      {open && <PayloadView view={view} />}
+      {error !== undefined && (
+        <div className="px-4 pt-3">
+          <ErrorNote error={error} />
+        </div>
+      )}
+      <div className="min-h-0 flex-1 overflow-auto p-4">
+        <PayloadView view={view} />
+      </div>
     </Panel>
   );
 }

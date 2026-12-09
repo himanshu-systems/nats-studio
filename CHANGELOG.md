@@ -82,6 +82,12 @@ All notable changes to this project are documented here. Format follows
   overshoot (a spike can't dip below zero). Axis labels have their own
   margin instead of sitting on the line, and the second line ("out") is
   dashed, so both stay visible when they're equal.
+- **Consumer Lab message list is compact, with a large pane for the
+  selected message.** Fetched messages are two-line rows (sequence, subject,
+  delivery count, decision, payload preview); the selected one shows its
+  full payload and headers beside them, with Ack / Nak / Term on top.
+  After a decision the next undecided message is selected; ↑/↓, A and N
+  work from the list.
 - Consumer Lab redesign: a consumer card with queued, awaiting-ack (against
   max ack pending), redelivered and ack-wait figures; a labeled batch
   control; **Ack all**; and a plain-language note whenever a fetch returns

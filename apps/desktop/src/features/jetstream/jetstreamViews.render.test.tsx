@@ -296,8 +296,39 @@ describe("Consumer Lab", () => {
     renderView(<ConsumerLabView />);
     await user.click(await screen.findByRole("button", { name: "Fetch" }));
     await user.click(await screen.findByRole("button", { name: "Ack all (2)" }));
-    await waitFor(() => expect(screen.getAllByText("Acked")).toHaveLength(2));
+    await waitFor(() => expect(within(screen.getByRole("listbox", { name: "Fetched messages" })).getAllByText("Acked")).toHaveLength(2));
     expect(publish.mock.calls.map((c) => c[0].subject)).toEqual(["$JS.ACK.1", "$JS.ACK.2"]);
+  });
+
+  it("shows the selected message beside a compact list, and moves on after a decision", async () => {
+    const user = userEvent.setup();
+    api.listConsumers.mockImplementation(async ({ streamName }: { streamName: string }) => ({
+      consumers: streamName === "ORDERS" ? [consumer("puller", "AUDIT", { numPending: 3 })] : [],
+    }));
+    const msg = (seq: number) => ({ streamSeq: seq, numDelivered: 1, subject: `audit.m${seq}`, payloadBase64: btoa(`payload-${seq}`), size: 9, ackSubject: `$JS.ACK.${seq}`, headers: [] });
+    api.fetchMessages.mockResolvedValue({ messages: [msg(1), msg(2), msg(3)] });
+    const publish = vi.spyOn((await import("@bindings")).ipc.pubsub, "publish").mockResolvedValue(undefined as never);
+    renderView(<ConsumerLabView />);
+    await user.click(await screen.findByRole("button", { name: "Fetch" }));
+    const list = await screen.findByRole("listbox", { name: "Fetched messages" });
+    const options = within(list).getAllByRole("option");
+    expect(options).toHaveLength(3);
+    expect(options[0]).toHaveAttribute("aria-selected", "true");
+
+    // Picking a row shows it in the detail pane.
+    await user.click(options[1]!);
+    expect(options[1]).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("payload-2", { selector: "pre, pre *" })).toBeInTheDocument();
+
+    // Acking it moves the selection to the next undecided message.
+    await user.click(screen.getByRole("button", { name: "Ack" }));
+    await waitFor(() => expect(options[2]).toHaveAttribute("aria-selected", "true"));
+    expect(publish.mock.calls.map((c) => [c[0].subject, c[0].payload])).toEqual([["$JS.ACK.2", "+ACK"]]);
+
+    // Keyboard: up twice to message 1, then N naks it.
+    list.focus();
+    await user.keyboard("{ArrowUp}{ArrowUp}n");
+    await waitFor(() => expect(publish).toHaveBeenCalledWith(expect.objectContaining({ subject: "$JS.ACK.1", payload: "-NAK" })));
   });
 
   it("opens a push consumer with a queue group in Live Tail with that group", async () => {
