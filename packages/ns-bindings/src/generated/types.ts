@@ -194,7 +194,14 @@ export interface ConnectionSummary {
 
 /** The server's `/connz` connection listing. */
 export interface ConnzDto {
+	/** Server clock when this listing was taken (RFC 3339). */
+	now: string;
+	/** Connections in this page of the listing (the server pages at 1024). */
 	numConnections: number;
+	/**
+	 * All current client connections on the server; may exceed
+	 * `num_connections` when the listing is paged.
+	 */
 	total: number;
 	connections: ConnInfoDto[];
 }
@@ -952,20 +959,89 @@ export interface UserPasswordAuth {
 	password?: string;
 }
 
-/** Selected fields from the server's `/varz` general-metrics endpoint. */
+/** JetStream usage on one server, from `/varz` → `jetstream`. */
+export interface VarzJetStreamDto {
+	/** Bytes used by memory-backed streams. */
+	memory: number;
+	/** Bytes used by file-backed streams. */
+	storage: number;
+	/** Configured memory limit, in bytes. */
+	maxMemory: number;
+	/** Configured storage limit, in bytes. */
+	maxStorage: number;
+	/** JetStream API requests since start. */
+	apiTotal: number;
+	/** JetStream API requests that returned an error since start. */
+	apiErrors: number;
+}
+
+/**
+ * Selected fields from the server's `/varz` general-metrics endpoint.
+ * 
+ * Every counter is cumulative since the server started (`start`); rates are
+ * derived by the UI from two snapshots, divided by the difference of their
+ * server-side `now` timestamps.
+ */
 export interface VarzDto {
 	serverName: string;
 	version: string;
+	/**
+	 * When the server process started (RFC 3339). A change between two
+	 * snapshots means the server restarted and its counters reset.
+	 */
+	start: string;
+	/**
+	 * Server clock when this snapshot was taken (RFC 3339): the timebase for
+	 * rates, independent of polling jitter or IPC latency.
+	 */
+	now: string;
+	/** Current client connections (routes, gateways and leaf nodes excluded). */
 	connections: number;
+	/** Client connections accepted since start, including closed ones. */
+	totalConnections: number;
+	/** Configured connection limit (`max_connections`). */
+	maxConnections: number;
+	/** Current cluster route connections. */
+	routes: number;
+	/** Current leaf node connections. */
+	leafnodes: number;
+	/**
+	 * All messages/bytes received or sent, including route, gateway and leaf
+	 * node traffic between servers.
+	 */
 	inMsgs: number;
 	outMsgs: number;
 	inBytes: number;
 	outBytes: number;
+	/**
+	 * Messages/bytes exchanged with client connections only (`in_client_*`,
+	 * `out_client_*`). Unlike a sum over `/connz`, this includes clients that
+	 * have since disconnected, so it is the correct basis for client traffic
+	 * totals and rates. `None` on servers too old to report them.
+	 */
+	inClientMsgs?: number;
+	outClientMsgs?: number;
+	inClientBytes?: number;
+	outClientBytes?: number;
+	/** Slow-consumer events since start (cumulative, not currently-slow). */
 	slowConsumers: number;
+	/**
+	 * Subscriptions across all accounts, including the server's internal
+	 * (system account, JetStream, service import) ones.
+	 */
 	subscriptions: number;
 	uptime: string;
+	/**
+	 * Process CPU usage as a percentage of ONE core: it can exceed 100 on a
+	 * multi-core host (the ceiling is `cores * 100`).
+	 */
 	cpu: number;
+	/** Resident memory of the server process, in bytes. */
 	mem: number;
+	/** Logical CPU cores the server sees. */
+	cores: number;
+	/** JetStream usage and limits; `None` when JetStream is disabled. */
+	jetstream?: VarzJetStreamDto;
 }
 
 /** Events delivered over a subscription's Tauri Channel. */
