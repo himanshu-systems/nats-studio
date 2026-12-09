@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { niceAxis } from "../lib/monitorMetrics";
 
 export interface Series {
   label: string;
@@ -21,12 +22,19 @@ export function LineChart({
   zeroBased = false,
   area = false,
   formatY = (v) => String(Math.round(v)),
+  niceScale,
 }: {
   series: Series[];
   height?: number;
   zeroBased?: boolean;
   area?: boolean;
   formatY?: (v: number) => string;
+  /**
+   * Zero-based axis with round-number gridlines (`binary` for byte series:
+   * round in KiB/MiB). Without it the axis auto-fits and labels can land on
+   * arbitrary values.
+   */
+  niceScale?: "decimal" | "binary";
 }): JSX.Element {
   const gid = useId();
   const W = 600;
@@ -40,8 +48,9 @@ export function LineChart({
   let hi = dataMax;
   if (hi === lo) hi = lo + Math.abs(lo || 1) * 0.5 + 1;
   const pad = (hi - lo) * (zeroBased ? 0 : 0.12);
-  const plotLo = lo - pad;
-  const plotHi = hi + pad;
+  const nice = niceScale ? niceAxis(dataMax, 3, niceScale) : null;
+  const plotLo = nice ? 0 : lo - pad;
+  const plotHi = nice ? nice.top : hi + pad;
   const plotSpan = plotHi - plotLo || 1;
   const n = Math.max(0, ...series.map((s) => s.values.length));
 
@@ -73,7 +82,7 @@ export function LineChart({
     return `${smoothLine(values)} L${xFor(values.length - 1).toFixed(1)},${H - PAD} L${xFor(0).toFixed(1)},${H - PAD} Z`;
   };
 
-  const ticks = [0, 1, 2, 3].map((k) => plotHi - (plotSpan * k) / 3);
+  const ticks = nice ? nice.ticks : [0, 1, 2, 3].map((k) => plotHi - (plotSpan * k) / 3);
 
   return (
     <div className="relative" style={{ height }}>
