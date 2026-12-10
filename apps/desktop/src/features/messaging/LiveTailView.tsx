@@ -7,7 +7,19 @@ import { SplitPane } from "../../components/SplitPane";
 import { Button, Badge, Panel, SectionLabel, cx } from "../../components/ui";
 import { Icon } from "../../components/Icon";
 import { ErrorNote } from "../../components/ErrorNote";
-import { errorMessage, exportMessages, FlashBadge, fmtBytes, MessageMeta, parseHeaders, PayloadView, useFlash } from "./message";
+import { SubjectInput } from "../../components/SubjectInput";
+import { loadRecentSubjects, rememberSubject } from "../../lib/subjectSuggest";
+import {
+  errorMessage,
+  exportMessages,
+  FlashBadge,
+  fmtBytes,
+  MessageMeta,
+  parseHeaders,
+  PayloadView,
+  PUBLISH_CONFIRM_MS,
+  useFlash,
+} from "./message";
 
 const MAX_MESSAGES = 1000;
 
@@ -32,6 +44,7 @@ export function LiveTailView(): JSX.Element {
 function LiveTail({ connId }: { connId: string }): JSX.Element {
   const [subject, setSubject] = useState("demo.>");
   const [queueGroup, setQueueGroup] = useState("");
+  const [recent, setRecent] = useState<string[]>(() => loadRecentSubjects());
   const [subs, setSubs] = useState<ActiveSub[]>([]);
   const [messages, setMessages] = useState<Tagged[]>([]);
   const [selected, setSelected] = useState<MessageView | null>(null);
@@ -45,12 +58,15 @@ function LiveTail({ connId }: { connId: string }): JSX.Element {
   // Another view (e.g. a push consumer in Consumer Lab) asked us to watch a
   // specific subject — pre-fill the input and hand the request back.
   const tailSubject = useUiStore((s) => s.tailSubject);
+  const tailQueueGroup = useUiStore((s) => s.tailQueueGroup);
   const clearTailSubject = useUiStore((s) => s.clearTailSubject);
   useEffect(() => {
     if (tailSubject === null) return;
     setSubject(tailSubject);
+    // A push consumer with a deliver group sends nothing to plain subscribers.
+    setQueueGroup(tailQueueGroup ?? "");
     clearTailSubject();
-  }, [tailSubject, clearTailSubject]);
+  }, [tailSubject, tailQueueGroup, clearTailSubject]);
 
   const pausedRef = useRef(false);
   pausedRef.current = paused;
@@ -97,6 +113,7 @@ function LiveTail({ connId }: { connId: string }): JSX.Element {
         makeOnEvent(cid),
       );
       setSubs((prev) => [...prev, { id: handle.subscriptionId, cid, subject: subj }]);
+      setRecent(rememberSubject(subj));
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -120,7 +137,14 @@ function LiveTail({ connId }: { connId: string }): JSX.Element {
         className="space-y-2 border-b border-border bg-surface px-4 py-3"
       >
         <div className="flex gap-2">
-          <input className="field" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="events.>" />
+          <SubjectInput
+            connId={connId}
+            value={subject}
+            onChange={setSubject}
+            recent={recent}
+            placeholder="events.>"
+            aria-label="Subject to subscribe to"
+          />
           <input
             className="field max-w-[160px]"
             value={queueGroup}
@@ -275,6 +299,7 @@ function ReplyPanel({ connId, replyTo }: { connId: string; replyTo: string }): J
         payload,
         encoding: PayloadEncoding.Utf8,
         headers,
+        confirmMs: PUBLISH_CONFIRM_MS,
       });
     },
     onSuccess: () => setSent((n) => n + 1),

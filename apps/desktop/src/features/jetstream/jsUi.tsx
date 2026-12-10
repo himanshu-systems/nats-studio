@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { cx, IconButton } from "../../components/ui";
 import { Icon } from "../../components/Icon";
-import type { HealthLevel } from "./jsModel";
+import type { FieldChange, HealthLevel } from "./jsModel";
 
 // --- sorting ------------------------------------------------------------------
 
@@ -244,3 +244,36 @@ export function Field(props: { label: ReactNode; hint?: ReactNode; error?: strin
     </label>
   );
 }
+
+/** An edit's field-by-field changes and its consequences, shown before saving. */
+export function ChangePreview(props: { changes: FieldChange[]; warnings?: string[] }): JSX.Element {
+  const { changes, warnings = [] } = props;
+  return (
+    <div className="space-y-2 rounded-lg border border-border p-3" aria-label="Changes to save">
+      <span className="text-[11px] font-semibold uppercase tracking-wider text-faint">
+        {changes.length === 0 ? "No changes yet" : `Changes (${changes.length})`}
+      </span>
+      {changes.length > 0 && (
+        <ul className="space-y-1 text-xs">
+          {changes.map((c) => (
+            <li key={c.label} className="flex flex-wrap items-baseline gap-x-2">
+              <span className="text-muted">{c.label}</span>
+              <span className="font-mono text-faint line-through">{c.from}</span>
+              <span className="text-faint">→</span>
+              <span className="font-mono text-content">{c.to}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {warnings.map((w) => (
+        <p key={w} className="flex gap-1.5 rounded-md bg-warning/10 px-2 py-1.5 text-[11px] text-warning">
+          <Icon name="alert" className="mt-px h-3.5 w-3.5 shrink-0" />
+          {w}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+/** "Can't change after creation" hint for a locked edit field. */
+export const LOCKED_HINT = "Can't be changed after creation.";

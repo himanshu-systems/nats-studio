@@ -9,7 +9,8 @@ export type EventPayload =
 	| { topic: "metricsTick", data: MetricsTickDto }
 	| { topic: "logEmitted", data: LogRecordDto }
 	| { topic: "taskProgress", data: TaskProgressDto }
-	| { topic: "notification", data: NotificationDto };
+	| { topic: "notification", data: NotificationDto }
+	| { topic: "permissionViolation", data: PermissionViolationDto };
 
 /** The wire envelope for a bridged application event. */
 export interface AppEvent {
@@ -32,6 +33,25 @@ export interface AppInfo {
 	os: string;
 	arch: string;
 	buildChannel: string;
+}
+
+/** `partial`: allowed for some names only (e.g. one stream), not for any. */
+export enum CapabilityAccess {
+	Yes = "yes",
+	Partial = "partial",
+	No = "no",
+}
+
+/** Whether the permissions allow one kind of operation. */
+export interface CapabilityCheckDto {
+	/**
+	 * What was checked: `streams.list`, `messages.read`, `streams.create`,
+	 * `streams.delete`, `consumers.create` or `replies`.
+	 */
+	id: string;
+	access: CapabilityAccess;
+	/** The subject pattern checked, `*` standing for any name. */
+	subject: string;
 }
 
 /** A single client connection from `/connz`. */
@@ -99,6 +119,12 @@ export interface ConnectionOptions {
 	connectTimeoutMs: number;
 	pingIntervalMs: number;
 	noEcho: boolean;
+	/**
+	 * Prefix for the reply subjects of requests (default `_INBOX`). Needed when
+	 * the user may only subscribe under a team prefix such as `_INBOX_team`,
+	 * otherwise no reply can reach it (ADR-0023 §2.3).
+	 */
+	inboxPrefix?: string;
 }
 
 /** Authentication strategy for a connection profile. */
@@ -194,7 +220,14 @@ export interface ConnectionSummary {
 
 /** The server's `/connz` connection listing. */
 export interface ConnzDto {
+	/** Server clock when this listing was taken (RFC 3339). */
+	now: string;
+	/** Connections in this page of the listing (the server pages at 1024). */
 	numConnections: number;
+	/**
+	 * All current client connections on the server; may exceed
+	 * `num_connections` when the listing is paged.
+	 */
 	total: number;
 	connections: ConnInfoDto[];
 }
@@ -243,6 +276,8 @@ export interface ConsumerConfigDto {
 	maxDeliver?: number;
 	/** Redelivery wait, in seconds. `None` / `0` = server default. */
 	ackWaitSeconds?: number;
+	/** Max unacknowledged messages in flight. `None` = server default (1000). */
+	maxAckPending?: number;
 }
 
 /**
@@ -275,6 +310,18 @@ export interface ConsumerInfoDto {
 	numWaiting: number;
 	ackFloorStreamSeq: number;
 	deliveredStreamSeq: number;
+	/** Push consumers only: the queue group delivering to `deliver_subject`. */
+	deliverGroup?: string;
+	/** Max delivery attempts; `None` = unlimited. */
+	maxDeliver?: number;
+	/** Redelivery wait in whole seconds; `None` = not reported. */
+	ackWaitSeconds?: number;
+	/** Max unacknowledged messages in flight; `None` = unlimited. */
+	maxAckPending?: number;
+	/** Starting sequence for `byStartSequence` (immutable after creation). */
+	optStartSeq?: number;
+	/** Starting time (RFC 3339) for `byStartTime` (immutable after creation). */
+	optStartTime?: string;
 }
 
 export interface CreateConsumerRequest {
@@ -426,6 +473,12 @@ export interface FetchedMessageDto {
 
 export interface FetchMessagesResponse {
 	messages: FetchedMessageDto[];
+	/**
+	 * Why the batch ended early, as the server reported it (e.g. max ack
+	 * pending reached). `None` when it ended normally (full batch, or no
+	 * more messages before the wait expired).
+	 */
+	stoppedReason?: string;
 }
 
 export interface GetMessagesRequest {
@@ -538,6 +591,37 @@ export interface IpcError {
 	retriable: boolean;
 	correlationId?: string;
 	causes: string[];
+}
+
+/**
+ * The account's JetStream usage, limits and API level, from `$JS.API.INFO`.
+ * 
+ * `api_level` is the server's JetStream API level (ADR-44): 0 for servers
+ * before 2.11 (which don't report one), 1 for 2.11, 2 for 2.12, and higher for
+ * later lines. The UI gates newer JetStream fields and actions on it, because
+ * since 2.12 the server rejects request fields it doesn't understand.
+ */
+export interface JsAccountInfoDto {
+	apiLevel: number;
+	/** JetStream domain, if the server runs in one. */
+	domain?: string;
+	/** Bytes of memory / file storage in use. */
+	memory: number;
+	storage: number;
+	streams: number;
+	consumers: number;
+	/** Account limits; `None` means unlimited. */
+	maxMemory?: number;
+	maxStorage?: number;
+	maxStreams?: number;
+	maxConsumers?: number;
+	/** JetStream API requests from this account, and how many failed. */
+	apiTotal: number;
+	apiErrors: number;
+}
+
+export interface JsAccountInfoRequest {
+	connectionId: string;
 }
 
 export interface JwtAuth {
@@ -851,6 +935,32 @@ export interface ObjectStreamRequest {
 	path: string;
 }
 
+/** What the server refused, as named in its `Permissions Violation` error. */
+export enum PermissionOperation {
+	/** `Publish to "<subject>"`. */
+	Publish = "publish",
+	/** `Subscription to "<subject>"` (optionally `using queue "<q>"`). */
+	Subscribe = "subscribe",
+	/** `Publish with Reply of "<subject>"`: a reserved reply subject. */
+	PublishReply = "publishReply",
+}
+
+/**
+ * The server refused an operation on a live connection (ADR-0023 §2.3). The
+ * connection stays open; only this operation failed.
+ */
+export interface PermissionViolationDto {
+	connectionId: string;
+	operation: PermissionOperation;
+	subject: string;
+	queue?: string;
+	/**
+	 * True when a running call was failed by this violation (its error already
+	 * names the subject); false when nothing in flight matched it.
+	 */
+	attributed: boolean;
+}
+
 export interface PublishRequest {
 	connectionId: string;
 	subject: string;
@@ -858,6 +968,12 @@ export interface PublishRequest {
 	encoding: PayloadEncoding;
 	headers: MessageHeader[];
 	reply?: string;
+	/**
+	 * Wait this long for the server to refuse the publish before reporting
+	 * success (core NATS has no publish acknowledgement). Unset: don't wait;
+	 * a refusal then arrives as a `PermissionViolation` event (ADR-0023 §2.3).
+	 */
+	confirmMs?: number;
 }
 
 export interface PurgeStreamRequest {
@@ -889,6 +1005,48 @@ export interface ServerInfoUpdatedDto {
 	serverInfo: ServerInfoDto;
 }
 
+export enum IdentitySource {
+	Server = "server",
+	Unknown = "unknown",
+}
+
+/**
+ * One direction of a user's permissions: an allow list (absent = everything)
+ * and a deny list. Deny wins.
+ */
+export interface SubjectPermissionDto {
+	allow?: string[];
+	deny: string[];
+}
+
+/**
+ * Who the server says a connection is, and what its permissions allow
+ * (ADR-0023 §2.1). Returned by `connection_identity`.
+ */
+export interface SessionIdentityDto {
+	/** `server` when the server answered `$SYS.REQ.USER.INFO`, else `unknown`. */
+	source: IdentitySource;
+	/** The user: a name, or the public key (`U…`) of an NKey user. */
+	user?: string;
+	/** The account's name (its public key in operator mode if it has no name). */
+	account?: string;
+	/** The server that answered, and its cluster. */
+	serverName?: string;
+	cluster?: string;
+	/** Publish permissions; `None` means unrestricted. */
+	publish?: SubjectPermissionDto;
+	/** Subscribe permissions; `None` means unrestricted. */
+	subscribe?: SubjectPermissionDto;
+	/** The user may answer requests it receives, even where it may not publish. */
+	allowResponses: boolean;
+	/** Seconds until the credentials expire, when they do. */
+	expiresInSecs?: number;
+	/** What the permissions allow, checked with the server's subject rules. */
+	checks: CapabilityCheckDto[];
+	/** Why the identity is unknown (`source == unknown`). */
+	reason?: string;
+}
+
 export enum ThemePreference {
 	System = "system",
 	Light = "light",
@@ -903,6 +1061,27 @@ export interface Settings {
 	defaultRequestTimeoutMs: number;
 	maxHistoryEntries: number;
 	confirmDestructiveActions: boolean;
+}
+
+/** The concrete subjects a stream holds messages on, for subject suggestions. */
+export interface StreamSubjectsRequest {
+	connectionId: string;
+	stream: string;
+	/** Subject filter (wildcards allowed); `None` = every subject (`>`). */
+	filter?: string;
+}
+
+export interface SubjectCountDto {
+	subject: string;
+	/** Messages currently stored on this subject. */
+	messages: number;
+}
+
+export interface StreamSubjectsResponse {
+	/** Most messages first. */
+	subjects: SubjectCountDto[];
+	/** `true` when the stream has more subjects than were returned. */
+	truncated: boolean;
 }
 
 export interface SubscribeRequest {
@@ -935,6 +1114,18 @@ export interface UnsubscribeRequest {
 	subscriptionId: string;
 }
 
+/**
+ * Change an existing durable consumer. Only the mutable fields take effect;
+ * the service rejects changes to `ackPolicy`, `deliverPolicy`, the start
+ * position and pull <-> push, which the server never allows. Fails if the
+ * consumer does not exist (it is never created by an update).
+ */
+export interface UpdateConsumerRequest {
+	connectionId: string;
+	streamName: string;
+	config: ConsumerConfigDto;
+}
+
 export interface UpdateProfileRequest {
 	profile: ConnectionProfile;
 }
@@ -947,25 +1138,105 @@ export interface UpdateSettingsRequest {
 	settings: Settings;
 }
 
+/**
+ * Change an existing stream. The adapter overlays these fields onto the
+ * stream's live config, so settings Studio does not model (sources, mirror,
+ * metadata, deny-delete, ...) are kept. The service rejects the changes the
+ * server never allows: name, storage, and retention to or from `workQueue`.
+ */
+export interface UpdateStreamRequest {
+	connectionId: string;
+	config: StreamConfigDto;
+}
+
 export interface UserPasswordAuth {
 	username: string;
 	password?: string;
 }
 
-/** Selected fields from the server's `/varz` general-metrics endpoint. */
+/** JetStream usage on one server, from `/varz` → `jetstream`. */
+export interface VarzJetStreamDto {
+	/** Bytes used by memory-backed streams. */
+	memory: number;
+	/** Bytes used by file-backed streams. */
+	storage: number;
+	/** Configured memory limit, in bytes. */
+	maxMemory: number;
+	/** Configured storage limit, in bytes. */
+	maxStorage: number;
+	/** JetStream API requests since start. */
+	apiTotal: number;
+	/** JetStream API requests that returned an error since start. */
+	apiErrors: number;
+}
+
+/**
+ * Selected fields from the server's `/varz` general-metrics endpoint.
+ * 
+ * Every counter is cumulative since the server started (`start`); rates are
+ * derived by the UI from two snapshots, divided by the difference of their
+ * server-side `now` timestamps.
+ */
 export interface VarzDto {
 	serverName: string;
 	version: string;
+	/**
+	 * When the server process started (RFC 3339). A change between two
+	 * snapshots means the server restarted and its counters reset.
+	 */
+	start: string;
+	/**
+	 * Server clock when this snapshot was taken (RFC 3339): the timebase for
+	 * rates, independent of polling jitter or IPC latency.
+	 */
+	now: string;
+	/** Current client connections (routes, gateways and leaf nodes excluded). */
 	connections: number;
+	/** Client connections accepted since start, including closed ones. */
+	totalConnections: number;
+	/** Configured connection limit (`max_connections`). */
+	maxConnections: number;
+	/** Current cluster route connections. */
+	routes: number;
+	/** Current leaf node connections. */
+	leafnodes: number;
+	/**
+	 * All messages/bytes received or sent, including route, gateway and leaf
+	 * node traffic between servers.
+	 */
 	inMsgs: number;
 	outMsgs: number;
 	inBytes: number;
 	outBytes: number;
+	/**
+	 * Messages/bytes exchanged with client connections only (`in_client_*`,
+	 * `out_client_*`). Unlike a sum over `/connz`, this includes clients that
+	 * have since disconnected, so it is the correct basis for client traffic
+	 * totals and rates. `None` on servers too old to report them.
+	 */
+	inClientMsgs?: number;
+	outClientMsgs?: number;
+	inClientBytes?: number;
+	outClientBytes?: number;
+	/** Slow-consumer events since start (cumulative, not currently-slow). */
 	slowConsumers: number;
+	/**
+	 * Subscriptions across all accounts, including the server's internal
+	 * (system account, JetStream, service import) ones.
+	 */
 	subscriptions: number;
 	uptime: string;
+	/**
+	 * Process CPU usage as a percentage of ONE core: it can exceed 100 on a
+	 * multi-core host (the ceiling is `cores * 100`).
+	 */
 	cpu: number;
+	/** Resident memory of the server process, in bytes. */
 	mem: number;
+	/** Logical CPU cores the server sees. */
+	cores: number;
+	/** JetStream usage and limits; `None` when JetStream is disabled. */
+	jetstream?: VarzJetStreamDto;
 }
 
 /** Events delivered over a subscription's Tauri Channel. */

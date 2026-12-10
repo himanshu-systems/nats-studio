@@ -2,7 +2,7 @@
 //! and map domain errors to the wire `IpcError` via `ns_ipc::map_ipc`.
 
 use ns_core::{SavedRequestId, SavedRequestRepo, SettingsRepo, SubscriptionId};
-use ns_ipc::map_ipc;
+use ns_ipc::{map_ipc, to_ipc_error};
 use ns_types::{
     AppInfo, ConnectRequest, ConnectionProfile, ConnectionRef, ConnectionStatusDto,
     ConnectionSummary, ConnzDto, ConnzRequest, ConsumerInfoDto, CreateConsumerRequest,
@@ -10,16 +10,18 @@ use ns_types::{
     DeleteMessageRequest, DeleteObjectRequest, DeleteProfileRequest, DeleteSavedRequestRequest,
     DeleteStreamRequest, FetchMessagesRequest, FetchMessagesResponse, GetMessagesRequest,
     GetMessagesResponse, GetObjectRequest, GetObjectResponse, GetStreamRequest, HealthStatus,
-    IpcError, KvCreateBucketRequest, KvDeleteRequest, KvGetRequest, KvGetResponse, KvPutRequest,
-    KvPutResponse, ListBucketsRequest, ListBucketsResponse, ListConnectionsResponse,
-    ListConsumersRequest, ListConsumersResponse, ListKeysRequest, ListKeysResponse,
-    ListObjectBucketsRequest, ListObjectBucketsResponse, ListObjectsRequest, ListObjectsResponse,
-    ListProfilesResponse, ListSavedRequestsResponse, ListStreamsRequest, ListStreamsResponse,
-    LogRecordDto, MessageView, MonitorRequest, ObjectCreateBucketRequest, ObjectInfoDto,
-    ObjectProgress, ObjectPutRequest, ObjectStreamRequest, PublishRequest, PurgeStreamRequest,
-    PurgeStreamResponse, RequestRequest, SavedRequestDto, Settings, StreamInfoDto, SubStreamEvent,
-    SubscribeRequest, SubscriptionHandle, UnsubscribeRequest, UpdateProfileRequest,
-    UpdateSavedRequestRequest, UpdateSettingsRequest, VarzDto,
+    IpcError, JsAccountInfoDto, JsAccountInfoRequest, KvCreateBucketRequest, KvDeleteRequest,
+    KvGetRequest, KvGetResponse, KvPutRequest, KvPutResponse, ListBucketsRequest,
+    ListBucketsResponse, ListConnectionsResponse, ListConsumersRequest, ListConsumersResponse,
+    ListKeysRequest, ListKeysResponse, ListObjectBucketsRequest, ListObjectBucketsResponse,
+    ListObjectsRequest, ListObjectsResponse, ListProfilesResponse, ListSavedRequestsResponse,
+    ListStreamsRequest, ListStreamsResponse, LogRecordDto, MessageView, MonitorRequest,
+    ObjectCreateBucketRequest, ObjectInfoDto, ObjectProgress, ObjectPutRequest,
+    ObjectStreamRequest, PublishRequest, PurgeStreamRequest, PurgeStreamResponse, RequestRequest,
+    SavedRequestDto, SessionIdentityDto, Settings, StreamInfoDto, StreamSubjectsRequest,
+    StreamSubjectsResponse, SubStreamEvent, SubscribeRequest, SubscriptionHandle,
+    UnsubscribeRequest, UpdateConsumerRequest, UpdateProfileRequest, UpdateSavedRequestRequest,
+    UpdateSettingsRequest, UpdateStreamRequest, VarzDto,
 };
 use tauri::ipc::Channel;
 use tauri::State;
@@ -196,6 +198,10 @@ pub async fn pubsub_subscribe(
                         }
                     }
                     None => {
+                        // e.g. the server refused the subscription (ADR-0023 §2.3).
+                        if let Some(err) = subscription.take_error() {
+                            let _ = on_event.send(SubStreamEvent::Error(to_ipc_error(&err)));
+                        }
                         let _ = on_event.send(SubStreamEvent::Ended);
                         break;
                     }
@@ -244,6 +250,14 @@ pub async fn js_create_stream(
 }
 
 #[tauri::command]
+pub async fn js_update_stream(
+    req: UpdateStreamRequest,
+    state: State<'_, AppState>,
+) -> Result<StreamInfoDto, IpcError> {
+    map_ipc(state.jetstream.update_stream(req).await)
+}
+
+#[tauri::command]
 pub async fn js_delete_stream(
     req: DeleteStreamRequest,
     state: State<'_, AppState>,
@@ -262,6 +276,14 @@ pub async fn js_purge_stream(
 // --- jetstream: consumers ----------------------------------------------------
 
 #[tauri::command]
+pub async fn js_stream_subjects(
+    req: StreamSubjectsRequest,
+    state: State<'_, AppState>,
+) -> Result<StreamSubjectsResponse, IpcError> {
+    map_ipc(state.jetstream.stream_subjects(req).await)
+}
+
+#[tauri::command]
 pub async fn js_list_consumers(
     req: ListConsumersRequest,
     state: State<'_, AppState>,
@@ -275,6 +297,14 @@ pub async fn js_create_consumer(
     state: State<'_, AppState>,
 ) -> Result<ConsumerInfoDto, IpcError> {
     map_ipc(state.jetstream.create_consumer(req).await)
+}
+
+#[tauri::command]
+pub async fn js_update_consumer(
+    req: UpdateConsumerRequest,
+    state: State<'_, AppState>,
+) -> Result<ConsumerInfoDto, IpcError> {
+    map_ipc(state.jetstream.update_consumer(req).await)
 }
 
 #[tauri::command]
@@ -376,6 +406,15 @@ pub async fn connection_ping(
     map_ipc(state.connections.ping(&req.connection_id).await)
 }
 
+/// Who the server says this connection is, and what it may do (ADR-0023 §2.1).
+#[tauri::command]
+pub async fn connection_identity(
+    req: ConnectionRef,
+    state: State<'_, AppState>,
+) -> Result<SessionIdentityDto, IpcError> {
+    map_ipc(state.connections.identity(&req.connection_id).await)
+}
+
 // --- jetstream: message browser ----------------------------------------------
 
 #[tauri::command]
@@ -384,6 +423,14 @@ pub async fn js_get_messages(
     state: State<'_, AppState>,
 ) -> Result<GetMessagesResponse, IpcError> {
     map_ipc(state.jetstream.get_messages(req).await)
+}
+
+#[tauri::command]
+pub async fn js_account_info(
+    req: JsAccountInfoRequest,
+    state: State<'_, AppState>,
+) -> Result<JsAccountInfoDto, IpcError> {
+    map_ipc(state.jetstream.account_info(req).await)
 }
 
 #[tauri::command]

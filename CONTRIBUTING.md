@@ -24,6 +24,27 @@ cd apps/desktop && pnpm tauri dev
 docker compose -f deploy/nats/docker-compose.yml up -d   # nats://127.0.0.1:4222
 ```
 
+### Linux (Ubuntu / Debian)
+
+```bash
+# Tauri build dependencies (same list CI installs):
+sudo apt install build-essential curl libwebkit2gtk-4.1-dev libgtk-3-dev \
+  librsvg2-dev patchelf libayatana-appindicator3-dev
+
+# Docker, for the dev NATS broker:
+sudo apt install docker.io docker-compose-v2
+sudo usermod -aG docker "$USER"   # then log out and back in
+
+# Rust is pinned by rust-toolchain.toml; rustup installs it on first use.
+pnpm install
+docker compose -f deploy/nats/docker-compose.yml up -d
+cd apps/desktop && pnpm tauri dev
+```
+
+`pnpm tauri build` produces a `.deb`, `.rpm` and `.AppImage` under
+`target/release/bundle/`. See [`deploy/nats/README.md`](deploy/nats/README.md)
+for the broker's users (`app`, `limited`, `sys`) and the optional 3-node cluster.
+
 ## Project layout
 
 Layered, dependency-inverted Rust workspace + a React/TS frontend:

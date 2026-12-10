@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 mod error;
+mod identity;
 mod service;
 
 pub use error::ConnectionError;

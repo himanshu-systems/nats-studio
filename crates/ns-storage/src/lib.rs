@@ -62,6 +62,7 @@ mod tests {
                 connect_timeout_ms: 5_000,
                 ping_interval_ms: 2_000,
                 no_echo: false,
+                inbox_prefix: None,
             },
         }
     }

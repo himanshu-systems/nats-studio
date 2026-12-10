@@ -25,7 +25,7 @@ use ns_core::{Event, EventPublisher, Topic};
 use tokio::sync::broadcast;
 
 /// Number of [`Topic`] variants; the width of the per-topic `seq` counter array.
-const TOPIC_COUNT: usize = 6;
+const TOPIC_COUNT: usize = 7;
 
 /// The default broadcast channel capacity (events retained per subscriber before
 /// the oldest are dropped and the subscriber sees a `Lagged` gap).
@@ -41,6 +41,7 @@ const fn topic_index(topic: Topic) -> usize {
         Topic::Log => 3,
         Topic::TaskProgress => 4,
         Topic::Notification => 5,
+        Topic::Permission => 6,
     }
 }
 

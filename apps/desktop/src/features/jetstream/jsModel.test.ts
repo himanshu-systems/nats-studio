@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { StreamDiscard, StreamRetention, StreamStorage, type ConsumerInfoDto, type StreamConfigDto } from "@bindings";
-import { cliRecipe, consumerApiConfig, consumerConfigApi, consumerHealth, streamApiConfig } from "./jsModel";
+import { StreamDiscard, StreamRetention, StreamStorage, type ConsumerInfoDto, type StreamConfigDto, type StreamInfoDto } from "@bindings";
+import {
+  cliRecipe,
+  consumerApiConfig,
+  consumerConfigApi,
+  consumerEditDiff,
+  consumerHealth,
+  consumerToConfig,
+  explainFetch,
+  streamApiConfig,
+  streamEditDiff,
+  streamEditWarnings,
+} from "./jsModel";
 
 const stream = (over: Partial<StreamConfigDto> = {}): StreamConfigDto => ({
   name: "ORDERS",
@@ -61,6 +72,20 @@ describe("consumerApiConfig", () => {
       filter_subject: "orders.eu.*",
     });
     expect(caveat).toBeUndefined();
+  });
+
+  it("exports the exact start point when the listing reports it", () => {
+    const { config, caveat } = consumerApiConfig(
+      consumer({ deliverPolicy: "byStartSequence", optStartSeq: 42, maxDeliver: 5, ackWaitSeconds: 30, maxAckPending: 100 }),
+    );
+    expect(caveat).toBeUndefined();
+    expect(config).toMatchObject({
+      deliver_policy: "by_start_sequence",
+      opt_start_seq: 42,
+      max_deliver: 5,
+      ack_wait: 30_000_000_000,
+      max_ack_pending: 100,
+    });
   });
 
   it("exports a valid config with a caveat when the start point is unknown", () => {
@@ -126,5 +151,78 @@ describe("consumerConfigApi", () => {
       max_deliver: 5,
       ack_wait: 30_000_000_000,
     });
+  });
+});
+
+describe("editing", () => {
+  const fmt = { bytes: (n: number) => `${n}B`, duration: (n: number) => `${n}ms` };
+  const info = (over: Partial<StreamInfoDto["state"]> = {}, cfg: Partial<StreamConfigDto> = {}): StreamInfoDto => ({
+    config: stream({ retention: StreamRetention.Limits, ...cfg }),
+    state: { messages: 1000, bytes: 4096, firstSeq: 1, lastSeq: 1000, consumerCount: 0, numSubjects: 1, numDeleted: 0, ...over },
+    createdRfc3339: "2026-01-01T00:00:00Z",
+  });
+
+  it("lists only the fields that changed", () => {
+    const before = stream();
+    expect(streamEditDiff(before, { ...before }, fmt)).toEqual([]);
+    const diff = streamEditDiff(before, { ...before, maxMessages: 500, description: "x" }, fmt);
+    expect(diff).toEqual([
+      { label: "Description", from: "—", to: "x" },
+      { label: "Max messages", from: "unlimited", to: "500" },
+    ]);
+  });
+
+  it("warns when lowered limits will delete stored messages", () => {
+    const i = info();
+    expect(streamEditWarnings(i, { ...i.config })).toEqual([]);
+    const w = streamEditWarnings(i, { ...i.config, maxMessages: 100, maxBytes: 1024, maxAgeMs: 60_000 });
+    expect(w).toHaveLength(3);
+    expect(w[0]).toMatch(/oldest 900 will be deleted/);
+    // Raising a limit is harmless.
+    expect(streamEditWarnings(i, { ...i.config, maxMessages: 5000 })).toEqual([]);
+  });
+
+  it("prefills a consumer form from the listing and diffs it", () => {
+    const c = consumer({ maxDeliver: 5, ackWaitSeconds: 30, maxAckPending: 1000, filterSubject: "orders.>" });
+    const before = consumerToConfig(c);
+    expect(before).toMatchObject({ durableName: "worker", maxDeliver: 5, ackWaitSeconds: 30, filterSubject: "orders.>" });
+    expect(consumerEditDiff(before, { ...before })).toEqual([]);
+    expect(consumerEditDiff(before, { ...before, maxDeliver: undefined, ackWaitSeconds: 60 })).toEqual([
+      { label: "Max deliver", from: "5", to: "unlimited" },
+      { label: "Ack wait", from: "30s", to: "60s" },
+    ]);
+  });
+});
+
+describe("explainFetch", () => {
+  it("explains a fetch blocked by max ack pending", () => {
+    const e = explainFetch(consumer({ numPending: 15, numAckPending: 5, maxAckPending: 5, ackWaitSeconds: 30 }), 10, 0);
+    expect(e?.tone).toBe("warn");
+    expect(e?.title).toMatch(/5 of 5 allowed messages are waiting for an ack/);
+    expect(e?.detail).toMatch(/15 more are queued.*30s/);
+  });
+
+  it("says when everything is delivered but unacked, or fully caught up", () => {
+    expect(explainFetch(consumer({ numPending: 0, numAckPending: 3 }), 10, 0)?.title).toMatch(/3 message\(s\) delivered and waiting/);
+    expect(explainFetch(consumer({ numPending: 0, numAckPending: 0 }), 10, 0)?.title).toBe("Caught up");
+  });
+
+  it("is silent for a full batch, and passes the server's own reason through", () => {
+    expect(explainFetch(consumer({ numPending: 50 }), 10, 10)).toBeNull();
+    expect(explainFetch(consumer(), 10, 2, "leadership change")?.detail).toBe("leadership change");
+  });
+});
+
+describe("Message Browser empty states", () => {
+  it("explains an empty work-queue or interest stream by its retention", async () => {
+    const { emptyReason } = await import("./MessageBrowserView");
+    const info = (retention: StreamRetention, messages: number): StreamInfoDto => ({
+      config: stream({ retention }),
+      state: { messages, bytes: 0, firstSeq: 11, lastSeq: 10, consumerCount: 1, numSubjects: 0, numDeleted: 0 },
+      createdRfc3339: "2026-01-01T00:00:00Z",
+    });
+    expect(emptyReason(info(StreamRetention.WorkQueue, 0), 1, 10)).toMatch(/removed as soon as a consumer acks/);
+    expect(emptyReason(info(StreamRetention.Interest, 0), 1, 10)).toMatch(/every consumer has acked/);
+    expect(emptyReason(info(StreamRetention.Limits, 5), 11, 10)).toBe("Nothing after #10 yet.");
   });
 });

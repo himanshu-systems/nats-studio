@@ -18,6 +18,9 @@ fn main() {
     // reqwest 0.13 / rustls 0.23 require a process-wide crypto provider to be
     // installed before any TLS client is built (ADR-0004 mandates ring). Do this
     // first — the HTTP monitor client (ns-monitor) otherwise panics on startup.
+    // rustls 0.23.48 deprecated ring's provider (no post-quantum key exchange);
+    // keep it per ADR-0004 until that ADR is revisited on purpose.
+    #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
 
     tauri::Builder::default()
@@ -73,10 +76,13 @@ fn main() {
             commands::js_list_streams,
             commands::js_get_stream,
             commands::js_create_stream,
+            commands::js_update_stream,
+            commands::js_stream_subjects,
             commands::js_delete_stream,
             commands::js_purge_stream,
             commands::js_list_consumers,
             commands::js_create_consumer,
+            commands::js_update_consumer,
             commands::js_delete_consumer,
             commands::js_fetch_messages,
             commands::js_list_buckets,
@@ -88,7 +94,9 @@ fn main() {
             commands::monitor_varz,
             commands::monitor_connz,
             commands::connection_ping,
+            commands::connection_identity,
             commands::js_get_messages,
+            commands::js_account_info,
             commands::js_delete_message,
             commands::js_list_object_buckets,
             commands::js_list_objects,

@@ -1,4 +1,10 @@
-import { StreamRetention, type ConsumerConfigDto, type ConsumerInfoDto, type StreamConfigDto } from "@bindings";
+import {
+  StreamRetention,
+  type ConsumerConfigDto,
+  type ConsumerInfoDto,
+  type StreamConfigDto,
+  type StreamInfoDto,
+} from "@bindings";
 
 /**
  * Developer tooling for Streams / Consumers: the configs in the JetStream API's
@@ -55,16 +61,24 @@ export function consumerApiConfig(c: ConsumerInfoDto): ConsumerExport {
   else config.name = c.name;
   config.ack_policy = c.ackPolicy;
   let caveat: string | undefined;
-  if (c.deliverPolicy === "byStartSequence" || c.deliverPolicy === "byStartTime") {
-    // The listing doesn't include opt_start_seq / opt_start_time, and the API
-    // rejects these policies without them, so export a valid config instead.
+  const startUnknown =
+    (c.deliverPolicy === "byStartSequence" && c.optStartSeq === undefined) ||
+    (c.deliverPolicy === "byStartTime" && c.optStartTime === undefined);
+  if (startUnknown) {
+    // The API rejects these policies without a start point, so export a valid config instead.
     config.deliver_policy = "all";
-    caveat = `Created with deliver policy "${c.deliverPolicy}"; its start point isn't reported by the listing, so this exports "all". Add opt_start_seq or opt_start_time to replay from the same point.`;
+    caveat = `Created with deliver policy "${c.deliverPolicy}"; its start point isn't reported, so this exports "all". Add opt_start_seq or opt_start_time to replay from the same point.`;
   } else {
     config.deliver_policy = DELIVER_API[c.deliverPolicy] ?? c.deliverPolicy;
+    if (c.deliverPolicy === "byStartSequence") config.opt_start_seq = c.optStartSeq;
+    if (c.deliverPolicy === "byStartTime") config.opt_start_time = c.optStartTime;
   }
   if (c.filterSubject) config.filter_subject = c.filterSubject;
   if (c.deliverSubject) config.deliver_subject = c.deliverSubject;
+  if (c.deliverGroup) config.deliver_group = c.deliverGroup;
+  if (c.maxDeliver !== undefined) config.max_deliver = c.maxDeliver;
+  if (c.ackWaitSeconds !== undefined) config.ack_wait = c.ackWaitSeconds * 1_000_000_000;
+  if (c.maxAckPending !== undefined) config.max_ack_pending = c.maxAckPending;
   return { config, caveat };
 }
 
@@ -82,6 +96,7 @@ export function consumerConfigApi(c: ConsumerConfigDto): Record<string, unknown>
   if (c.deliverGroup) out.deliver_group = c.deliverGroup;
   if (c.maxDeliver !== undefined) out.max_deliver = c.maxDeliver;
   if (c.ackWaitSeconds !== undefined) out.ack_wait = c.ackWaitSeconds * 1_000_000_000;
+  if (c.maxAckPending !== undefined) out.max_ack_pending = c.maxAckPending;
   return out;
 }
 
@@ -130,4 +145,163 @@ export function consumerHealth(c: ConsumerInfoDto): ConsumerHealth {
   if (pending > 0) return { level: "info", label: "Backlog", reason: `${n(pending)} message(s) not yet delivered.` };
   if (ackPending > 0) return { level: "info", label: "In flight", reason: `${n(ackPending)} delivered, awaiting ack.` };
   return { level: "ok", label: "Caught up", reason: "Nothing pending or awaiting ack." };
+}
+
+// --- Editing ----------------------------------------------------------------
+
+/** One changed field in an edit, already formatted for display. */
+export interface FieldChange {
+  label: string;
+  from: string;
+  to: string;
+}
+
+type Fmt<T> = (v: T) => string;
+
+function change<T>(out: FieldChange[], label: string, a: T, b: T, fmt: Fmt<T>): void {
+  const from = fmt(a);
+  const to = fmt(b);
+  if (from !== to) out.push({ label, from, to });
+}
+
+const orUnlimited =
+  (fmt: Fmt<number>): Fmt<number | undefined> =>
+  (v) =>
+    v === undefined || v <= 0 ? "unlimited" : fmt(v);
+
+/** What an edit changes, field by field. Empty = nothing to save. */
+export function streamEditDiff(
+  before: StreamConfigDto,
+  after: StreamConfigDto,
+  fmt: { bytes: Fmt<number>; duration: Fmt<number> },
+): FieldChange[] {
+  const out: FieldChange[] = [];
+  change(out, "Subjects", before.subjects, after.subjects, (v) => v.join(", "));
+  change(out, "Description", before.description, after.description, (v) => v || "—");
+  change(out, "Retention", before.retention, after.retention, (v) => v);
+  change(out, "When full", before.discard, after.discard, (v) => `discard ${v}`);
+  change(out, "Replicas", before.numReplicas || 1, after.numReplicas || 1, (v) => `R${v}`);
+  change(out, "Max messages", before.maxMessages, after.maxMessages, orUnlimited((v) => v.toLocaleString()));
+  change(out, "Max size", before.maxBytes, after.maxBytes, orUnlimited(fmt.bytes));
+  change(out, "Max age", before.maxAgeMs, after.maxAgeMs, orUnlimited(fmt.duration));
+  change(out, "Max message size", before.maxMessageSize, after.maxMessageSize, orUnlimited(fmt.bytes));
+  change(out, "Duplicate window", before.duplicateWindowMs, after.duplicateWindowMs, (v) =>
+    v === undefined || v <= 0 ? "server default" : fmt.duration(v),
+  );
+  return out;
+}
+
+/**
+ * Consequences of an edit the user should see before saving: limits lowered
+ * below what the stream holds now are enforced at once, deleting messages.
+ */
+export function streamEditWarnings(info: StreamInfoDto, after: StreamConfigDto): string[] {
+  const out: string[] = [];
+  const msgs = info.state.messages ?? 0;
+  const bytes = info.state.bytes ?? 0;
+  if (after.maxMessages !== undefined && after.maxMessages < msgs) {
+    out.push(`The stream holds ${msgs.toLocaleString()} messages; the oldest ${(msgs - after.maxMessages).toLocaleString()} will be deleted as soon as you save.`);
+  }
+  if (after.maxBytes !== undefined && after.maxBytes < bytes) {
+    out.push("The stream is larger than the new max size; the oldest messages will be deleted as soon as you save.");
+  }
+  const beforeAge = info.config.maxAgeMs;
+  if (after.maxAgeMs !== undefined && (beforeAge === undefined || after.maxAgeMs < beforeAge)) {
+    out.push("Messages older than the new max age will be deleted as soon as you save.");
+  }
+  if (info.config.retention !== after.retention && after.retention === StreamRetention.Interest) {
+    out.push("With interest retention, messages no consumer still needs are deleted. Messages with no consumers at all are removed right away.");
+  }
+  if ((after.numReplicas || 1) !== (info.config.numReplicas || 1)) {
+    out.push("Changing replicas moves data between servers; it needs a cluster with enough JetStream nodes.");
+  }
+  return out;
+}
+
+/** Prefill a consumer edit form's DTO from what the listing reports. */
+export function consumerToConfig(c: ConsumerInfoDto): ConsumerConfigDto {
+  return {
+    durableName: c.durableName ?? c.name,
+    filterSubject: c.filterSubject,
+    ackPolicy: c.ackPolicy,
+    deliverPolicy: c.deliverPolicy,
+    optStartSeq: c.optStartSeq,
+    optStartTime: c.optStartTime,
+    deliverSubject: c.deliverSubject,
+    deliverGroup: c.deliverGroup,
+    maxDeliver: c.maxDeliver,
+    ackWaitSeconds: c.ackWaitSeconds,
+    maxAckPending: c.maxAckPending,
+  };
+}
+
+/** What a consumer edit changes, field by field. Empty = nothing to save. */
+export function consumerEditDiff(before: ConsumerConfigDto, after: ConsumerConfigDto): FieldChange[] {
+  const out: FieldChange[] = [];
+  change(out, "Filter subject", before.filterSubject, after.filterSubject, (v) => v || "all subjects");
+  change(out, "Max deliver", before.maxDeliver, after.maxDeliver, orUnlimited((v) => v.toLocaleString()));
+  change(out, "Ack wait", before.ackWaitSeconds, after.ackWaitSeconds, (v) => (v ? `${v}s` : "server default"));
+  change(out, "Max ack pending", before.maxAckPending, after.maxAckPending, (v) =>
+    v === undefined || v <= 0 ? "server default" : v.toLocaleString(),
+  );
+  change(out, "Deliver subject", before.deliverSubject, after.deliverSubject, (v) => v || "—");
+  change(out, "Queue group", before.deliverGroup, after.deliverGroup, (v) => v || "—");
+  return out;
+}
+
+// --- Consumer Lab -----------------------------------------------------------
+
+/** Why a pull fetch returned fewer messages than asked for, in plain words. */
+export interface FetchExplanation {
+  tone: "info" | "warn";
+  title: string;
+  detail: string;
+}
+
+/**
+ * Explain a short fetch from the consumer's counters (read after the fetch).
+ * The server doesn't say why it stopped delivering in the common cases, e.g.
+ * max ack pending reached: it just lets the wait expire.
+ */
+export function explainFetch(
+  info: ConsumerInfoDto,
+  requested: number,
+  received: number,
+  stoppedReason?: string,
+): FetchExplanation | null {
+  if (stoppedReason) {
+    return { tone: "warn", title: "The server ended the fetch early", detail: stoppedReason };
+  }
+  if (received >= requested) return null;
+  const pending = info.numPending ?? 0;
+  const ackPending = info.numAckPending ?? 0;
+  const max = info.maxAckPending;
+  const wait = info.ackWaitSeconds ? `${info.ackWaitSeconds}s` : "the ack wait";
+  const n = (v: number): string => v.toLocaleString();
+  if (max !== undefined && max > 0 && ackPending >= max && pending > 0) {
+    return {
+      tone: "warn",
+      title: `Delivery paused: ${n(ackPending)} of ${n(max)} allowed messages are waiting for an ack`,
+      detail: `${n(pending)} more are queued, but the server stops handing out messages once "max ack pending" is reached. Ack, nak or term the messages you fetched, or wait ${wait} for unacked ones to be redelivered.`,
+    };
+  }
+  if (pending === 0 && ackPending > 0) {
+    return {
+      tone: "info",
+      title: `Nothing new: ${n(ackPending)} message(s) delivered and waiting for an ack`,
+      detail: `Every message has been handed out. Unacked ones are redelivered after ${wait}, or right away if you nak them.`,
+    };
+  }
+  if (pending === 0) {
+    return {
+      tone: "info",
+      title: "Caught up",
+      detail: "This consumer has no messages left to deliver. Publish to the stream, or browse its history in Message Browser.",
+    };
+  }
+  return {
+    tone: "info",
+    title: `Got ${n(received)} of ${n(requested)}`,
+    detail: `${n(pending)} still queued. Another client may be pulling from this consumer at the same time, or the 2s wait ended before more arrived.`,
+  };
 }

@@ -9,18 +9,25 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
 use ns_core::{NatsClientProvider, PurgeSpec};
 use ns_types::{
-    ConsumerInfoDto, CreateConsumerRequest, CreateStreamRequest, DeleteConsumerRequest,
-    DeleteMessageRequest, DeleteObjectRequest, DeleteStreamRequest, FetchMessagesRequest,
-    FetchMessagesResponse, GetMessagesRequest, GetMessagesResponse, GetObjectRequest,
-    GetObjectResponse, GetStreamRequest, KvCreateBucketRequest, KvDeleteRequest, KvGetRequest,
-    KvGetResponse, KvPutRequest, KvPutResponse, ListBucketsRequest, ListBucketsResponse,
-    ListConsumersRequest, ListConsumersResponse, ListKeysRequest, ListKeysResponse,
-    ListObjectBucketsRequest, ListObjectBucketsResponse, ListObjectsRequest, ListObjectsResponse,
-    ListStreamsRequest, ListStreamsResponse, ObjectCreateBucketRequest, ObjectInfoDto,
-    ObjectPutRequest, ObjectStreamRequest, PurgeStreamRequest, PurgeStreamResponse, StreamInfoDto,
+    ConsumerConfigDto, ConsumerInfoDto, CreateConsumerRequest, CreateStreamRequest,
+    DeleteConsumerRequest, DeleteMessageRequest, DeleteObjectRequest, DeleteStreamRequest,
+    FetchMessagesRequest, FetchMessagesResponse, GetMessagesRequest, GetMessagesResponse,
+    GetObjectRequest, GetObjectResponse, GetStreamRequest, JsAccountInfoDto, JsAccountInfoRequest,
+    KvCreateBucketRequest, KvDeleteRequest, KvGetRequest, KvGetResponse, KvPutRequest,
+    KvPutResponse, ListBucketsRequest, ListBucketsResponse, ListConsumersRequest,
+    ListConsumersResponse, ListKeysRequest, ListKeysResponse, ListObjectBucketsRequest,
+    ListObjectBucketsResponse, ListObjectsRequest, ListObjectsResponse, ListStreamsRequest,
+    ListStreamsResponse, ObjectCreateBucketRequest, ObjectInfoDto, ObjectPutRequest,
+    ObjectStreamRequest, PurgeStreamRequest, PurgeStreamResponse, StreamConfigDto, StreamInfoDto,
+    StreamRetention, StreamSubjectsRequest, StreamSubjectsResponse, UpdateConsumerRequest,
+    UpdateStreamRequest,
 };
 
 use crate::error::JetStreamError;
+
+/// Most subjects returned per stream by [`JetStreamService::stream_subjects`]:
+/// enough to suggest from, small enough for a stream with millions of subjects.
+pub const MAX_STREAM_SUBJECTS: usize = 1000;
 
 /// Stream management (list / get / create / delete / purge) over a live connection.
 pub struct JetStreamService {
@@ -31,6 +38,20 @@ impl JetStreamService {
     #[must_use]
     pub fn new(provider: Arc<dyn NatsClientProvider>) -> Self {
         Self { provider }
+    }
+
+    /// The account's JetStream usage, limits and API level.
+    pub async fn account_info(
+        &self,
+        req: JsAccountInfoRequest,
+    ) -> Result<JsAccountInfoDto, JetStreamError> {
+        let js = self
+            .provider
+            .client(&req.connection_id)
+            .await?
+            .jetstream()
+            .await?;
+        Ok(js.account_info().await?)
     }
 
     /// List every stream in the account.
@@ -80,6 +101,32 @@ impl JetStreamService {
         Ok(js.create_stream(req.config).await?)
     }
 
+    /// Change an existing stream. Rejects, before calling the server, the
+    /// changes JetStream never allows (see [`stream_update_violations`]).
+    pub async fn update_stream(
+        &self,
+        req: UpdateStreamRequest,
+    ) -> Result<StreamInfoDto, JetStreamError> {
+        let name = require_name(&req.config.name)?.to_owned();
+        if req.config.subjects.iter().all(|s| s.trim().is_empty()) {
+            return Err(JetStreamError::InvalidSubject(
+                "at least one non-empty subject is required".to_owned(),
+            ));
+        }
+        let js = self
+            .provider
+            .client(&req.connection_id)
+            .await?
+            .jetstream()
+            .await?;
+        let current = js.get_stream(&name).await?;
+        let violations = stream_update_violations(&current.config, &req.config);
+        if !violations.is_empty() {
+            return Err(JetStreamError::InvalidArgument(violations.join("; ")));
+        }
+        Ok(js.update_stream(req.config).await?)
+    }
+
     /// Delete a stream by name.
     pub async fn delete_stream(&self, req: DeleteStreamRequest) -> Result<(), JetStreamError> {
         let name = require_name(&req.name)?;
@@ -112,6 +159,34 @@ impl JetStreamService {
             .await?;
         let purged = js.purge_stream(name, spec).await?;
         Ok(PurgeStreamResponse { purged })
+    }
+
+    /// The concrete subjects a stream holds messages on (for suggestions),
+    /// capped at [`MAX_STREAM_SUBJECTS`].
+    pub async fn stream_subjects(
+        &self,
+        req: StreamSubjectsRequest,
+    ) -> Result<StreamSubjectsResponse, JetStreamError> {
+        let stream = require_name(&req.stream)?;
+        let filter = req
+            .filter
+            .as_deref()
+            .map(str::trim)
+            .filter(|f| !f.is_empty())
+            .unwrap_or(">");
+        let js = self
+            .provider
+            .client(&req.connection_id)
+            .await?
+            .jetstream()
+            .await?;
+        let (subjects, truncated) = js
+            .stream_subjects(stream, filter, MAX_STREAM_SUBJECTS)
+            .await?;
+        Ok(StreamSubjectsResponse {
+            subjects,
+            truncated,
+        })
     }
 
     /// List a stream's consumers.
@@ -148,6 +223,42 @@ impl JetStreamService {
             .jetstream()
             .await?;
         Ok(js.create_consumer(stream, req.config).await?)
+    }
+
+    /// Change an existing durable consumer. Never creates one; rejects the
+    /// changes JetStream never allows (see [`consumer_update_violations`]).
+    pub async fn update_consumer(
+        &self,
+        req: UpdateConsumerRequest,
+    ) -> Result<ConsumerInfoDto, JetStreamError> {
+        let stream = require_name(&req.stream_name)?;
+        let durable = req.config.durable_name.trim();
+        if durable.is_empty() {
+            return Err(JetStreamError::InvalidName(
+                "consumer durable name is empty".to_owned(),
+            ));
+        }
+        let js = self
+            .provider
+            .client(&req.connection_id)
+            .await?
+            .jetstream()
+            .await?;
+        let current = js
+            .list_consumers(stream)
+            .await?
+            .into_iter()
+            .find(|c| c.name == durable)
+            .ok_or_else(|| {
+                JetStreamError::InvalidName(format!(
+                    "consumer \"{durable}\" does not exist on stream \"{stream}\""
+                ))
+            })?;
+        let violations = consumer_update_violations(&current, &req.config);
+        if !violations.is_empty() {
+            return Err(JetStreamError::InvalidArgument(violations.join("; ")));
+        }
+        Ok(js.update_consumer(stream, req.config).await?)
     }
 
     /// Delete a consumer from a stream by name.
@@ -445,6 +556,53 @@ impl JetStreamService {
 }
 
 /// Validate a stream name is non-empty, returning the trimmed borrow.
+/// The changes `$JS.API.STREAM.UPDATE` always rejects, among the fields the
+/// DTO models, as human-readable reasons. Empty = the update may proceed.
+fn stream_update_violations(current: &StreamConfigDto, next: &StreamConfigDto) -> Vec<String> {
+    let mut out = Vec::new();
+    if current.name != next.name.trim() {
+        out.push("a stream cannot be renamed".to_owned());
+    }
+    if current.storage != next.storage {
+        out.push("storage type cannot be changed after creation".to_owned());
+    }
+    let wq = |r: &StreamRetention| matches!(r, StreamRetention::WorkQueue);
+    if current.retention != next.retention && (wq(&current.retention) || wq(&next.retention)) {
+        out.push("retention cannot be changed to or from work queue".to_owned());
+    }
+    out
+}
+
+/// The changes a consumer update always rejects, as human-readable reasons.
+/// Empty = the update may proceed.
+fn consumer_update_violations(current: &ConsumerInfoDto, next: &ConsumerConfigDto) -> Vec<String> {
+    let mut out = Vec::new();
+    if current.ack_policy != next.ack_policy {
+        out.push("ack policy cannot be changed after creation".to_owned());
+    }
+    if current.deliver_policy != next.deliver_policy {
+        out.push("deliver policy cannot be changed after creation".to_owned());
+    }
+    if next.deliver_policy == "byStartSequence" && current.opt_start_seq != next.opt_start_seq {
+        out.push("start sequence cannot be changed after creation".to_owned());
+    }
+    if next.deliver_policy == "byStartTime" && current.opt_start_time != next.opt_start_time {
+        out.push("start time cannot be changed after creation".to_owned());
+    }
+    let next_is_push = next
+        .deliver_subject
+        .as_deref()
+        .is_some_and(|s| !s.trim().is_empty());
+    if current.is_pull == next_is_push {
+        out.push(if current.is_pull {
+            "a pull consumer cannot become a push consumer".to_owned()
+        } else {
+            "a push consumer cannot become a pull consumer".to_owned()
+        });
+    }
+    out
+}
+
 fn require_name(name: &str) -> Result<&str, JetStreamError> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
@@ -480,6 +638,7 @@ mod tests {
         KvBucketDto, KvCreateBucketRequest, KvEntryDto, ObjectBucketDto, ObjectCreateBucketRequest,
         ObjectInfoDto, ObjectPutRequest, ServerInfoDto, StoredMessageDto, StreamConfigDto,
         StreamDiscard, StreamInfoDto, StreamRetention, StreamStateDto, StreamStorage,
+        SubjectCountDto,
     };
 
     use super::*;
@@ -530,6 +689,12 @@ mod tests {
             num_waiting: 0,
             ack_floor_stream_seq: 0,
             delivered_stream_seq: 0,
+            deliver_group: None,
+            max_deliver: None,
+            ack_wait_seconds: Some(30),
+            max_ack_pending: Some(1000),
+            opt_start_seq: None,
+            opt_start_time: None,
         }
     }
 
@@ -545,6 +710,7 @@ mod tests {
             deliver_group: None,
             max_deliver: None,
             ack_wait_seconds: None,
+            max_ack_pending: None,
         }
     }
 
@@ -582,6 +748,8 @@ mod tests {
         purged: Mutex<Vec<(String, PurgeSpec)>>,
         deleted: Mutex<Vec<String>>,
         created_consumers: Mutex<Vec<(String, ConsumerConfigDto)>>,
+        updated_streams: Mutex<Vec<StreamConfigDto>>,
+        updated_consumers: Mutex<Vec<(String, ConsumerConfigDto)>>,
         deleted_consumers: Mutex<Vec<(String, String)>>,
         deleted_messages: Mutex<Vec<(String, u64)>>,
         kv_puts: Mutex<Vec<(String, String, Vec<u8>)>>,
@@ -595,6 +763,23 @@ mod tests {
 
     #[async_trait]
     impl JetStreamManager for MockJetStream {
+        async fn account_info(&self) -> Result<JsAccountInfoDto, CoreError> {
+            Ok(JsAccountInfoDto {
+                api_level: 2,
+                domain: None,
+                memory: 0,
+                storage: 4096,
+                streams: 2,
+                consumers: 1,
+                max_memory: None,
+                max_storage: Some(1 << 30),
+                max_streams: None,
+                max_consumers: None,
+                api_total: 10,
+                api_errors: 0,
+            })
+        }
+
         async fn list_streams(&self) -> Result<Vec<StreamInfoDto>, CoreError> {
             Ok(vec![sample_info("orders"), sample_info("events")])
         }
@@ -610,7 +795,9 @@ mod tests {
             Ok(info)
         }
         async fn update_stream(&self, config: StreamConfigDto) -> Result<StreamInfoDto, CoreError> {
-            Ok(sample_info(&config.name))
+            let info = sample_info(&config.name);
+            self.updated_streams.lock().unwrap().push(config);
+            Ok(info)
         }
         async fn delete_stream(&self, name: &str) -> Result<(), CoreError> {
             self.deleted.lock().unwrap().push(name.to_owned());
@@ -619,6 +806,24 @@ mod tests {
         async fn purge_stream(&self, name: &str, spec: PurgeSpec) -> Result<u64, CoreError> {
             self.purged.lock().unwrap().push((name.to_owned(), spec));
             Ok(42)
+        }
+        async fn stream_subjects(
+            &self,
+            _stream: &str,
+            filter: &str,
+            limit: usize,
+        ) -> Result<(Vec<SubjectCountDto>, bool), CoreError> {
+            let all = ["orders.eu.created", "orders.us.created", "orders.eu.paid"];
+            let hits: Vec<SubjectCountDto> = all
+                .iter()
+                .filter(|s| filter == ">" || s.starts_with(filter.trim_end_matches('>')))
+                .map(|s| SubjectCountDto {
+                    subject: (*s).to_owned(),
+                    messages: 1,
+                })
+                .collect();
+            let truncated = hits.len() > limit;
+            Ok((hits.into_iter().take(limit).collect(), truncated))
         }
         async fn list_consumers(&self, stream: &str) -> Result<Vec<ConsumerInfoDto>, CoreError> {
             Ok(vec![
@@ -633,6 +838,18 @@ mod tests {
         ) -> Result<ConsumerInfoDto, CoreError> {
             let info = sample_consumer(stream, &config.durable_name);
             self.created_consumers
+                .lock()
+                .unwrap()
+                .push((stream.to_owned(), config));
+            Ok(info)
+        }
+        async fn update_consumer(
+            &self,
+            stream: &str,
+            config: ConsumerConfigDto,
+        ) -> Result<ConsumerInfoDto, CoreError> {
+            let info = sample_consumer(stream, &config.durable_name);
+            self.updated_consumers
                 .lock()
                 .unwrap()
                 .push((stream.to_owned(), config));
@@ -663,7 +880,10 @@ mod tests {
                     headers: vec![],
                 })
                 .collect();
-            Ok(FetchMessagesResponse { messages })
+            Ok(FetchMessagesResponse {
+                messages,
+                stopped_reason: None,
+            })
         }
         async fn get_messages(
             &self,
@@ -849,6 +1069,165 @@ mod tests {
         let js = Arc::new(MockJetStream::default());
         let provider = Arc::new(MockProvider { js: js.clone() });
         (JetStreamService::new(provider), js)
+    }
+
+    #[tokio::test]
+    async fn update_stream_passes_mutable_changes_to_the_port() {
+        let (svc, js) = service();
+        let mut config = sample_info("ORDERS").config;
+        config.max_messages = Some(500);
+        config.retention = StreamRetention::Interest; // limits <-> interest is allowed
+        config.description = Some("orders".into());
+        svc.update_stream(UpdateStreamRequest {
+            connection_id: "c1".into(),
+            config,
+        })
+        .await
+        .expect("update");
+        let sent = js.updated_streams.lock().unwrap();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].max_messages, Some(500));
+    }
+
+    #[tokio::test]
+    async fn update_stream_rejects_immutable_changes_without_calling_the_server() {
+        let (svc, js) = service();
+        let mut config = sample_info("ORDERS").config;
+        config.storage = StreamStorage::Memory;
+        config.retention = StreamRetention::WorkQueue;
+        let err = svc
+            .update_stream(UpdateStreamRequest {
+                connection_id: "c1".into(),
+                config,
+            })
+            .await
+            .expect_err("immutable change");
+        let msg = err.to_string();
+        assert!(msg.contains("storage"), "{msg}");
+        assert!(msg.contains("work queue"), "{msg}");
+        assert_eq!(ns_core::DomainError::code(&err), ErrorCode::InvalidArgument);
+        assert!(js.updated_streams.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn update_stream_of_a_missing_stream_is_not_found() {
+        let (svc, _) = service();
+        let mut config = sample_info("missing").config;
+        config.name = "missing".into();
+        let err = svc
+            .update_stream(UpdateStreamRequest {
+                connection_id: "c1".into(),
+                config,
+            })
+            .await
+            .expect_err("missing");
+        assert_eq!(ns_core::DomainError::code(&err), ErrorCode::StreamNotFound);
+    }
+
+    #[tokio::test]
+    async fn update_consumer_passes_mutable_changes_to_the_port() {
+        let (svc, js) = service();
+        let mut config = sample_consumer_config("worker");
+        config.max_deliver = Some(5);
+        config.ack_wait_seconds = Some(60);
+        config.max_ack_pending = Some(50);
+        config.filter_subject = Some("orders.eu.>".into());
+        svc.update_consumer(UpdateConsumerRequest {
+            connection_id: "c1".into(),
+            stream_name: "ORDERS".into(),
+            config,
+        })
+        .await
+        .expect("update");
+        let sent = js.updated_consumers.lock().unwrap();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].0, "ORDERS");
+        assert_eq!(sent[0].1.max_ack_pending, Some(50));
+    }
+
+    #[tokio::test]
+    async fn update_consumer_rejects_immutable_changes() {
+        let (svc, js) = service();
+        let mut config = sample_consumer_config("worker");
+        config.ack_policy = "none".into();
+        config.deliver_policy = "new".into();
+        config.deliver_subject = Some("deliver.worker".into());
+        let err = svc
+            .update_consumer(UpdateConsumerRequest {
+                connection_id: "c1".into(),
+                stream_name: "ORDERS".into(),
+                config,
+            })
+            .await
+            .expect_err("immutable change");
+        let msg = err.to_string();
+        assert!(msg.contains("ack policy"), "{msg}");
+        assert!(msg.contains("deliver policy"), "{msg}");
+        assert!(msg.contains("pull consumer cannot become a push"), "{msg}");
+        assert!(js.updated_consumers.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn update_consumer_never_creates_a_missing_one() {
+        let (svc, js) = service();
+        let err = svc
+            .update_consumer(UpdateConsumerRequest {
+                connection_id: "c1".into(),
+                stream_name: "ORDERS".into(),
+                config: sample_consumer_config("typo"),
+            })
+            .await
+            .expect_err("missing consumer");
+        assert!(err.to_string().contains("does not exist"), "{err}");
+        assert!(js.updated_consumers.lock().unwrap().is_empty());
+        assert!(js.created_consumers.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn stream_retention_between_limits_and_interest_is_allowed() {
+        let a = sample_info("S").config;
+        let mut b = a.clone();
+        b.retention = StreamRetention::Interest;
+        assert!(stream_update_violations(&a, &b).is_empty());
+        b.name = "OTHER".into();
+        assert_eq!(stream_update_violations(&a, &b).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn stream_subjects_defaults_to_every_subject() {
+        let (svc, _) = service();
+        let all = svc
+            .stream_subjects(StreamSubjectsRequest {
+                connection_id: "c1".into(),
+                stream: "ORDERS".into(),
+                filter: Some("  ".into()),
+            })
+            .await
+            .expect("subjects");
+        assert_eq!(all.subjects.len(), 3);
+        assert!(!all.truncated);
+        let eu = svc
+            .stream_subjects(StreamSubjectsRequest {
+                connection_id: "c1".into(),
+                stream: "ORDERS".into(),
+                filter: Some("orders.eu.>".into()),
+            })
+            .await
+            .expect("subjects");
+        assert_eq!(eu.subjects.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn account_info_is_passed_through_from_the_port() {
+        let (svc, _) = service();
+        let info = svc
+            .account_info(JsAccountInfoRequest {
+                connection_id: "c1".into(),
+            })
+            .await
+            .unwrap();
+        assert_eq!(info.api_level, 2);
+        assert_eq!(info.max_storage, Some(1 << 30));
     }
 
     #[tokio::test]
