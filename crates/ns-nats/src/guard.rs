@@ -9,10 +9,10 @@
 //! a denied call cannot fail an unrelated allowed one running beside it.
 
 use std::future::Future;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use async_nats::{Event, ServerError};
+use async_nats::{ClientError, Event, ServerError};
 use ns_core::{subject_matches, ClientEvent, CoreError, ErrorCode, PermissionViolation};
 use ns_types::PermissionOperation;
 use tokio::sync::{broadcast, oneshot};
@@ -48,6 +48,9 @@ struct Inner {
     next_id: AtomicU64,
     /// The inbox subscription the server refused, until the next reconnect.
     inbox_blocked: Mutex<Option<String>>,
+    /// Set when the server rejected the credentials or the app let go of the
+    /// client: reconnect attempts are then parked (see `client::reconnect_delay`).
+    stopped: AtomicBool,
     events: broadcast::Sender<ClientEvent>,
 }
 
@@ -78,9 +81,21 @@ impl Guard {
                 pending: Mutex::new(Vec::new()),
                 next_id: AtomicU64::new(1),
                 inbox_blocked: Mutex::new(None),
+                stopped: AtomicBool::new(false),
                 events,
             }),
         }
+    }
+
+    /// Stop reconnecting: async-nats has no way to end its reconnect loop, so the
+    /// loop is parked instead. Without this, rejected credentials would be
+    /// retried every few seconds until the app quits.
+    pub(crate) fn stop(&self) {
+        self.inner.stopped.store(true, Ordering::Relaxed);
+    }
+
+    pub(crate) fn is_stopped(&self) -> bool {
+        self.inner.stopped.load(Ordering::Relaxed)
     }
 
     pub(crate) fn subscribe_events(&self) -> broadcast::Receiver<ClientEvent> {
@@ -243,6 +258,7 @@ impl Guard {
             Event::Connected => {
                 // A new connection gets a new inbox subscription.
                 self.set_blocked_inbox(None);
+                self.inner.stopped.store(false, Ordering::Relaxed);
                 ClientEvent::Connected
             }
             Event::Disconnected => ClientEvent::Disconnected,
@@ -252,7 +268,15 @@ impl Guard {
             Event::SlowConsumer(sid) | Event::ServerError(ServerError::SlowConsumer(sid)) => {
                 ClientEvent::SlowConsumer(sid)
             }
+            // While connected (e.g. access revoked by a config reload) the server
+            // says so; while reconnecting, async-nats reports the rejected attempt
+            // as a client error and would retry it forever.
             Event::ServerError(ServerError::AuthorizationViolation) => {
+                self.stop();
+                ClientEvent::AuthorizationViolation
+            }
+            Event::ClientError(ClientError::Other(text)) if credentials_rejected(&text) => {
+                self.stop();
                 ClientEvent::AuthorizationViolation
             }
             Event::ServerError(ServerError::Other(text)) => match parse_violation(&text) {
@@ -272,6 +296,14 @@ impl Guard {
         // No listener is fine: the event is still reflected in call results.
         let _ = self.inner.events.send(out);
     }
+}
+
+/// async-nats 0.53 reports a rejected reconnect as `ClientError::Other` with
+/// the error kind's text: "authorization violation" (bad credentials) or
+/// "failed signing nonce" (the NKey/JWT signature step).
+fn credentials_rejected(text: &str) -> bool {
+    let text = text.to_ascii_lowercase();
+    text.contains("authorization violation") || text.contains("failed signing nonce")
 }
 
 fn inbox_denied(inbox_subject: &str) -> CoreError {
@@ -385,6 +417,28 @@ mod tests {
         let hit = queued_rx.await.unwrap();
         assert_eq!(hit.queue.as_deref(), Some("workers"));
         assert!(plain_rx.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn rejected_credentials_stop_reconnecting_until_connected_again() {
+        let guard = Guard::new(None);
+        let mut events = guard.subscribe_events();
+        // How async-nats reports a reconnect the server refused.
+        guard.handle(Event::ClientError(ClientError::Other(
+            "authorization violation".to_owned(),
+        )));
+        assert!(guard.is_stopped());
+        assert_eq!(
+            events.recv().await.unwrap(),
+            ClientEvent::AuthorizationViolation
+        );
+        guard.handle(Event::Connected);
+        assert!(!guard.is_stopped());
+        // An ordinary I/O failure while reconnecting is not a rejection.
+        guard.handle(Event::ClientError(ClientError::Other(
+            "IO error".to_owned(),
+        )));
+        assert!(!guard.is_stopped());
     }
 
     #[tokio::test]

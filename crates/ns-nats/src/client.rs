@@ -73,12 +73,15 @@ impl NatsClient for AsyncNatsClient {
     }
 
     async fn drain(&self) -> Result<(), CoreError> {
-        // Best-effort graceful close: flush pending writes; the connection closes
-        // when the last handle drops.
-        self.client
-            .flush()
-            .await
-            .map_err(|e| NatsError::Io(e.to_string()).into())
+        // The app is letting go: if the server is down, stop the reconnect loop,
+        // which would otherwise outlive every handle (async-nats cannot end it).
+        self.guard.stop();
+        // Flush pending writes; the connection closes when the last handle drops.
+        // A flush waits for a live connection, so a dead server must not hang it.
+        match tokio::time::timeout(DRAIN_FLUSH_TIMEOUT, self.client.flush()).await {
+            Ok(result) => result.map_err(|e| NatsError::Io(e.to_string()).into()),
+            Err(_) => Ok(()),
+        }
     }
 
     async fn publish(&self, message: OutgoingMessage) -> Result<(), CoreError> {
@@ -296,10 +299,15 @@ impl NatsClientFactory for AsyncNatsFactory {
     async fn connect(&self, spec: &ConnectSpec) -> Result<Arc<dyn NatsClient>, CoreError> {
         let guard = Guard::new(spec.inbox_prefix.as_deref());
         let on_event = guard.clone();
-        let options = build_options(spec, &self.tls_config_builder)?.event_callback(move |event| {
-            on_event.handle(event);
-            async {}
-        });
+        let parked = guard.clone();
+        let options = build_options(spec, &self.tls_config_builder)?
+            .event_callback(move |event| {
+                on_event.handle(event);
+                async {}
+            })
+            .reconnect_delay_callback(move |attempts| {
+                reconnect_delay(attempts, parked.is_stopped())
+            });
         let addrs = parse_servers(&spec.servers)?;
         let client = options
             .connect(addrs)
@@ -307,6 +315,26 @@ impl NatsClientFactory for AsyncNatsFactory {
             .map_err(|e| map_connect_error(&e))?;
         Ok(Arc::new(AsyncNatsClient { client, guard }))
     }
+}
+
+/// How long a disconnect waits for pending writes to reach the server.
+const DRAIN_FLUSH_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Delay between reconnect attempts of a stopped client: long enough to be
+/// silent, since async-nats offers no way to end its reconnect loop.
+const PARKED_RECONNECT_DELAY: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// async-nats' own backoff (at once, then 2^(n-1) ms, at most 4 s), except
+/// for a stopped client (rejected credentials, or the app let go of it).
+fn reconnect_delay(attempts: usize, stopped: bool) -> Duration {
+    if stopped {
+        return PARKED_RECONNECT_DELAY;
+    }
+    if attempts <= 1 {
+        return Duration::ZERO;
+    }
+    let exp = u32::try_from(attempts - 1).unwrap_or(u32::MAX);
+    Duration::from_millis(2_u64.saturating_pow(exp)).min(Duration::from_secs(4))
 }
 
 /// Say what failed, instead of calling every failure a timeout (ADR-0023 §2.4).
@@ -350,7 +378,8 @@ fn build_options(
     tls_builder: &TlsConfigBuilder,
 ) -> Result<ConnectOptions, CoreError> {
     let mut opts = ConnectOptions::new()
-        // 0 = retry without limit (async-nats 0.53); it stops by itself on auth errors.
+        // 0 = retry without limit (async-nats 0.53), even when the server rejects
+        // the credentials: `reconnect_delay` parks the loop in that case.
         .max_reconnects(0)
         .connection_timeout(spec.connect_timeout)
         .ping_interval(spec.ping_interval);
@@ -435,7 +464,7 @@ fn map_server_info(info: &async_nats::ServerInfo) -> ServerInfoDto {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     use ns_core::{DomainError, SecretString};
 
@@ -457,6 +486,136 @@ mod tests {
             no_echo: true,
             inbox_prefix: None,
         }
+    }
+
+    #[test]
+    fn reconnect_delay_matches_async_nats_until_stopped() {
+        assert_eq!(reconnect_delay(1, false), Duration::ZERO);
+        assert_eq!(reconnect_delay(2, false), Duration::from_millis(2));
+        assert_eq!(reconnect_delay(5, false), Duration::from_millis(16));
+        assert_eq!(reconnect_delay(500, false), Duration::from_secs(4));
+        assert_eq!(reconnect_delay(1, true), PARKED_RECONNECT_DELAY);
+    }
+
+    /// A stand-in for nats-server, doing what a real one can't be made to do
+    /// on cue. It lets the first login in and closes that connection 100 ms
+    /// later, as a config reload does to a user it no longer knows. Every
+    /// later login is refused the way nats-server refuses bad credentials,
+    /// unless `vanish` is set: then the server is gone after the first login.
+    struct FakeServer {
+        url: String,
+        logins: Arc<AtomicUsize>,
+    }
+
+    impl FakeServer {
+        async fn start(vanish: bool) -> Self {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                .await
+                .expect("bind");
+            let port = listener.local_addr().expect("local addr").port();
+            let logins = Arc::new(AtomicUsize::new(0));
+            let seen = logins.clone();
+            tokio::spawn(async move {
+                while let Ok((mut socket, _)) = listener.accept().await {
+                    let info = format!(
+                        "INFO {{\"server_id\":\"FAKE\",\"server_name\":\"fake\",\
+                         \"version\":\"2.15.3\",\"proto\":1,\"host\":\"127.0.0.1\",\
+                         \"port\":{port},\"max_payload\":1048576,\"headers\":true}}\r\n"
+                    );
+                    // The client answers INFO with CONNECT, then PING.
+                    let mut received = Vec::new();
+                    let handshake = async {
+                        socket.write_all(info.as_bytes()).await?;
+                        let mut chunk = [0_u8; 4096];
+                        while !received.windows(6).any(|w| w == b"PING\r\n") {
+                            let n = socket.read(&mut chunk).await?;
+                            if n == 0 {
+                                return Err(std::io::ErrorKind::UnexpectedEof.into());
+                            }
+                            received.extend_from_slice(&chunk[..n]);
+                        }
+                        Ok::<_, std::io::Error>(())
+                    };
+                    if handshake.await.is_err() {
+                        continue;
+                    }
+                    if seen.fetch_add(1, Ordering::SeqCst) == 0 {
+                        let _ = socket.write_all(b"PONG\r\n").await;
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                        if vanish {
+                            return; // closes the connection and stops listening
+                        }
+                    } else {
+                        let _ = socket
+                            .write_all(b"-ERR 'Authorization Violation'\r\n")
+                            .await;
+                    }
+                }
+            });
+            Self {
+                url: format!("nats://127.0.0.1:{port}"),
+                logins,
+            }
+        }
+
+        async fn connect(&self) -> Arc<dyn NatsClient> {
+            let mut spec = spec_with(ResolvedAuth::None, None);
+            spec.servers = vec![self.url.clone()];
+            AsyncNatsFactory::new(unused_tls_builder())
+                .connect(&spec)
+                .await
+                .expect("connect to the fake server")
+        }
+    }
+
+    async fn wait_for(
+        events: &mut tokio::sync::broadcast::Receiver<ClientEvent>,
+        wanted: &ClientEvent,
+    ) {
+        let found = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                match events.recv().await {
+                    Ok(event) if &event == wanted => return,
+                    Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(e) => panic!("client events ended: {e}"),
+                }
+            }
+        })
+        .await;
+        assert!(found.is_ok(), "no {wanted:?} within 5 s");
+    }
+
+    /// Revoked credentials: the client says so and stops trying. Left alone,
+    /// async-nats retries for ever, and can land on any other server it has
+    /// heard of.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn rejected_reconnect_is_reported_and_not_retried() {
+        let server = FakeServer::start(false).await;
+        let client = server.connect().await;
+        let mut events = client.events().expect("client events");
+        wait_for(&mut events, &ClientEvent::AuthorizationViolation).await;
+        // With its own backoff, async-nats would log in about ten more times
+        // in this second.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let logins = server.logins.load(Ordering::SeqCst);
+        assert!(
+            logins <= 4,
+            "{logins} logins: the client kept retrying after the rejection"
+        );
+    }
+
+    /// Disconnecting while the server is down must not wait for it to return:
+    /// a flush only completes on a live connection.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn disconnect_does_not_wait_for_an_unreachable_server() {
+        let server = FakeServer::start(true).await;
+        let client = server.connect().await;
+        let mut events = client.events().expect("client events");
+        wait_for(&mut events, &ClientEvent::Disconnected).await;
+        let drained = tokio::time::timeout(Duration::from_secs(5), client.drain()).await;
+        assert!(drained.is_ok(), "drain waited for the server");
     }
 
     #[test]

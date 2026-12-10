@@ -58,6 +58,13 @@ All notable changes to this project are documented here. Format follows
   pending, queue group and the exact start point.
 
 ### Fixed
+- **Revoked credentials no longer retry forever.** When the server rejected
+  a reconnect (a removed user, a changed password), the client tried again
+  every few seconds until the app quit. It could even land on another server
+  it had heard of. The connection now turns `Failed` ("the server rejected
+  the credentials") and stops.
+- **Disconnecting no longer hangs while the server is unreachable.** It
+  waited for the server to come back; it now gives up after 2 seconds.
 - **Connect errors say what failed.** A wrong password showed as "Timed out
   reaching the server" and was offered for retry; so did an unreachable host
   and a failed TLS handshake. They are now `AUTH_FAILED` (not retried),

@@ -30,7 +30,8 @@ Checked against NATS 2.15.3 (the dev broker) with raw-protocol probes, and in th
 - **The text reaches the client's event stream.** async-nats trims the quotes around the `-ERR` text (`connection.rs:159`) and emits `Event::ServerError(ServerError::Other(text))`. Authorization failures arrive as `ServerError::AuthorizationViolation`.
 - **Events can be dropped.** They are sent with `try_send` on a 128-slot channel (`lib.rs:1048`): the stream is a hint, not a ledger.
 - **`flush()` is not a server round trip.** It completes when the write buffer reaches the socket (`lib.rs:654-663`), not on the server's PONG, so "flush, then look for an error" proves nothing by itself.
-- **Reconnect timing:** the first retry is immediate, then 2^(n-1) ms capped at 4 s (`connector.rs:234`). Retrying stops on authentication or authorization errors.
+- **Reconnect timing:** the first retry is immediate, then 2^(n-1) ms capped at 4 s (`connector.rs:234`). *Corrected 2026-12-10:* retrying does **not** stop when the server rejects the credentials. A rejected attempt ends that round (`connector.rs:953`), is reported as `ClientError::Other("authorization violation")` (or `"failed signing nonce"`), and the loop starts the next round (`connector.rs:804-832`). Measured: 10 attempts in the first second, then one every 4 s, for as long as the process runs. It can also land on any server the cluster advertised (`connect_urls`).
+- **The reconnect loop outlives the client.** While it runs, the connection handler does not read commands, so dropping every `Client` does not end it, and `flush()` waits until a reconnect succeeds (`lib.rs:985-994`, `client.rs:875`). No public API stops it.
 - **`ServerInfo` has no `remote_account`,** although the server sends it after CONNECT. The account name has to come from `USER.INFO`.
 - **Requests need an inbox subscription.** async-nats subscribes `<inbox_prefix>.<nuid>.*` at the first request (`custom_inbox_prefix`, default `_INBOX`). A user who may not subscribe there can publish but never receives a reply.
 - **System subjects:** ordinary users may request `$SYS.REQ.ACCOUNT.PING.CONNZ` and `.STATZ` for their own account; `$SYS.REQ.SERVER.PING.*` needs the system account.
@@ -102,10 +103,14 @@ We keep the library's reconnect loop (replacing it would also mean re-creating e
 |---|---|
 | `Disconnected` | `Reconnecting` |
 | `Connected` | `Connected`; refresh server info and identity (§2.1); clear `inbox_blocked` |
-| `ServerError(AuthorizationViolation)` while reconnecting | `Failed`, reason "authorization failed" (async-nats stops retrying) |
+| `ServerError(AuthorizationViolation)` (access revoked while connected) or `ClientError::Other("authorization violation" / "failed signing nonce")` (a reconnect refused) | `Failed`, reason "the server rejected the credentials"; the reconnect loop is parked (below) |
 | `Closed` | `Failed`, unless the user disconnected |
 | `LameDuckMode` | stays `Connected`; notification "server is shutting down" |
 | `SlowConsumer(sid)` | notification, at most one per subscription per minute |
+
+Since the loop can't be stopped (§1.1), the client parks it. The guard holds a `stopped` flag, set on a rejection and on `drain()` (the user disconnected). A `reconnect_delay_callback` reproduces async-nats' own backoff and returns 24 hours while the flag is set. A successful connect clears it. `drain()` waits at most 2 s for its flush, so disconnecting from an unreachable server returns. Tests: a fake server that accepts one login, drops it, then refuses every later login sees at most 4 logins (10 or more without the parking), and `drain()` returns while the server is gone.
+
+Trade-off: a `.creds` file is re-read on every connect, so the retry loop used to pick up a file rotated *after* a rejection (an expired JWT, say). Now the user reconnects to use it. A file rotated before the old JWT expires is picked up on the next reconnect as before.
 
 Because events can be dropped (§1.1), a later check of `Client::connection_state()` should correct the status when the two disagree; this is not implemented yet, since connection events are rare enough not to overflow the 128-slot channel in practice. The misleading comment on `max_reconnects(0)` is fixed.
 
@@ -140,6 +145,7 @@ Live tests (`#[ignore]`, against `deploy/nats`) use fixture users in `deploy/nat
 | `nouserinfo` | permissions "unknown"; nothing disabled up front |
 | `responder` | answers requests on `svc.>`; any other publish is denied |
 | `app` across a broker restart | `Connected → Reconnecting → Connected`, identity refreshed |
+| a user removed from the secured cluster (`deploy/nats/access`) while connected | `Disconnected`, then `Failed` ("the server rejected the credentials"), then no further attempts (checked over 8 s) |
 
 The `PARTNER` account (service export `partner.api.>`, stream export `partner.events.>`, both imported by `APP`) is the fixture for the Phase 2 imports/exports view.
 
