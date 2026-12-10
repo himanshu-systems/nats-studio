@@ -20,17 +20,21 @@ use async_trait::async_trait;
 use ns_core::{
     ClientEvent, Clock, ConnectSpec, ConnectionId, ConnectionProfileRepo, CoreError, DomainError,
     ErrorCode, Event, EventPublisher, NatsClient, NatsClientFactory, NatsClientProvider,
-    ResolvedAuth, ResolvedTls, SecretStore, SecretString,
+    OutgoingMessage, ResolvedAuth, ResolvedTls, SecretStore, SecretString,
 };
 use ns_types::{
     ConnectionAuth, ConnectionProfile, ConnectionProfileInput, ConnectionStatus,
     ConnectionStatusDto, ConnectionSummary, CredsAuth, EventPayload, JwtAuth, NKeyAuth,
-    PermissionViolationDto, ServerInfoDto, ServerInfoUpdatedDto, TlsConfig, TokenAuth,
-    UserPasswordAuth,
+    PermissionViolationDto, ServerInfoDto, ServerInfoUpdatedDto, SessionIdentityDto, TlsConfig,
+    TokenAuth, UserPasswordAuth,
 };
 use tokio::sync::{broadcast, RwLock};
 
 use crate::error::ConnectionError;
+use crate::identity::{self, USER_INFO_SUBJECT};
+
+/// How long to wait for the server to say who a connection is (ADR-0023 §2.1).
+const IDENTITY_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// Live state of one connection in the registry.
 struct ConnectionHandle {
@@ -308,6 +312,42 @@ impl ConnectionService {
             handle.rtt_ms = Some(micros / 1000);
         }
         Ok(micros)
+    }
+
+    /// Who the server says this connection is, and what its permissions allow
+    /// (ADR-0023 §2.1). A server that won't or can't say gives an `unknown`
+    /// identity with the reason, not an error.
+    pub async fn identity(
+        &self,
+        connection_id: &str,
+    ) -> Result<SessionIdentityDto, ConnectionError> {
+        let conn_id = parse_conn_id(connection_id)?;
+        let (client, profile_id) = {
+            let map = self.connections.read().await;
+            let handle = map
+                .get(&conn_id)
+                .ok_or_else(|| ConnectionError::ConnectionNotFound(connection_id.to_owned()))?;
+            let client = handle
+                .client
+                .clone()
+                .ok_or_else(|| ConnectionError::ConnectionNotFound(connection_id.to_owned()))?;
+            (client, handle.profile_id.clone())
+        };
+        // Replies arrive under the profile's inbox prefix: the "replies" check
+        // must look there.
+        let inbox_prefix = self
+            .repo
+            .get(&profile_id)
+            .await?
+            .and_then(|p| p.options.inbox_prefix)
+            .map(|p| p.trim().to_owned())
+            .filter(|p| !p.is_empty())
+            .unwrap_or_else(|| "_INBOX".to_owned());
+        let request = OutgoingMessage::new(USER_INFO_SUBJECT, Vec::new());
+        Ok(match client.request(request, IDENTITY_TIMEOUT).await {
+            Ok(reply) => identity::from_user_info(&reply.payload, &inbox_prefix),
+            Err(err) => identity::from_request_error(&err),
+        })
     }
 
     // --- helpers ----------------------------------------------------------

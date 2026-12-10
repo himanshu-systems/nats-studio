@@ -35,6 +35,25 @@ export interface AppInfo {
 	buildChannel: string;
 }
 
+/** `partial`: allowed for some names only (e.g. one stream), not for any. */
+export enum CapabilityAccess {
+	Yes = "yes",
+	Partial = "partial",
+	No = "no",
+}
+
+/** Whether the permissions allow one kind of operation. */
+export interface CapabilityCheckDto {
+	/**
+	 * What was checked: `streams.list`, `messages.read`, `streams.create`,
+	 * `streams.delete`, `consumers.create` or `replies`.
+	 */
+	id: string;
+	access: CapabilityAccess;
+	/** The subject pattern checked, `*` standing for any name. */
+	subject: string;
+}
+
 /** A single client connection from `/connz`. */
 export interface ConnInfoDto {
 	cid: number;
@@ -984,6 +1003,48 @@ export interface RequestRequest {
 export interface ServerInfoUpdatedDto {
 	connectionId: string;
 	serverInfo: ServerInfoDto;
+}
+
+export enum IdentitySource {
+	Server = "server",
+	Unknown = "unknown",
+}
+
+/**
+ * One direction of a user's permissions: an allow list (absent = everything)
+ * and a deny list. Deny wins.
+ */
+export interface SubjectPermissionDto {
+	allow?: string[];
+	deny: string[];
+}
+
+/**
+ * Who the server says a connection is, and what its permissions allow
+ * (ADR-0023 §2.1). Returned by `connection_identity`.
+ */
+export interface SessionIdentityDto {
+	/** `server` when the server answered `$SYS.REQ.USER.INFO`, else `unknown`. */
+	source: IdentitySource;
+	/** The user: a name, or the public key (`U…`) of an NKey user. */
+	user?: string;
+	/** The account's name (its public key in operator mode if it has no name). */
+	account?: string;
+	/** The server that answered, and its cluster. */
+	serverName?: string;
+	cluster?: string;
+	/** Publish permissions; `None` means unrestricted. */
+	publish?: SubjectPermissionDto;
+	/** Subscribe permissions; `None` means unrestricted. */
+	subscribe?: SubjectPermissionDto;
+	/** The user may answer requests it receives, even where it may not publish. */
+	allowResponses: boolean;
+	/** Seconds until the credentials expire, when they do. */
+	expiresInSecs?: number;
+	/** What the permissions allow, checked with the server's subject rules. */
+	checks: CapabilityCheckDto[];
+	/** Why the identity is unknown (`source == unknown`). */
+	reason?: string;
 }
 
 export enum ThemePreference {

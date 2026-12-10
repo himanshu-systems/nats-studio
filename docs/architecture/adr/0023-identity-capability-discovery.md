@@ -48,6 +48,8 @@ On every connect *and every reconnect* (a config reload or a JWT update can chan
 
 The source travels with the result and is shown, so a claim is never presented as fact.
 
+**Implemented so far (2026-12-10):** step 1 and step 3. `connection_identity` returns a `SessionIdentityDto` (`source`, user, account, server, cluster, allow/deny lists, `allow_responses`, seconds to expiry, `reason` when unknown) and a few capability checks the app needs: listing streams, reading stored messages, creating and deleting streams, creating consumers (`publish` on the `$JS.API` subject), and receiving replies (`subscribe` under the profile's inbox prefix). Each check is matched in Rust against a concrete subject with a stand-in name (`yes`); a check whose subject is allowed only for particular names, such as `$JS.API.STREAM.CREATE.ORDERS`, is `partial`. The frontend asks once per connection and again on each `ServerInfoUpdated`, which a reconnect emits. The Overview shows it. Step 2 (JWT claims) is not built yet; checked live against the secured cluster (`alice`, `bob` with an NKey), the dev broker (`app`, no limits) and `nouserinfo` (unknown in under 1 ms, with the reason).
+
 ### 2.2 Subject matching lives in `ns-core`, in Rust only
 
 `ns-core::subject` gets the one matcher. It cannot live in `ns-subject`, which is layer 2, because `ns-nats` (layer 1) needs it for attribution; `ns-subject` builds on it later. The matcher: `*` matches one token, `>` one or more trailing tokens, deny wins over allow, and a missing allow list means "everything". It serves violation attribution (§2.3) and the Phase 2 capability view. The frontend receives verdicts and never matches subjects itself.
@@ -142,7 +144,8 @@ Live tests (`#[ignore]`, against `deploy/nats`) use fixture users in `deploy/nat
 | `readonly` | lists and infos work; create, update, delete and purge are denied; a denied create beside a running list does not fail the list |
 | `denylist` | subscribing to `secret.>` and publishing to `secret.x` are denied; everything else works |
 | `teaminbox` | requests fail as "inbox blocked" with the default prefix and work with `_INBOX_team` |
-| `nouserinfo` | permissions "unknown"; nothing disabled up front |
+| `nouserinfo` | permissions "unknown", with the reason; nothing disabled up front |
+| `alice` / `bob` on the secured cluster | `USER.INFO` gives the user (`bob` as his NKey public key), account `APP` and the role's lists; `alice` may not create or delete streams, `bob` also may not create consumers |
 | `responder` | answers requests on `svc.>`; any other publish is denied |
 | `app` across a broker restart | `Connected → Reconnecting → Connected`, identity refreshed |
 | a user removed from the secured cluster (`deploy/nats/access`) while connected | `Disconnected`, then `Failed` ("the server rejected the credentials"), then no further attempts (checked over 8 s) |

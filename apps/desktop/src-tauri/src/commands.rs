@@ -18,10 +18,10 @@ use ns_types::{
     ListStreamsRequest, ListStreamsResponse, LogRecordDto, MessageView, MonitorRequest,
     ObjectCreateBucketRequest, ObjectInfoDto, ObjectProgress, ObjectPutRequest,
     ObjectStreamRequest, PublishRequest, PurgeStreamRequest, PurgeStreamResponse, RequestRequest,
-    SavedRequestDto, Settings, StreamInfoDto, StreamSubjectsRequest, StreamSubjectsResponse,
-    SubStreamEvent, SubscribeRequest, SubscriptionHandle, UnsubscribeRequest,
-    UpdateConsumerRequest, UpdateProfileRequest, UpdateSavedRequestRequest, UpdateSettingsRequest,
-    UpdateStreamRequest, VarzDto,
+    SavedRequestDto, SessionIdentityDto, Settings, StreamInfoDto, StreamSubjectsRequest,
+    StreamSubjectsResponse, SubStreamEvent, SubscribeRequest, SubscriptionHandle,
+    UnsubscribeRequest, UpdateConsumerRequest, UpdateProfileRequest, UpdateSavedRequestRequest,
+    UpdateSettingsRequest, UpdateStreamRequest, VarzDto,
 };
 use tauri::ipc::Channel;
 use tauri::State;
@@ -404,6 +404,15 @@ pub async fn connection_ping(
     state: State<'_, AppState>,
 ) -> Result<u64, IpcError> {
     map_ipc(state.connections.ping(&req.connection_id).await)
+}
+
+/// Who the server says this connection is, and what it may do (ADR-0023 §2.1).
+#[tauri::command]
+pub async fn connection_identity(
+    req: ConnectionRef,
+    state: State<'_, AppState>,
+) -> Result<SessionIdentityDto, IpcError> {
+    map_ipc(state.connections.identity(&req.connection_id).await)
 }
 
 // --- jetstream: message browser ----------------------------------------------

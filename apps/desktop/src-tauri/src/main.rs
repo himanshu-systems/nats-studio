@@ -94,6 +94,7 @@ fn main() {
             commands::monitor_varz,
             commands::monitor_connz,
             commands::connection_ping,
+            commands::connection_identity,
             commands::js_get_messages,
             commands::js_account_info,
             commands::js_delete_message,
