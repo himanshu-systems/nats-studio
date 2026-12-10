@@ -7,6 +7,17 @@ All notable changes to this project are documented here. Format follows
 ## [Unreleased]
 
 ### Added
+- **Overview says who you are on the server and what you may do.** It asks
+  the server (`$SYS.REQ.USER.INFO`, NATS 2.10 and later) and shows the user
+  and account, the subjects you may publish and subscribe to (JetStream API
+  and internal subjects folded under a count), any denied subjects, and when
+  the credentials expire. Below that, what this means in the app: see
+  streams, read stored messages, create consumers, create or delete streams,
+  get replies. Anything refused names the permission it needs, such as
+  publish on `$JS.API.STREAM.CREATE.*`. When the server won't say (an older
+  server, or a user without that permission), the page gives the reason.
+  Asked again after every reconnect, since a config reload can change
+  permissions.
 - **Permission refusals fail at once and name the subject.** When the server
   refuses a JetStream call, a request, a subscription or a publish, the app
   now says so within about a round trip, naming the refused subject (for
@@ -68,6 +79,13 @@ All notable changes to this project are documented here. Format follows
   pending, queue group and the exact start point.
 
 ### Fixed
+- **Overview no longer shows another server's numbers.** The monitoring URL
+  is guessed from the server's host with port 8222, so a profile on the
+  secured cluster (`127.0.0.1:4223`) showed the dev broker's traffic and
+  clients under "Monitoring ✓". The Overview now checks that the endpoint
+  answers as the connected server; when it doesn't, Health says which
+  server it found and offers "Set monitoring URL", and the numbers stay
+  hidden.
 - **Revoked credentials no longer retry forever.** When the server rejected
   a reconnect (a removed user, a changed password), the client tried again
   every few seconds until the app quit. It could even land on another server
@@ -114,6 +132,26 @@ All notable changes to this project are documented here. Format follows
   page of `/connz` (1,024 connections).
 
 ### Changed
+- **Connections redesigned.** Saved connections are one list showing each
+  one's status, address, login and TLS; the selected one opens beside it
+  with the action its state calls for (Connect, Make active, Open overview,
+  Try again, Disconnect). A failed connection says what went wrong and what
+  fixes it: a rejected login points at the profile, since retrying won't
+  help; an unreachable server points at the host, port and firewall. The
+  detail also shows the session (server, cluster, version, client ID,
+  largest message size, the logged-in user), the saved settings, and a
+  `nats context save …` command to copy for the same connection in the
+  CLI. Profiles can be duplicated (another user on the same server), take
+  several server addresses, check each address as you type, and offer
+  "Save and connect". Deleting a profile closes its open connections.
+- **Overview redesigned around the session.** A strip of facts (address,
+  server, cluster, version, client ID, round trip) heads the page, then
+  who you are, health, JetStream (account usage and the largest streams,
+  which open in Streams), server activity and server features. The client
+  table marks this app's own connection and shows the round trip the server
+  measures. The "Round-trip" chart is gone: it timed a local flush, not a
+  trip to the server. A failed or reconnecting connection is explained on
+  the page instead of "No active connection".
 - **Traffic charts plot against real time.** The axis is labelled
   `-1m … now`, so a chart no longer stretches while it fills up, and a
   missed poll shows as a gap instead of a straight line across it. Hovering

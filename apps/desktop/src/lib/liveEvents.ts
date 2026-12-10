@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { onAppEvent } from "@bindings";
+import { identityKey } from "./identity";
 
 /** Shared TanStack Query keys. */
 export const CONNECTIONS_KEY = ["connection", "list"] as const;
@@ -24,9 +25,14 @@ export const LIST_REFETCH_MS = 10_000;
 export function useLiveEvents(): void {
   const qc = useQueryClient();
   useEffect(() => {
-    const unlisten = onAppEvent(() => {
+    const unlisten = onAppEvent((event) => {
       void qc.invalidateQueries({ queryKey: CONNECTIONS_KEY });
       void qc.invalidateQueries({ queryKey: PROFILES_KEY });
+      // A (re)connect can bring new permissions: a config reload, a new JWT.
+      const payload = event.payload;
+      if (payload.topic === "serverInfoUpdated") {
+        void qc.invalidateQueries({ queryKey: identityKey(payload.data.connectionId) });
+      }
     });
     return () => {
       void unlisten.then((fn) => fn());

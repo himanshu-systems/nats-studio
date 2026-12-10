@@ -27,6 +27,19 @@ interface UiState {
   jsTarget: JsTarget | null;
   openJetStream: (target: JsTarget) => void;
   clearJsTarget: () => void;
+  /**
+   * A profile for Connections to open in its editor, asked for by another
+   * view ("set the monitoring URL"). Connections opens it and clears it.
+   */
+  profileToEdit: ProfileEditTarget | null;
+  editProfile: (target: ProfileEditTarget) => void;
+  clearProfileToEdit: () => void;
+}
+
+export interface ProfileEditTarget {
+  id: string;
+  /** A field to bring into view and focus. */
+  field?: "monitorUrl";
 }
 
 export interface JsTarget {
@@ -48,6 +61,9 @@ export const useUiStore = create<UiState>((set) => ({
   jsTarget: null,
   openJetStream: (target) => set({ view: target.view, jsTarget: target }),
   clearJsTarget: () => set({ jsTarget: null }),
+  profileToEdit: null,
+  editProfile: (target) => set({ view: "connections", profileToEdit: target }),
+  clearProfileToEdit: () => set({ profileToEdit: null }),
 }));
 
 /**
