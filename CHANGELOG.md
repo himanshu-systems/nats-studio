@@ -22,6 +22,16 @@ All notable changes to this project are documented here. Format follows
 - **Reconnects show in the connection status** (`Reconnecting`, then
   `Connected` with refreshed server info). A connection whose credentials
   stop working while reconnecting turns `Failed` with the reason.
+- **Secured cluster for demos and as a deployment template.** The 3-node
+  cluster now refuses anyone without credentials the admin issued.
+  `deploy/nats/access/access.sh` adds users (password or NKey) with a role
+  (`admin`, `developer`, `readonly`, `system`, defined in `roles.conf`),
+  changes passwords and revokes users. Each change is checked by
+  `nats-server` and applied by a reload, without a restart. Passwords are
+  stored as bcrypt hashes, NKeys as public keys, and the secrets stay out of
+  git. Nodes need a password to join the cluster. Monitoring ports and the
+  open dev broker now listen on this machine only. Runbook, demo and
+  production checklist: `deploy/nats/access/README.md`.
 - Dev broker fixture users for access control: `readonly`, `nouserinfo`,
   `teaminbox`, `denylist`, `responder`, and a `PARTNER` account whose
   exports `APP` imports (`deploy/nats/accounts.conf`).

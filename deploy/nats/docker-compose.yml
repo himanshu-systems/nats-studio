@@ -29,8 +29,10 @@ services:
     restart: unless-stopped
     command: ["-c", "/etc/nats/nats-server.conf"]
     ports:
-      - "4222:4222" # client protocol: the app connects here
-      - "8222:8222" # HTTP monitoring (/healthz, /varz, /jsz, ...)
+      # This machine only: the dev broker lets anyone in (see accounts.conf).
+      # The secured cluster below is the one to expose to other machines.
+      - "127.0.0.1:4222:4222" # client protocol: the app connects here
+      - "127.0.0.1:8222:8222" # HTTP monitoring (/healthz, /varz, /jsz, ...)
     volumes:
       - ./:/etc/nats:ro
       - jetstream:/data/jetstream
@@ -46,8 +48,8 @@ services:
     environment:
       SERVER_NAME: n1
     ports:
-      - "4223:4222"
-      - "8223:8222"
+      - "4223:4222" # client protocol, open to the network: login required
+      - "127.0.0.1:8223:8222" # monitoring has no login: this machine only
     volumes:
       - ./:/etc/nats:ro
       - n1:/data/jetstream
@@ -60,7 +62,7 @@ services:
       SERVER_NAME: n2
     ports:
       - "4224:4222"
-      - "8224:8222"
+      - "127.0.0.1:8224:8222"
     volumes:
       - ./:/etc/nats:ro
       - n2:/data/jetstream
@@ -72,7 +74,7 @@ services:
       SERVER_NAME: n3
     ports:
       - "4225:4222"
-      - "8225:8222"
+      - "127.0.0.1:8225:8222"
     volumes:
       - ./:/etc/nats:ro
       - n3:/data/jetstream
