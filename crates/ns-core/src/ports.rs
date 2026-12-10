@@ -62,6 +62,8 @@ pub struct ConnectSpec {
     pub connect_timeout: Duration,
     pub ping_interval: Duration,
     pub no_echo: bool,
+    /// Reply-subject prefix for requests; `None` keeps the library default (`_INBOX`).
+    pub inbox_prefix: Option<String>,
 }
 
 /// Authentication material with secrets materialized from the [`SecretStore`].
@@ -112,6 +114,18 @@ pub trait NatsClient: Send + Sync {
     /// Publish a message (core NATS).
     async fn publish(&self, message: OutgoingMessage) -> Result<(), CoreError>;
 
+    /// Publish, then wait up to `window` for the server to refuse it. Core NATS
+    /// has no publish acknowledgement, so silence for the window is success
+    /// (ADR-0023 §2.3). The default publishes without waiting.
+    async fn publish_confirmed(
+        &self,
+        message: OutgoingMessage,
+        window: Duration,
+    ) -> Result<(), CoreError> {
+        let _ = window;
+        self.publish(message).await
+    }
+
     /// Subscribe to a subject (optionally in a queue group), returning a stream
     /// of messages.
     async fn subscribe(
@@ -126,6 +140,12 @@ pub trait NatsClient: Send + Sync {
         message: OutgoingMessage,
         timeout: Duration,
     ) -> Result<IncomingMessage, CoreError>;
+
+    /// A stream of this client's events (reconnects, permission violations, ...).
+    /// `None` for clients that report none, which keeps test doubles unchanged.
+    fn events(&self) -> Option<tokio::sync::broadcast::Receiver<crate::ClientEvent>> {
+        None
+    }
 
     /// A JetStream management handle for this client. Implemented by the
     /// `async-nats` adapter; the default rejects so existing (non-JetStream)
@@ -145,6 +165,11 @@ pub trait NatsClient: Send + Sync {
 pub trait Subscription: Send {
     async fn next(&mut self) -> Option<IncomingMessage>;
     async fn unsubscribe(&mut self) -> Result<(), CoreError>;
+    /// Why the stream ended, once `next()` has returned `None`: e.g. the server
+    /// refused the subscription. `None` for a normal end.
+    fn take_error(&mut self) -> Option<CoreError> {
+        None
+    }
 }
 
 /// Establishes NATS connections from a [`ConnectSpec`] (implemented in `ns-nats`).

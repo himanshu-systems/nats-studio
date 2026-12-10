@@ -33,6 +33,11 @@ pub struct PublishRequest {
     pub encoding: PayloadEncoding,
     pub headers: Vec<MessageHeader>,
     pub reply: Option<String>,
+    /// Wait this long for the server to refuse the publish before reporting
+    /// success (core NATS has no publish acknowledgement). Unset: don't wait;
+    /// a refusal then arrives as a `PermissionViolation` event (ADR-0023 §2.3).
+    #[serde(default)]
+    pub confirm_ms: Option<U64>,
 }
 
 #[typeshare]

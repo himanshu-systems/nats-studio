@@ -9,7 +9,17 @@ import { Icon } from "../../components/Icon";
 import { ErrorNote } from "../../components/ErrorNote";
 import { SubjectInput } from "../../components/SubjectInput";
 import { loadRecentSubjects, rememberSubject } from "../../lib/subjectSuggest";
-import { errorMessage, exportMessages, FlashBadge, fmtBytes, MessageMeta, parseHeaders, PayloadView, useFlash } from "./message";
+import {
+  errorMessage,
+  exportMessages,
+  FlashBadge,
+  fmtBytes,
+  MessageMeta,
+  parseHeaders,
+  PayloadView,
+  PUBLISH_CONFIRM_MS,
+  useFlash,
+} from "./message";
 
 const MAX_MESSAGES = 1000;
 
@@ -289,6 +299,7 @@ function ReplyPanel({ connId, replyTo }: { connId: string; replyTo: string }): J
         payload,
         encoding: PayloadEncoding.Utf8,
         headers,
+        confirmMs: PUBLISH_CONFIRM_MS,
       });
     },
     onSuccess: () => setSent((n) => n + 1),

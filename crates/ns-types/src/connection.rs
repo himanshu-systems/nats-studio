@@ -83,6 +83,11 @@ pub struct ConnectionOptions {
     pub connect_timeout_ms: U64,
     pub ping_interval_ms: U64,
     pub no_echo: bool,
+    /// Prefix for the reply subjects of requests (default `_INBOX`). Needed when
+    /// the user may only subscribe under a team prefix such as `_INBOX_team`,
+    /// otherwise no reply can reach it (ADR-0023 §2.3).
+    #[serde(default)]
+    pub inbox_prefix: Option<String>,
 }
 
 /// A stored connection profile (has an `id`).

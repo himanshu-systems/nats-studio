@@ -47,18 +47,19 @@ On every connect *and every reconnect* (a config reload or a JWT update can chan
 
 The source travels with the result and is shown, so a claim is never presented as fact.
 
-### 2.2 Subject matching lives in `ns-subject`, in Rust only
+### 2.2 Subject matching lives in `ns-core`, in Rust only
 
-`ns-subject` (an empty stub today) gets the one matcher: `*` matches one token, `>` one or more trailing tokens, deny wins over allow, and a missing allow list means "everything". It serves violation attribution (§2.3) and the Phase 2 capability view. The frontend receives verdicts and never matches subjects itself.
+`ns-core::subject` gets the one matcher. It cannot live in `ns-subject`, which is layer 2, because `ns-nats` (layer 1) needs it for attribution; `ns-subject` builds on it later. The matcher: `*` matches one token, `>` one or more trailing tokens, deny wins over allow, and a missing allow list means "everything". It serves violation attribution (§2.3) and the Phase 2 capability view. The frontend receives verdicts and never matches subjects itself.
 
 ### 2.3 A denied operation fails at once and names the subject
 
-- `ns-nats` registers `ConnectOptions::event_callback` and fans each event out on a per-client `tokio::sync::broadcast` of `ClientEvent`. `NatsClient` gains `events()` with a default body returning a closed receiver, so test doubles still compile.
+- `ns-nats` registers `ConnectOptions::event_callback`. The callback hands each event to a per-client `Guard`, which attributes violations against its registry of operations in flight and then fans the event out on a `tokio::sync::broadcast` of `ClientEvent`. Doing both in the one callback means the `attributed` flag is decided before anyone sees the event. `NatsClient` gains `events()`, whose default body returns `None`, so test doubles still compile.
 - `parse_violation(text) -> Option<Violation { op, subject, queue }>` is a pure function, unit-tested for every text form in §1.1.
 - **Attribution is by exact subject, never by timing.** Each JetStream adapter method declares the API subjects it may publish to (table below). The call is raced (`tokio::select!`) against the violation stream. A `Publish to` violation whose subject matches one the call declared ends that call with `PERMISSION_DENIED` and a message naming the subject. Two concurrent calls on the same denied subject both fail, which is right: the server denies both.
 - **A violation that matches nothing in flight fails nothing.** It becomes a `PermissionViolation` event (§2.6) and a log line. A denied create therefore never fails an allowed list running beside it.
 - **Blocked inbox:** a `Subscription to "<inbox_prefix>.…"` violation sets `inbox_blocked` on the client (cleared on reconnect). While it is set, `request` and every JetStream call fail at once with `PERMISSION_DENIED`, explaining that replies cannot reach this user and pointing to the profile's inbox-prefix option (§2.6).
-- **Core publish and subscribe** have no acknowledgement in the protocol, and `flush()` is no barrier (§1.1). The Publisher waits a bounded window after `flush()`: twice the last measured RTT, at least 100 ms, at most 1 s. A matching `Publish to` violation inside it turns the result into a denial. Live Tail needs no window: a matching `Subscription to` violation (subject and queue) marks that subscription denied whenever it arrives.
+- **Core publish and subscribe** have no acknowledgement in the protocol, and `flush()` is no barrier (§1.1). A publish request may carry `confirmMs`: the adapter registers the subject, publishes, flushes, and waits that long (capped at 2 s) for a matching `Publish to` violation, which turns the result into a denial. Interactive single sends (reply sender, Consumer Lab ack/nak, saved requests, dead-letter redelivery) use 300 ms. Loops such as "Ack all" pass nothing and do not wait; their refusals arrive as unattributed events and the UI shows them as notices. The window is fixed rather than derived from the RTT because the adapter's `rtt()` times `flush()`, which is not a round trip either.
+- **Subscriptions** need no window: a matching `Subscription to` violation (subject and queue) ends that subscription whenever it arrives, and `Subscription::take_error()` gives the reason, which Live Tail shows.
 - Requests and JetStream calls keep their timeouts; attribution only cuts them short.
 
 JetStream API subjects. `P` is the API prefix, `$JS.API` (or `$JS.<domain>.API` with a domain); `[.…]` means the bare subject or any longer one.
@@ -106,13 +107,14 @@ We keep the library's reconnect loop (replacing it would also mean re-creating e
 | `LameDuckMode` | stays `Connected`; notification "server is shutting down" |
 | `SlowConsumer(sid)` | notification, at most one per subscription per minute |
 
-Because events can be dropped (§1.1), the RTT tick also reads `Client::connection_state()` and corrects the status when the two disagree. The misleading comment on `max_reconnects(0)` is fixed.
+Because events can be dropped (§1.1), a later check of `Client::connection_state()` should correct the status when the two disagree; this is not implemented yet, since connection events are rare enough not to overflow the 128-slot channel in practice. The misleading comment on `max_reconnects(0)` is fixed.
 
 ### 2.6 Contract additions (all additive)
 
 - `ConnectionOptions.inbox_prefix: Option<String>` with `#[serde(default)]`, passed to `custom_inbox_prefix` through a new `ConnectSpec.inbox_prefix`. Validation: a subject without wildcards that does not start with `$`.
 - `EventPayload::PermissionViolation(PermissionViolationDto { connection_id, operation, subject, queue, attributed })` on a new topic `ns://connection/permission`; `attributed` says whether a call was failed by it.
-- `NatsClient::events()` with a default body.
+- `NatsClient::events()`, `NatsClient::publish_confirmed()` and `Subscription::take_error()`, each with a default body.
+- `PublishRequest.confirm_ms: Option<u64>` with `#[serde(default)]`.
 - Error-explainer entries (`KNOWN_ERROR_HINTS` in `features/messaging/message.tsx`) for a denied JetStream API subject, the blocked inbox, and `AUTH_FAILED`.
 
 ## 3. Consequences
@@ -151,5 +153,5 @@ The `PARTNER` account (service export `partner.api.>`, stream export `partner.ev
 
 ## 6. Open questions
 
-1. A true barrier for core publish (a server PING/PONG after the PUB) would replace the window in §2.3, but async-nats 0.53 has no public ping. Ask upstream, or measure whether the window is good enough.
+1. A true barrier for core publish (a server PING/PONG after the PUB) would replace the window in §2.3, but async-nats 0.53 has no public ping. The same gap makes the displayed RTT a local write latency. Ask upstream for a ping, or measure whether the window is good enough.
 2. An operator-mode (JWT) broker fixture built with `nsc` is left to Phase 2, where the JWT claim path (§2.1 step 2) is exercised.

@@ -9,7 +9,8 @@ export type EventPayload =
 	| { topic: "metricsTick", data: MetricsTickDto }
 	| { topic: "logEmitted", data: LogRecordDto }
 	| { topic: "taskProgress", data: TaskProgressDto }
-	| { topic: "notification", data: NotificationDto };
+	| { topic: "notification", data: NotificationDto }
+	| { topic: "permissionViolation", data: PermissionViolationDto };
 
 /** The wire envelope for a bridged application event. */
 export interface AppEvent {
@@ -99,6 +100,12 @@ export interface ConnectionOptions {
 	connectTimeoutMs: number;
 	pingIntervalMs: number;
 	noEcho: boolean;
+	/**
+	 * Prefix for the reply subjects of requests (default `_INBOX`). Needed when
+	 * the user may only subscribe under a team prefix such as `_INBOX_team`,
+	 * otherwise no reply can reach it (ADR-0023 §2.3).
+	 */
+	inboxPrefix?: string;
 }
 
 /** Authentication strategy for a connection profile. */
@@ -909,6 +916,32 @@ export interface ObjectStreamRequest {
 	path: string;
 }
 
+/** What the server refused, as named in its `Permissions Violation` error. */
+export enum PermissionOperation {
+	/** `Publish to "<subject>"`. */
+	Publish = "publish",
+	/** `Subscription to "<subject>"` (optionally `using queue "<q>"`). */
+	Subscribe = "subscribe",
+	/** `Publish with Reply of "<subject>"`: a reserved reply subject. */
+	PublishReply = "publishReply",
+}
+
+/**
+ * The server refused an operation on a live connection (ADR-0023 §2.3). The
+ * connection stays open; only this operation failed.
+ */
+export interface PermissionViolationDto {
+	connectionId: string;
+	operation: PermissionOperation;
+	subject: string;
+	queue?: string;
+	/**
+	 * True when a running call was failed by this violation (its error already
+	 * names the subject); false when nothing in flight matched it.
+	 */
+	attributed: boolean;
+}
+
 export interface PublishRequest {
 	connectionId: string;
 	subject: string;
@@ -916,6 +949,12 @@ export interface PublishRequest {
 	encoding: PayloadEncoding;
 	headers: MessageHeader[];
 	reply?: string;
+	/**
+	 * Wait this long for the server to refuse the publish before reporting
+	 * success (core NATS has no publish acknowledgement). Unset: don't wait;
+	 * a refusal then arrives as a `PermissionViolation` event (ADR-0023 §2.3).
+	 */
+	confirmMs?: number;
 }
 
 export interface PurgeStreamRequest {

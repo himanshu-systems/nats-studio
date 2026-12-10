@@ -7,6 +7,24 @@ All notable changes to this project are documented here. Format follows
 ## [Unreleased]
 
 ### Added
+- **Permission refusals fail at once and name the subject.** When the server
+  refuses a JetStream call, a request, a subscription or a publish, the app
+  now says so within about a round trip, naming the refused subject (for
+  example `$JS.API.STREAM.CREATE.ORDERS`), instead of waiting for a timeout
+  and showing a generic error. A refusal that fails nothing else, such as a
+  denied create beside a list, no longer affects the other call. Refusals no
+  call was waiting for (one ack inside "Ack all") appear as a notice.
+  Interactive publishes wait 300 ms for a refusal before reporting success,
+  since core NATS never acknowledges a publish. See ADR-0023.
+- **Inbox prefix** in the connection profile, for users who may only
+  subscribe under a team prefix such as `_INBOX_team`. Without it no reply
+  can reach such a user; the app now says exactly that instead of timing out.
+- **Reconnects show in the connection status** (`Reconnecting`, then
+  `Connected` with refreshed server info). A connection whose credentials
+  stop working while reconnecting turns `Failed` with the reason.
+- Dev broker fixture users for access control: `readonly`, `nouserinfo`,
+  `teaminbox`, `denylist`, `responder`, and a `PARTNER` account whose
+  exports `APP` imports (`deploy/nats/accounts.conf`).
 - **Overview shows the JetStream account and what the server supports.**
   Storage, memory, stream and consumer usage against the account's limits,
   the JetStream API level and domain, and API error count, from
@@ -40,6 +58,10 @@ All notable changes to this project are documented here. Format follows
   pending, queue group and the exact start point.
 
 ### Fixed
+- **Connect errors say what failed.** A wrong password showed as "Timed out
+  reaching the server" and was offered for retry; so did an unreachable host
+  and a failed TLS handshake. They are now `AUTH_FAILED` (not retried),
+  `IO` and `TLS_ERROR`, each with its own explanation.
 - **Message Browser showed nothing for streams with deleted ranges.** It
   fetched one sequence at a time, so a work-queue stream whose middle had
   been consumed (or a limits stream with many deletes) took one request per

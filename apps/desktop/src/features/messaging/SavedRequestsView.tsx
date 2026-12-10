@@ -13,7 +13,7 @@ import { Badge, Button, EmptyState, Panel, SectionLabel } from "../../components
 import { Select } from "../../components/Select";
 import { ErrorNote } from "../../components/ErrorNote";
 import { useConfirm } from "../../components/ConfirmDialog";
-import { errorMessage, headersToRaw, MessageMeta, parseHeaders, PayloadView } from "./message";
+import { errorMessage, headersToRaw, MessageMeta, parseHeaders, PayloadView, PUBLISH_CONFIRM_MS } from "./message";
 
 const SAVED_REQUESTS_KEY = ["savedRequests"] as const;
 
@@ -78,6 +78,7 @@ function SavedRequests({ connId }: { connId: string }): JSX.Element {
           payload: r.payload,
           encoding: r.encoding,
           headers: r.headers,
+          confirmMs: PUBLISH_CONFIRM_MS,
         });
       }
     } catch (e) {

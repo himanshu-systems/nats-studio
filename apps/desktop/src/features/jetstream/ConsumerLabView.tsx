@@ -9,7 +9,7 @@ import { Badge, Button, EmptyState, Panel, SectionLabel, cx } from "../../compon
 import { Select } from "../../components/Select";
 import { ErrorNote } from "../../components/ErrorNote";
 import { useConfirm } from "../../components/ConfirmDialog";
-import { PayloadView } from "../messaging/message";
+import { PayloadView, PUBLISH_CONFIRM_MS } from "../messaging/message";
 import { explainFetch } from "./jsModel";
 import { UsageBar } from "./jsUi";
 
@@ -154,6 +154,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
         payload: vars.payload,
         encoding: PayloadEncoding.Utf8,
         headers: [],
+        confirmMs: PUBLISH_CONFIRM_MS,
       }),
   });
 

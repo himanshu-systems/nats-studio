@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ipc, PayloadEncoding, type SubStreamEvent } from "@bindings";
 import { RequireConnection } from "../../components/RequireConnection";
 import { Badge, Button, EmptyState, SectionLabel, cx } from "../../components/ui";
+import { PUBLISH_CONFIRM_MS } from "../messaging/message";
 
 const MAX_ROWS = 500;
 
@@ -83,6 +84,7 @@ function Dlq({ connId }: { connId: string }): JSX.Element {
         payload: msg.payloadBase64,
         encoding: PayloadEncoding.Base64,
         headers: msg.headers,
+        confirmMs: PUBLISH_CONFIRM_MS,
       });
       setNotice((n) => ({ ...n, [row.id]: { tone: "positive", text: "redelivered" } }));
     } catch (e) {

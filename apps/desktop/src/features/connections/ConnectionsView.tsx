@@ -173,6 +173,7 @@ export function ProfileForm(props: {
   const [name, setName] = useState(init?.name ?? "Local");
   const [server, setServer] = useState(init?.servers[0] ?? "nats://127.0.0.1:4222");
   const [monitorUrl, setMonitorUrl] = useState(init?.monitorUrl ?? "");
+  const [inboxPrefix, setInboxPrefix] = useState(init?.options.inboxPrefix ?? "");
   const [authKind, setAuthKind] = useState<AuthKind>(initAuthKind);
   const [username, setUsername] = useState(init?.auth.kind === "userPassword" ? init.auth.data.username : "");
   const [password, setPassword] = useState("");
@@ -212,6 +213,8 @@ export function ProfileForm(props: {
     (authKind === "jwt" && jwt.trim() === "") ||
     ((authKind === "nKey" || authKind === "jwt") && seed.trim() === "" && !hasStoredSeed);
 
+  const inboxError = inboxPrefixError(inboxPrefix);
+
   const buildTls = (): TlsConfig | undefined => {
     if (!tlsEnabled) return undefined;
     return {
@@ -231,7 +234,10 @@ export function ProfileForm(props: {
       auth: buildAuth(),
       tls: buildTls(),
       monitorUrl: monitorUrl.trim() || undefined,
-      options: init?.options ?? { reconnectDelayMs: 2000, connectTimeoutMs: 5000, pingIntervalMs: 30000, noEcho: false },
+      options: {
+        ...(init?.options ?? { reconnectDelayMs: 2000, connectTimeoutMs: 5000, pingIntervalMs: 30000, noEcho: false }),
+        inboxPrefix: inboxPrefix.trim() || undefined,
+      },
     });
   };
 
@@ -262,6 +268,19 @@ export function ProfileForm(props: {
           onChange={(e) => setMonitorUrl(e.target.value)}
           placeholder="http://host:8222 (auto)"
         />
+      </div>
+      <div className="space-y-1">
+        <TipLabel tip="Reply subjects for requests start with this (default _INBOX). Set it when the user may only subscribe under a team prefix such as _INBOX_team; otherwise no reply can reach it and every request and JetStream call is refused.">
+          Inbox prefix (optional)
+        </TipLabel>
+        <input
+          className="field font-mono"
+          value={inboxPrefix}
+          onChange={(e) => setInboxPrefix(e.target.value)}
+          placeholder="_INBOX"
+          aria-invalid={inboxError !== null}
+        />
+        {inboxError && <p className="text-[11px] text-danger">{inboxError}</p>}
       </div>
       <Select
         value={authKind}
@@ -383,7 +402,7 @@ export function ProfileForm(props: {
           type="submit"
           className="flex-1"
           icon={init ? "check" : "plus"}
-          disabled={props.pending || name.trim() === "" || server.trim() === "" || authIncomplete}
+          disabled={props.pending || name.trim() === "" || server.trim() === "" || authIncomplete || inboxError !== null}
         >
           {props.pending ? "Saving…" : props.submitLabel}
         </Button>
@@ -534,4 +553,16 @@ function Detail({ label, value, children }: { label: string; value?: string; chi
       <dd className="flex items-center gap-1 truncate font-medium text-content">{children ?? value}</dd>
     </div>
   );
+}
+
+/** Why an inbox prefix can't be used, or null. Mirrors the server's subject
+ *  rules: plain tokens, no wildcards or spaces, not a `$` system subject. */
+export function inboxPrefixError(raw: string): string | null {
+  const prefix = raw.trim();
+  if (prefix === "") return null;
+  if (/\s/.test(prefix)) return "No spaces.";
+  if (/[*>]/.test(prefix)) return "No wildcards (* or >).";
+  if (prefix.startsWith("$")) return "Can't start with $ (system subjects).";
+  if (prefix.split(".").some((t) => t === "")) return "No empty tokens (leading, trailing or double dots).";
+  return null;
 }

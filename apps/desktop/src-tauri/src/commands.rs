@@ -2,7 +2,7 @@
 //! and map domain errors to the wire `IpcError` via `ns_ipc::map_ipc`.
 
 use ns_core::{SavedRequestId, SavedRequestRepo, SettingsRepo, SubscriptionId};
-use ns_ipc::map_ipc;
+use ns_ipc::{map_ipc, to_ipc_error};
 use ns_types::{
     AppInfo, ConnectRequest, ConnectionProfile, ConnectionRef, ConnectionStatusDto,
     ConnectionSummary, ConnzDto, ConnzRequest, ConsumerInfoDto, CreateConsumerRequest,
@@ -198,6 +198,10 @@ pub async fn pubsub_subscribe(
                         }
                     }
                     None => {
+                        // e.g. the server refused the subscription (ADR-0023 §2.3).
+                        if let Some(err) = subscription.take_error() {
+                            let _ = on_event.send(SubStreamEvent::Error(to_ipc_error(&err)));
+                        }
                         let _ = on_event.send(SubStreamEvent::Ended);
                         break;
                     }

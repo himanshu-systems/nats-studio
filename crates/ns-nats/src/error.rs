@@ -6,8 +6,12 @@ use ns_types::ErrorCode;
 /// A failure from the NATS client adapter.
 #[derive(Debug, thiserror::Error)]
 pub enum NatsError {
-    #[error("connection failed: {0}")]
+    #[error("connection timed out: {0}")]
     Connect(String),
+    #[error("the server rejected the credentials: {0}")]
+    Rejected(String),
+    #[error("could not reach the server: {0}")]
+    Unreachable(String),
     #[error("authentication setup failed: {0}")]
     Auth(String),
     #[error("tls setup failed: {0}")]
@@ -28,19 +32,22 @@ impl DomainError for NatsError {
     fn code(&self) -> ErrorCode {
         match self {
             NatsError::Connect(_) => ErrorCode::ConnectionTimeout,
-            NatsError::Auth(_) => ErrorCode::AuthFailed,
+            NatsError::Auth(_) | NatsError::Rejected(_) => ErrorCode::AuthFailed,
             NatsError::Tls(_) => ErrorCode::TlsError,
             NatsError::InvalidAddress(_) | NatsError::Unsupported(_) => ErrorCode::InvalidArgument,
             NatsError::NoResponders => ErrorCode::NoResponders,
             NatsError::Timeout(_) => ErrorCode::Timeout,
-            NatsError::Io(_) => ErrorCode::Io,
+            NatsError::Io(_) | NatsError::Unreachable(_) => ErrorCode::Io,
         }
     }
 
     fn retriable(&self) -> bool {
         matches!(
             self,
-            NatsError::Connect(_) | NatsError::Timeout(_) | NatsError::Io(_)
+            NatsError::Connect(_)
+                | NatsError::Timeout(_)
+                | NatsError::Io(_)
+                | NatsError::Unreachable(_)
         )
     }
 }
@@ -62,6 +69,13 @@ mod tests {
         assert_eq!(NatsError::Tls("x".into()).code(), ErrorCode::TlsError);
         assert!(NatsError::Connect("x".into()).retriable());
         assert!(!NatsError::Auth("x".into()).retriable());
+        assert_eq!(
+            NatsError::Rejected("x".into()).code(),
+            ErrorCode::AuthFailed
+        );
+        assert!(!NatsError::Rejected("x".into()).retriable());
+        assert_eq!(NatsError::Unreachable("x".into()).code(), ErrorCode::Io);
+        assert!(NatsError::Unreachable("x".into()).retriable());
         let core: CoreError = NatsError::InvalidAddress("bad".into()).into();
         assert_eq!(core.code(), ErrorCode::InvalidArgument);
     }

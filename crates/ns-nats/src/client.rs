@@ -2,9 +2,11 @@
 //! [`ns_core::ConnectSpec`] and hands back an [`AsyncNatsClient`] implementing the
 //! [`ns_core::NatsClient`] port.
 //!
-//! Reconnection is OWNED BY OUR SUPERVISOR (`ns-connection`), so async-nats's own
-//! auto-reconnect is disabled (`max_reconnects(0)`): a dropped connection surfaces
-//! as an event and our state machine decides whether/when to redial.
+//! Reconnection is left to async-nats, which retries without limit and replays
+//! subscriptions (ADR-0023 §2.5). Its events are translated into
+//! [`ns_core::ClientEvent`]s by the [`Guard`], which also fails denied operations
+//! at once instead of letting them time out (§2.3); `ns-connection` turns the
+//! events into connection status.
 //!
 //! TLS is applied via a `rustls::ClientConfig` produced by a builder INJECTED at
 //! the composition root (`tls_client_config`). Keeping the builder out of this
@@ -15,20 +17,25 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use async_nats::{ConnectOptions, HeaderMap, Request, ServerAddr};
+use async_nats::{ConnectErrorKind, ConnectOptions, HeaderMap, Request, ServerAddr};
 use async_trait::async_trait;
 use ns_core::{
-    ConnectSpec, CoreError, IncomingMessage, JetStreamManager, NatsClient, NatsClientFactory,
-    OutgoingMessage, ResolvedAuth, ResolvedTls, Subscription,
+    ClientEvent, ConnectSpec, CoreError, IncomingMessage, JetStreamManager, NatsClient,
+    NatsClientFactory, OutgoingMessage, ResolvedAuth, ResolvedTls, Subscription,
 };
 use ns_types::ServerInfoDto;
+use tokio::sync::{broadcast, oneshot};
 
 use crate::error::NatsError;
+use crate::guard::{Guard, Registration};
+use crate::guarded_js::GuardedJetStream;
 use crate::jetstream::AsyncJetStream;
+use crate::violation::ParsedViolation;
 
 /// A live NATS connection implementing the `ns-core` port.
 pub struct AsyncNatsClient {
     client: async_nats::Client,
+    guard: Guard,
 }
 
 impl AsyncNatsClient {
@@ -47,8 +54,9 @@ impl NatsClient for AsyncNatsClient {
     }
 
     async fn rtt(&self) -> Result<Duration, CoreError> {
-        // async-nats 0.49 has no direct rtt(); flush() round-trips a PING/PONG,
-        // so timing it approximates the server round-trip time.
+        // ponytail: async-nats 0.53 has no public ping, and flush() completes when
+        // the write buffer reaches the socket, not on the server's PONG, so this
+        // measures local write latency rather than a true round trip.
         let start = std::time::Instant::now();
         self.client
             .flush()
@@ -101,17 +109,41 @@ impl NatsClient for AsyncNatsClient {
         result.map_err(|e| NatsError::Io(e.to_string()).into())
     }
 
+    async fn publish_confirmed(
+        &self,
+        message: OutgoingMessage,
+        window: Duration,
+    ) -> Result<(), CoreError> {
+        // Register before publishing so a fast refusal cannot slip past.
+        let (_watch, denied) = self.guard.watch_publish(&message.subject);
+        self.publish(message).await?;
+        self.flush().await?;
+        match tokio::time::timeout(window, denied).await {
+            Ok(Ok(violation)) => Err(self.guard.denial(&violation)),
+            _ => Ok(()),
+        }
+    }
+
     async fn subscribe(
         &self,
         subject: &str,
         queue_group: Option<String>,
     ) -> Result<Box<dyn Subscription>, CoreError> {
+        let (registration, denied) = self
+            .guard
+            .watch_subscription(subject, queue_group.as_deref());
         let subscriber = match queue_group {
             Some(group) => self.client.queue_subscribe(subject.to_owned(), group).await,
             None => self.client.subscribe(subject.to_owned()).await,
         }
         .map_err(|e| NatsError::Io(e.to_string()))?;
-        Ok(Box::new(AsyncNatsSubscription { inner: subscriber }))
+        Ok(Box::new(AsyncNatsSubscription {
+            inner: subscriber,
+            guard: self.guard.clone(),
+            _registration: registration,
+            denied: Some(denied),
+            error: None,
+        }))
     }
 
     async fn request(
@@ -131,29 +163,63 @@ impl NatsClient for AsyncNatsClient {
         if let Some(h) = to_header_map(&headers) {
             request = request.headers(h);
         }
-        let reply = self
-            .client
-            .send_request(subject, request)
-            .await
-            .map_err(map_request_error)?;
+        let call = async {
+            self.client
+                .send_request(subject.clone(), request)
+                .await
+                .map_err(map_request_error)
+        };
+        let reply = self.guard.run(vec![subject.clone()], call).await?;
         Ok(map_message(reply))
     }
 
     async fn jetstream(&self) -> Result<Arc<dyn JetStreamManager>, CoreError> {
-        Ok(Arc::new(AsyncJetStream::new(self.client.clone())))
+        Ok(Arc::new(GuardedJetStream::new(
+            AsyncJetStream::new(self.client.clone()),
+            self.guard.clone(),
+        )))
+    }
+
+    fn events(&self) -> Option<broadcast::Receiver<ClientEvent>> {
+        Some(self.guard.subscribe_events())
     }
 }
 
 /// A live subscription wrapping an `async-nats` `Subscriber` (a message stream).
+/// It ends, with the server's reason, if the server refuses the subscription.
 struct AsyncNatsSubscription {
     inner: async_nats::Subscriber,
+    guard: Guard,
+    _registration: Registration,
+    denied: Option<oneshot::Receiver<ParsedViolation>>,
+    error: Option<CoreError>,
 }
 
 #[async_trait]
 impl Subscription for AsyncNatsSubscription {
     async fn next(&mut self) -> Option<IncomingMessage> {
         use futures::StreamExt;
-        self.inner.next().await.map(map_message)
+        let Some(denied) = self.denied.as_mut() else {
+            return self.inner.next().await.map(map_message);
+        };
+        tokio::select! {
+            message = self.inner.next() => message.map(map_message),
+            violation = denied => {
+                self.denied = None;
+                match violation {
+                    Ok(violation) => {
+                        self.error = Some(self.guard.denial(&violation));
+                        None
+                    }
+                    // The watch went away without a refusal: keep streaming.
+                    Err(_) => self.inner.next().await.map(map_message),
+                }
+            }
+        }
+    }
+
+    fn take_error(&mut self) -> Option<CoreError> {
+        self.error.take()
     }
 
     async fn unsubscribe(&mut self) -> Result<(), CoreError> {
@@ -228,13 +294,36 @@ impl AsyncNatsFactory {
 #[async_trait]
 impl NatsClientFactory for AsyncNatsFactory {
     async fn connect(&self, spec: &ConnectSpec) -> Result<Arc<dyn NatsClient>, CoreError> {
-        let options = build_options(spec, &self.tls_config_builder)?;
+        let guard = Guard::new(spec.inbox_prefix.as_deref());
+        let on_event = guard.clone();
+        let options = build_options(spec, &self.tls_config_builder)?.event_callback(move |event| {
+            on_event.handle(event);
+            async {}
+        });
         let addrs = parse_servers(&spec.servers)?;
         let client = options
             .connect(addrs)
             .await
-            .map_err(|e| NatsError::Connect(e.to_string()))?;
-        Ok(Arc::new(AsyncNatsClient { client }))
+            .map_err(|e| map_connect_error(&e))?;
+        Ok(Arc::new(AsyncNatsClient { client, guard }))
+    }
+}
+
+/// Say what failed, instead of calling every failure a timeout (ADR-0023 §2.4).
+fn map_connect_error(err: &async_nats::ConnectError) -> NatsError {
+    let detail = err.to_string();
+    match err.kind() {
+        ConnectErrorKind::AuthorizationViolation | ConnectErrorKind::Authentication => {
+            NatsError::Rejected(detail)
+        }
+        ConnectErrorKind::Tls => NatsError::Tls(detail),
+        ConnectErrorKind::TimedOut => NatsError::Connect(detail),
+        ConnectErrorKind::ServerParse | ConnectErrorKind::Configuration => {
+            NatsError::InvalidAddress(detail)
+        }
+        ConnectErrorKind::Dns | ConnectErrorKind::Io | ConnectErrorKind::MaxReconnects => {
+            NatsError::Unreachable(detail)
+        }
     }
 }
 
@@ -261,10 +350,14 @@ fn build_options(
     tls_builder: &TlsConfigBuilder,
 ) -> Result<ConnectOptions, CoreError> {
     let mut opts = ConnectOptions::new()
-        // Our supervisor owns reconnection.
+        // 0 = retry without limit (async-nats 0.53); it stops by itself on auth errors.
         .max_reconnects(0)
         .connection_timeout(spec.connect_timeout)
         .ping_interval(spec.ping_interval);
+
+    if let Some(prefix) = &spec.inbox_prefix {
+        opts = opts.custom_inbox_prefix(prefix);
+    }
 
     if let Some(name) = &spec.name {
         opts = opts.name(name);
@@ -362,6 +455,7 @@ mod tests {
             connect_timeout: Duration::from_secs(5),
             ping_interval: Duration::from_secs(30),
             no_echo: true,
+            inbox_prefix: None,
         }
     }
 
@@ -491,6 +585,7 @@ mod tests {
             connect_timeout: Duration::from_secs(5),
             ping_interval: Duration::from_secs(30),
             no_echo: false,
+            inbox_prefix: None,
         };
         let client = AsyncNatsFactory::new(unused_tls_builder())
             .connect(&spec)
@@ -540,6 +635,7 @@ mod tests {
             connect_timeout: Duration::from_secs(5),
             ping_interval: Duration::from_secs(30),
             no_echo: false,
+            inbox_prefix: None,
         };
         let client = AsyncNatsFactory::new(unused_tls_builder())
             .connect(&spec)

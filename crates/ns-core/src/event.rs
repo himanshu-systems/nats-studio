@@ -16,6 +16,7 @@ pub enum Topic {
     Log,
     TaskProgress,
     Notification,
+    Permission,
 }
 
 impl Topic {
@@ -29,6 +30,7 @@ impl Topic {
             Topic::Log => "ns://log",
             Topic::TaskProgress => "ns://task/progress",
             Topic::Notification => "ns://notification",
+            Topic::Permission => "ns://connection/permission",
         }
     }
 
@@ -42,6 +44,7 @@ impl Topic {
             EventPayload::LogEmitted(_) => Topic::Log,
             EventPayload::TaskProgress(_) => Topic::TaskProgress,
             EventPayload::Notification(_) => Topic::Notification,
+            EventPayload::PermissionViolation(_) => Topic::Permission,
         }
     }
 }
