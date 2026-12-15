@@ -351,6 +351,20 @@ export interface MessageHeader {
 	value: string;
 }
 
+/**
+ * How the Publisher turns a template's text into the bytes it sends: JSON
+ * and text go as typed; MessagePack and Protobuf are written as JSON and
+ * encoded; hex and base64 are decoded to binary.
+ */
+export enum BodyFormat {
+	Json = "json",
+	Text = "text",
+	Msgpack = "msgpack",
+	Proto = "proto",
+	Hex = "hex",
+	Base64 = "base64",
+}
+
 /** A template being created (no `id` yet). */
 export interface SavedRequestInput {
 	name: string;
@@ -360,6 +374,7 @@ export interface SavedRequestInput {
 	encoding: PayloadEncoding;
 	headers: MessageHeader[];
 	timeoutMs: number;
+	format?: BodyFormat;
 }
 
 export interface CreateSavedRequestRequest {
@@ -779,6 +794,13 @@ export interface SavedRequestDto {
 	headers: MessageHeader[];
 	/** Only meaningful when `mode` is `Request`. */
 	timeoutMs: number;
+	/**
+	 * The Publisher body format it was saved with, so loading it restores
+	 * the same encoding. Absent on templates saved before this existed and
+	 * on ones made in Saved Requests, which send `payload` as `encoding`
+	 * says. Stored inside the row's JSON, so no schema change.
+	 */
+	format?: BodyFormat;
 }
 
 export interface ListSavedRequestsResponse {

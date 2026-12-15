@@ -41,7 +41,8 @@ mod tests {
     use super::*;
     use ns_core::{default_settings, ConnectionProfileRepo, SavedRequestRepo, SettingsRepo};
     use ns_types::{
-        ConnectionAuth, ConnectionOptions, ConnectionProfile, SavedRequestDto, SavedRequestMode,
+        BodyFormat, ConnectionAuth, ConnectionOptions, ConnectionProfile, SavedRequestDto,
+        SavedRequestMode,
     };
 
     async fn open() -> Db {
@@ -77,6 +78,7 @@ mod tests {
             encoding: ns_types::PayloadEncoding::Utf8,
             headers: Vec::new(),
             timeout_ms: 2_000,
+            format: None,
         }
     }
 
@@ -212,6 +214,34 @@ mod tests {
         repo.delete("r1").await.expect("delete");
         assert!(repo.get("r1").await.expect("get").is_none());
         assert!(repo.list().await.expect("list").is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn saved_request_keeps_its_body_format_and_reads_rows_from_before_it() {
+        let db = open().await;
+        let repo = SqliteSavedRequestRepo::new(db.clone());
+
+        let mut request = sample_saved_request("r1", "Packed");
+        request.format = Some(BodyFormat::Msgpack);
+        repo.upsert(&request).await.expect("insert");
+        let fetched = repo.get("r1").await.expect("get").expect("present");
+        assert_eq!(fetched.format, Some(BodyFormat::Msgpack));
+
+        // A row written before templates had a format: its JSON has no
+        // `format` key at all, and must still load.
+        db.call(|conn| {
+            conn.execute(
+                "INSERT INTO saved_request (id, name, data, created_at, updated_at)
+                 VALUES ('old', 'Old', ?1, 'then', 'then')",
+                [r#"{"id":"old","name":"Old","subject":"a.b","mode":"publish","payload":"{}","encoding":"utf8","headers":[],"timeoutMs":0}"#],
+            )?;
+            Ok(())
+        })
+        .await
+        .expect("raw insert");
+        let old = repo.get("old").await.expect("get").expect("present");
+        assert_eq!(old.format, None);
+        assert_eq!(old.subject, "a.b");
     }
 
     #[tokio::test(flavor = "multi_thread")]

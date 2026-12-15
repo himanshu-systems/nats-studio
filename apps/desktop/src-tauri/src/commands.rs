@@ -552,6 +552,7 @@ pub async fn saved_requests_create(
         encoding: input.encoding,
         headers: input.headers,
         timeout_ms: input.timeout_ms,
+        format: input.format,
     };
     map_ipc(state.saved_requests.upsert(&request).await)?;
     Ok(request)
