@@ -99,7 +99,7 @@ export const NAV: NavSection[] = [
         icon: "send",
         live: true,
         requiresConnection: true,
-        blurb: "Publish messages with templates, {{variables}}, headers, base64 and burst mode.",
+        blurb: "Write a message, see exactly what will be sent, and where it ended up.",
       },
       {
         id: "requestreply",
@@ -160,7 +160,7 @@ export const NAV: NavSection[] = [
         label: "Metrics",
         icon: "bolt",
         live: true,
-        blurb: "Live throughput dashboard — in/out msgs & bytes, from the server monitoring endpoint.",
+        blurb: "Live traffic for the server and each client on it, from its monitoring endpoint.",
       },
       {
         id: "services",

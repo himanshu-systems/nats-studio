@@ -51,6 +51,11 @@ export function useSubjectPool(connId: string, active: boolean, recent: string[]
   return pool;
 }
 
+const hasWildcard = (subject: string): boolean => subject.split(".").some((t) => t === "*" || t === ">");
+
+/** `orders.eu.>` → `orders.eu.`: the branch as a prefix to keep typing after. */
+const branchPrefix = (subject: string): string => subject.replace(/>$/, "");
+
 const SOURCE_LABEL: Record<SuggestionSource, string> = {
   recent: "recent",
   stored: "stored",
@@ -72,17 +77,27 @@ export function SubjectInput(props: {
   placeholder?: string;
   className?: string;
   "aria-label"?: string;
+  /**
+   * Suggest only subjects that can be published to: wildcard subjects are
+   * left out, and picking a branch fills in its prefix (`orders.eu.`) to
+   * keep drilling down instead of a wildcard.
+   */
+  literal?: boolean;
 }): JSX.Element {
   const [open, setOpen] = useState(false);
   const [focused, setFocused] = useState(false);
   const [active, setActive] = useState(-1);
   const listId = useId();
   const pool = useSubjectPool(props.connId, focused, props.recent);
-  const items = useMemo(() => suggestSubjects(props.value, pool), [props.value, pool]);
+  const literal = props.literal === true;
+  const items = useMemo(() => {
+    const all = suggestSubjects(props.value, pool);
+    return literal ? all.filter((s) => s.source === "wildcard" || !hasWildcard(s.subject)) : all;
+  }, [props.value, pool, literal]);
   const show = open && items.length > 0;
 
   const pick = (s: SubjectSuggestion): void => {
-    props.onChange(s.subject);
+    props.onChange(literal && s.source === "wildcard" ? branchPrefix(s.subject) : s.subject);
     // A drill-down branch invites going one level deeper: keep the list open.
     setOpen(s.source === "wildcard");
     setActive(-1);
@@ -152,7 +167,9 @@ export function SubjectInput(props: {
                 i === active ? "bg-accent/10" : "hover:bg-surface-2",
               )}
             >
-              <span className="min-w-0 flex-1 truncate font-mono text-content">{s.subject}</span>
+              <span className="min-w-0 flex-1 truncate font-mono text-content">
+                {literal && s.source === "wildcard" ? branchPrefix(s.subject) : s.subject}
+              </span>
               {s.count !== undefined && (
                 <span className="shrink-0 tabular-nums text-faint" title="Messages stored on this subject">
                   {s.count.toLocaleString()} msg{s.count === 1 ? "" : "s"}

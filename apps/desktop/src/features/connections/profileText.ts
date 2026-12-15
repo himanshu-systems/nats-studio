@@ -105,8 +105,9 @@ export function loginSummary(auth: ConnectionAuth): { method: string; who?: stri
   }
 }
 
-/** Shell-quote one argument. */
-function q(s: string): string {
+/** Shell-quote one argument for a POSIX shell: bare when that is safe,
+ *  otherwise in single quotes. */
+export function shellQuote(s: string): string {
   return /^[A-Za-z0-9_./:@%+=-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
 }
 
@@ -127,18 +128,18 @@ export function contextName(name: string): string {
  * placeholders to fill in.
  */
 export function natsContextCommand(profile: ConnectionProfile): string {
-  const args = ["nats", "context", "save", q(contextName(profile.name)), "--server", q(profile.servers.join(","))];
+  const args = ["nats", "context", "save", shellQuote(contextName(profile.name)), "--server", shellQuote(profile.servers.join(","))];
   const auth = profile.auth;
-  if (auth.kind === "userPassword") args.push("--user", q(auth.data.username), "--password", q("<password>"));
-  if (auth.kind === "token") args.push("--token", q("<token>"));
-  if (auth.kind === "creds") args.push("--creds", q(auth.data.credsPath));
-  if (auth.kind === "nKey") args.push("--nkey", q("<file holding the NKey seed>"));
-  if (auth.kind === "jwt") args.push("--creds", q("<.creds file with this JWT and seed>"));
+  if (auth.kind === "userPassword") args.push("--user", shellQuote(auth.data.username), "--password", shellQuote("<password>"));
+  if (auth.kind === "token") args.push("--token", shellQuote("<token>"));
+  if (auth.kind === "creds") args.push("--creds", shellQuote(auth.data.credsPath));
+  if (auth.kind === "nKey") args.push("--nkey", shellQuote("<file holding the NKey seed>"));
+  if (auth.kind === "jwt") args.push("--creds", shellQuote("<.creds file with this JWT and seed>"));
   const tls = profile.tls?.enabled ? profile.tls : undefined;
-  if (tls?.caCertPath) args.push("--tlsca", q(tls.caCertPath));
-  if (tls?.clientCertPath) args.push("--tlscert", q(tls.clientCertPath));
-  if (tls?.clientKeyPath) args.push("--tlskey", q(tls.clientKeyPath));
+  if (tls?.caCertPath) args.push("--tlsca", shellQuote(tls.caCertPath));
+  if (tls?.clientCertPath) args.push("--tlscert", shellQuote(tls.clientCertPath));
+  if (tls?.clientKeyPath) args.push("--tlskey", shellQuote(tls.clientKeyPath));
   const prefix = profile.options.inboxPrefix?.trim();
-  if (prefix) args.push("--inbox-prefix", q(prefix));
+  if (prefix) args.push("--inbox-prefix", shellQuote(prefix));
   return args.join(" ");
 }

@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
@@ -37,7 +37,9 @@ vi.mock("@bindings", async (orig) => {
     },
   };
 });
-vi.mock("../../lib/monitorUrl", () => ({ useMonitorUrl: () => ({ url: "http://localhost:8222", isCustom: true }) }));
+/** The monitoring URL and whether the profile sets it, changed per test. */
+const monitorState = vi.hoisted(() => ({ url: "http://localhost:8222", isCustom: true }));
+vi.mock("../../lib/monitorUrl", () => ({ useMonitorUrl: () => ({ ...monitorState }) }));
 vi.mock("../../lib/activeConnection", () => {
   const info = { serverId: "S", serverName: "nats-studio-dev", version: "2.15.3", proto: 1, host: "0.0.0.0", port: 4222, maxPayload: 1, jetstream: true, authRequired: true, tlsRequired: false, clientId: 100 };
   return {
@@ -116,6 +118,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   activeState.status = "connected";
   activeState.lastError = undefined;
+  monitorState.isCustom = true;
   api.connz.mockResolvedValue(connz());
   api.listStreams.mockResolvedValue({ streams: [] });
   api.ping.mockResolvedValue(450);
@@ -195,6 +198,68 @@ describe("MetricsView", () => {
     renderView(<MetricsView />);
     await screen.findByText("1h 0m 13s");
     expect(screen.getAllByRole("button", { name: "More info" }).length).toBeGreaterThanOrEqual(10);
+  });
+});
+
+describe("MetricsView, which server and which client", () => {
+  beforeEach(() => useUiStore.setState({ view: "metrics", profileToEdit: null }));
+
+  it("hides a guessed endpoint's numbers when it answers as another server, and offers to set the URL", async () => {
+    monitorState.isCustom = false;
+    serveVarz(varz({ serverName: "n1" }));
+    renderView(<MetricsView />);
+
+    expect(await screen.findByText("The assumed monitoring endpoint is another server")).toBeInTheDocument();
+    expect(screen.queryByText("Client traffic")).not.toBeInTheDocument();
+    expect(api.connz).not.toHaveBeenCalled();
+    fireEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "Set monitoring URL" }));
+    expect(useUiStore.getState().profileToEdit).toEqual({ id: "p1", field: "monitorUrl" });
+  });
+
+  it("shows an endpoint set on purpose, named, even when it is another server", async () => {
+    serveVarz(varz({ serverName: "n2" }));
+    renderView(<MetricsView />);
+
+    expect(await screen.findByText(/Showing n2, not the server you're connected to/)).toBeInTheDocument();
+    expect(screen.getByText("Client traffic")).toBeInTheDocument();
+  });
+
+  it("lists clients by live traffic, marks this connection, and shows a client's subscriptions", async () => {
+    serveVarz(varz());
+    const snap = (now: string, n: number): ConnzDto => ({
+      now,
+      numConnections: 2,
+      total: 2,
+      connections: [
+        conn100({ name: "nats-studio", account: "APP", authorizedUser: "app" }),
+        conn(101, { name: "orders-svc", inMsgs: n, subscriptionsList: ["orders.>", "_INBOX.abc.*"] }),
+      ],
+    });
+    let i = 0;
+    api.connz.mockImplementation(async () => (i++ === 0 ? snap("2026-12-09T16:42:15Z", 1000) : snap("2026-12-09T16:42:17Z", 1500)));
+    renderView(<MetricsView />);
+
+    const table = await screen.findByRole("table");
+    // 500 msgs over 2 s of server time.
+    await waitFor(() => expect(within(table).getByText("250")).toBeInTheDocument(), { timeout: 3000 });
+    const rows = within(table).getAllByRole("row");
+    expect(rows[1]).toHaveTextContent("orders-svc");
+    expect(within(table).getByText("You")).toBeInTheDocument();
+    expect(within(table).getByText("APP · app")).toBeInTheDocument();
+
+    fireEvent.click(within(table).getByRole("button", { name: /orders-svc/ }));
+    expect(within(table).getByText("orders.>")).toBeInTheDocument();
+    expect(within(table).getByText("_INBOX.abc.*")).toBeInTheDocument();
+  });
+
+  it("says what to do when nothing answers", async () => {
+    monitorState.isCustom = false;
+    api.varz.mockRejectedValue(new Error("connection refused"));
+    renderView(<MetricsView />);
+
+    expect(await screen.findByText("Nothing answers at http://localhost:8222")).toBeInTheDocument();
+    expect(screen.getByText(/That address is a guess/)).toBeInTheDocument();
+    expect(screen.getByText("connection refused")).toBeInTheDocument();
   });
 });
 

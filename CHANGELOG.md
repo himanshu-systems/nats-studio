@@ -7,6 +7,26 @@ All notable changes to this project are documented here. Format follows
 ## [Unreleased]
 
 ### Added
+- **Publisher shows the message as it will be sent.** Message 1 appears
+  beside the form with its subject, final headers (a Content-Type Studio
+  adds is marked), the body (pretty JSON, or a hex dump for binary formats)
+  and its size against the server's `max_payload`. Copy it as a
+  `nats pub` command.
+- **Publisher checks the subject before sending.** It refuses wildcards,
+  spaces and empty parts with the reason, suggests subjects from your
+  streams, says which stream stores the subject (or that only current
+  subscribers receive it), and warns when your user may not publish there.
+- **Publisher can wait for a stream to store each message**, then shows
+  the stream and sequence numbers (`Stored in ORDERS as #42`), with a link
+  to browse the stream. Each send, failed ones included, stays in a Sent list
+  with its timing and what to do about an error, and can be loaded back into
+  the form. Bursts show progress and can be stopped; Ctrl+Enter sends.
+- **Metrics lists each client with its live traffic**: messages and bytes
+  per second in and out, subscriptions, pending bytes (a warning well before
+  the slow-consumer cut-off) and round trip, busiest first, sortable and
+  filterable. Expand a client for its address, library, TLS, idle time and
+  the subjects it subscribes to. This app's own connection is marked. Pause
+  freezes the page.
 - **Overview says who you are on the server and what you may do.** It asks
   the server (`$SYS.REQ.USER.INFO`, NATS 2.10 and later) and shows the user
   and account, the subjects you may publish and subscribe to (JetStream API
@@ -79,6 +99,25 @@ All notable changes to this project are documented here. Format follows
   pending, queue group and the exact start point.
 
 ### Fixed
+- **Publisher no longer calls valid JSON invalid.** Any template with a
+  `{{placeholder}}` was reported as invalid JSON. The check now reads the
+  template with placeholders as values, gives the line and column of a real
+  mistake (click it to jump there), and catches a placeholder outside quotes
+  that won't fill in as a JSON value, such as a bare `{{uuid}}`.
+- **Publisher fills in placeholders in header values**, so
+  `Nats-Msg-Id: {{uuid}}` sends a new id per message instead of the literal
+  text. A name has one value per message, so a `{{uuid}}` in a header and in
+  the body match. Prettify no longer rounds big numbers.
+- **Publisher templates remember their body format.** A MessagePack,
+  Protobuf or hex template loads back in its format, and Saved Requests
+  sends it encoded as the Publisher would.
+- **Publisher says what it ignores**: placeholders that aren't defined
+  (with a one-click "Add it as a variable"), and header lines without a
+  colon.
+- **Metrics no longer shows another server's numbers as this one's.** When
+  the assumed monitoring URL (host plus port 8222) answers as a different
+  server, its numbers are hidden and the page offers to set the URL; a URL
+  set on purpose is shown with the server it really is.
 - **Overview no longer shows another server's numbers.** The monitoring URL
   is guessed from the server's host with port 8222, so a profile on the
   secured cluster (`127.0.0.1:4223`) showed the dev broker's traffic and

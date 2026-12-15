@@ -14,6 +14,7 @@ import { Select } from "../../components/Select";
 import { ErrorNote } from "../../components/ErrorNote";
 import { useConfirm } from "../../components/ConfirmDialog";
 import { errorMessage, headersToRaw, MessageMeta, parseHeaders, PayloadView, PUBLISH_CONFIRM_MS } from "./message";
+import { buildMessage, DEFAULT_DRAFT, messageValues } from "./publishDraft";
 
 const SAVED_REQUESTS_KEY = ["savedRequests"] as const;
 
@@ -71,6 +72,21 @@ function SavedRequests({ connId }: { connId: string }): JSX.Element {
           timeoutMs: r.timeoutMs,
         });
         setReplies((prev) => ({ ...prev, [r.id]: view }));
+      } else if (r.format) {
+        // Saved from the Publisher: send what it would send as message 1,
+        // placeholders filled in and the body encoded in its format.
+        const m = buildMessage(
+          { ...DEFAULT_DRAFT, subject: r.subject, body: r.payload, headers: headersToRaw(r.headers), format: r.format },
+          messageValues([], 1),
+        );
+        await ipc.pubsub.publish({
+          connectionId: connId,
+          subject: m.subject,
+          payload: m.payload,
+          encoding: m.encoding,
+          headers: m.headers,
+          confirmMs: PUBLISH_CONFIRM_MS,
+        });
       } else {
         await ipc.pubsub.publish({
           connectionId: connId,
