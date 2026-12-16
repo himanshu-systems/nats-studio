@@ -35,6 +35,7 @@ import {
   loginSummary,
   natsContextCommand,
   parseServerList,
+  pastedSecretIssue,
   serverListError,
   usesTls,
 } from "./profileText";
@@ -955,7 +956,7 @@ export function ProfileForm(props: {
         />
         {authKind === "userPassword" && (
           <div className="grid grid-cols-2 gap-3">
-            <Field label="User">
+            <Field label="User" error={pastedSecretIssue(username, "user name")}>
               <input
                 className="field font-mono"
                 value={username}
@@ -965,7 +966,7 @@ export function ProfileForm(props: {
                 autoComplete="off"
               />
             </Field>
-            <Field label="Password">
+            <Field label="Password" error={pastedSecretIssue(password, "password")}>
               <input
                 className="field"
                 type="password"
@@ -978,7 +979,7 @@ export function ProfileForm(props: {
           </div>
         )}
         {authKind === "token" && (
-          <Field label="Token">
+          <Field label="Token" error={pastedSecretIssue(token, "token")}>
             <input
               className="field"
               type="password"

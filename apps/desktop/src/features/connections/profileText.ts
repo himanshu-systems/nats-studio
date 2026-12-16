@@ -143,3 +143,16 @@ export function natsContextCommand(profile: ConnectionProfile): string {
   if (prefix) args.push("--inbox-prefix", shellQuote(prefix));
   return args.join(" ");
 }
+
+/**
+ * Something a paste often brings along that the server will count as part of a
+ * user name, password or token: spaces or a line break at either end, or the
+ * quotes / backticks around it in the message it was copied from.
+ */
+export function pastedSecretIssue(value: string, what: string): string | null {
+  if (value === "") return null;
+  if (/[\r\n]/.test(value)) return `The ${what} contains a line break. It is sent exactly as typed: remove it unless it's really part of the ${what}.`;
+  if (value !== value.trim()) return `The ${what} starts or ends with a space. It is sent exactly as typed: remove the space unless it's really part of the ${what}.`;
+  if (/^([`'"]).+\1$/s.test(value)) return `The ${what} is wrapped in ${value[0]} marks, probably copied along with it. Remove them unless they're really part of the ${what}.`;
+  return null;
+}

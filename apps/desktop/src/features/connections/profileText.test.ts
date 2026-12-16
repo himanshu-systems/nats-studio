@@ -7,6 +7,7 @@ import {
   loginSummary,
   natsContextCommand,
   parseServerList,
+  pastedSecretIssue,
   serverListError,
   serverUrlError,
   usesTls,
@@ -99,5 +100,18 @@ describe("nats CLI command", () => {
   it("makes a file-safe context name", () => {
     expect(contextName("Prod (EU) — read only")).toBe("prod-eu-read-only");
     expect(contextName("!!!")).toBe("nats-studio");
+  });
+});
+
+describe("pastedSecretIssue", () => {
+  it("flags what a paste brings along, and nothing else", () => {
+    expect(pastedSecretIssue("", "password")).toBeNull();
+    expect(pastedSecretIssue("s3cret-Example", "password")).toBeNull();
+    expect(pastedSecretIssue("s3cret-Example ", "password")).toMatch(/starts or ends with a space/);
+    expect(pastedSecretIssue(" s3cret", "password")).toMatch(/space/);
+    expect(pastedSecretIssue("`s3cret-Example`", "password")).toMatch(/wrapped in ` marks/);
+    expect(pastedSecretIssue('"abc"', "token")).toMatch(/wrapped in " marks/);
+    expect(pastedSecretIssue("abc\n", "password")).toMatch(/line break/);
+    expect(pastedSecretIssue("a`b", "password")).toBeNull();
   });
 });
