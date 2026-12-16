@@ -6,6 +6,9 @@ import { ThemeProvider } from "@/lib/theme";
 import { ActiveConnectionProvider } from "@/lib/activeConnection";
 import { ConfirmProvider } from "@/components/ConfirmDialog";
 import "@/index.css";
+import { blockPageZoom } from "@/lib/noZoom";
+
+blockPageZoom();
 
 const queryClient = new QueryClient({
   defaultOptions: {

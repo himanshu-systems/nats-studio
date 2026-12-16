@@ -2498,6 +2498,7 @@ name = "nats-studio"
 version = "0.4.0"
 dependencies = [
  "anyhow",
+ "gtk",
  "ns-connection",
  "ns-core",
  "ns-event",
@@ -2519,6 +2520,7 @@ dependencies = [
  "tauri-plugin-updater",
  "tokio",
  "tracing",
+ "webkit2gtk",
 ]
 
 [[package]]

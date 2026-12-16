@@ -14,6 +14,36 @@ mod state;
 
 use tauri::Manager;
 
+/// A desktop app doesn't zoom like a web page. WebKitGTK zooms on a touchpad
+/// pinch and on Ctrl+scroll by itself, before the page sees anything, so stop
+/// those events at the widget, and put the zoom back if anything else changes it.
+/// (Ctrl +/-/0 are handled in the page, for every platform.)
+#[cfg(target_os = "linux")]
+fn no_page_zoom(webview: &webkit2gtk::WebView) {
+    use gtk::gdk::{EventType, ModifierType};
+    use gtk::glib::Propagation;
+    use gtk::prelude::WidgetExt;
+    use webkit2gtk::WebViewExt;
+
+    // `event` runs before the view's own handler, and returning Stop ends it there.
+    webview.connect_event(|_, event| {
+        let ctrl_scroll = event.event_type() == EventType::Scroll
+            && event
+                .state()
+                .is_some_and(|s| s.contains(ModifierType::CONTROL_MASK));
+        if event.event_type() == EventType::TouchpadPinch || ctrl_scroll {
+            Propagation::Stop
+        } else {
+            Propagation::Proceed
+        }
+    });
+    webview.connect_zoom_level_notify(|view| {
+        if (view.zoom_level() - 1.0).abs() > f64::EPSILON {
+            view.set_zoom_level(1.0);
+        }
+    });
+}
+
 fn main() {
     // reqwest 0.13 / rustls 0.23 require a process-wide crypto provider to be
     // installed before any TLS client is built (ADR-0004 mandates ring). Do this
@@ -42,6 +72,7 @@ fn main() {
             #[cfg(target_os = "linux")]
             if let Some(window) = app.get_webview_window("main") {
                 window.set_decorations(false)?;
+                window.with_webview(|webview| no_page_zoom(&webview.inner()))?;
             }
 
             // Composition root: build the service registry (opens the DB, etc.).

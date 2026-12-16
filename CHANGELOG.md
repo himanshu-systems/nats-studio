@@ -110,6 +110,11 @@ All notable changes to this project are documented here. Format follows
   pending, queue group and the exact start point.
 
 ### Fixed
+
+- **The app no longer zooms like a web page.** Ctrl/⌘ with + - 0,
+  Ctrl+scroll and touchpad or touch-screen pinch used to zoom the whole window
+  (on Linux, WebKitGTK did it before the page could stop it). The app now
+  stays at 100%.
 - **Publisher no longer calls valid JSON invalid.** Any template with a
   `{{placeholder}}` was reported as invalid JSON. The check now reads the
   template with placeholders as values, gives the line and column of a real
