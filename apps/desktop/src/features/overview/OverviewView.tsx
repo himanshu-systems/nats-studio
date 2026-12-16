@@ -30,6 +30,7 @@ import { Badge, Button, EmptyState, statusMeta, cx } from "../../components/ui";
 import { Icon } from "../../components/Icon";
 import { InfoTip } from "../../components/InfoTip";
 import { LineChart } from "../../components/Chart";
+import { AccessTry } from "./AccessTry";
 
 /** What the monitoring endpoint says about the server we're connected to. */
 type Monitor =
@@ -194,7 +195,7 @@ function Dashboard({ summary }: { summary: ConnectionSummary }): JSX.Element {
       </header>
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
-        <IdentityPanel identity={identity.data} loading={identity.isLoading} error={identity.error} />
+        <IdentityPanel connId={connId} identity={identity.data} loading={identity.isLoading} error={identity.error} />
         <section className="space-y-4">
           <h3 className="text-sm font-semibold text-content">Health</h3>
           <ul className="space-y-4">
@@ -290,7 +291,7 @@ function Dashboard({ summary }: { summary: ConnectionSummary }): JSX.Element {
 
 // --- identity -------------------------------------------------------------------
 
-function IdentityPanel(props: { identity?: SessionIdentityDto; loading: boolean; error: unknown }): JSX.Element {
+function IdentityPanel(props: { connId: string; identity?: SessionIdentityDto; loading: boolean; error: unknown }): JSX.Element {
   const me = props.identity;
   return (
     <section aria-label="Who you are" className="rounded-xl border border-border bg-surface p-5 shadow-panel">
@@ -306,6 +307,11 @@ function IdentityPanel(props: { identity?: SessionIdentityDto; loading: boolean;
         </div>
       ) : (
         <Identity me={me} />
+      )}
+      {!props.loading && (
+        <div className="mt-5">
+          <AccessTry key={props.connId} connId={props.connId} me={props.error ? undefined : me} />
+        </div>
       )}
     </section>
   );

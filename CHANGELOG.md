@@ -7,6 +7,17 @@ All notable changes to this project are documented here. Format follows
 ## [Unreleased]
 
 ### Added
+
+- **Overview: try your access on the server.** Enter a subject and press
+  Try subscribing or Try publishing: the app really does it and shows what the
+  server answered, next to what your permissions predicted ("Refused, as your
+  permissions say"). A subscription only counts when the whole of it is
+  inside an allowed subject, as the server checks it. The publish try sends one
+  empty message marked with the header `Nats-Studio-Check: access`.
+- **"What is this?" on every page.** A button in the top bar opens a short
+  guide to the page in front: what it's for, when to use it, a first thing to
+  try step by step, and the NATS words it uses, explained the same way
+  everywhere.
 - **Publisher shows the message as it will be sent.** Message 1 appears
   beside the form with its subject, final headers (a Content-Type Studio
   adds is marked), the body (pretty JSON, or a hex dump for binary formats)
