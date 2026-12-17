@@ -13,23 +13,28 @@
 //! connect, secrets are materialized back into a [`ConnectSpec`].
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use ns_core::{
-    Clock, ConnectSpec, ConnectionId, ConnectionProfileRepo, CoreError, DomainError, ErrorCode,
-    Event, EventPublisher, NatsClient, NatsClientFactory, NatsClientProvider, ResolvedAuth,
-    ResolvedTls, SecretStore, SecretString,
+    ClientEvent, Clock, ConnectSpec, ConnectionId, ConnectionProfileRepo, CoreError, DomainError,
+    ErrorCode, Event, EventPublisher, NatsClient, NatsClientFactory, NatsClientProvider,
+    OutgoingMessage, ResolvedAuth, ResolvedTls, SecretStore, SecretString,
 };
 use ns_types::{
     ConnectionAuth, ConnectionProfile, ConnectionProfileInput, ConnectionStatus,
     ConnectionStatusDto, ConnectionSummary, CredsAuth, EventPayload, JwtAuth, NKeyAuth,
-    ServerInfoDto, ServerInfoUpdatedDto, TlsConfig, TokenAuth, UserPasswordAuth,
+    PermissionViolationDto, ServerInfoDto, ServerInfoUpdatedDto, SessionIdentityDto, TlsConfig,
+    TokenAuth, UserPasswordAuth,
 };
-use tokio::sync::RwLock;
+use tokio::sync::{broadcast, RwLock};
 
 use crate::error::ConnectionError;
+use crate::identity::{self, USER_INFO_SUBJECT};
+
+/// How long to wait for the server to say who a connection is (ADR-0023 §2.1).
+const IDENTITY_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// Live state of one connection in the registry.
 struct ConnectionHandle {
@@ -74,6 +79,31 @@ fn secret_key(profile_id: &str, field: &str) -> String {
 /// Secret field names stored per profile.
 const SECRET_FIELDS: [&str; 4] = ["password", "token", "nkey_seed", "jwt_seed"];
 
+/// An inbox prefix must be plain subject tokens: no wildcards or whitespace,
+/// no empty tokens, and not a `$` system subject. Blank means "default".
+fn validate_inbox_prefix(prefix: Option<&str>) -> Result<(), ConnectionError> {
+    let Some(prefix) = prefix.map(str::trim).filter(|p| !p.is_empty()) else {
+        return Ok(());
+    };
+    let problem = if prefix.chars().any(char::is_whitespace) {
+        Some("no spaces")
+    } else if prefix.contains(['*', '>']) {
+        Some("no wildcards")
+    } else if prefix.starts_with('$') {
+        Some("it can't start with $")
+    } else if prefix.split('.').any(str::is_empty) {
+        Some("no empty tokens")
+    } else {
+        None
+    };
+    match problem {
+        Some(problem) => Err(ConnectionError::Invalid(format!(
+            "inbox prefix \"{prefix}\": {problem}"
+        ))),
+        None => Ok(()),
+    }
+}
+
 impl ConnectionService {
     #[must_use]
     pub fn new(
@@ -110,6 +140,7 @@ impl ConnectionService {
         &self,
         input: ConnectionProfileInput,
     ) -> Result<ConnectionProfile, ConnectionError> {
+        validate_inbox_prefix(input.options.inbox_prefix.as_deref())?;
         let id = ConnectionId::new().to_string();
         let auth = self.stash_secrets(&id, &input.auth).await?;
         let profile = ConnectionProfile {
@@ -132,6 +163,7 @@ impl ConnectionService {
         if self.repo.get(&profile.id).await?.is_none() {
             return Err(ConnectionError::ProfileNotFound(profile.id));
         }
+        validate_inbox_prefix(profile.options.inbox_prefix.as_deref())?;
         let auth = self.stash_secrets(&profile.id, &profile.auth).await?;
         let updated = ConnectionProfile { auth, ..profile };
         self.repo.upsert(&updated).await?;
@@ -168,6 +200,13 @@ impl ConnectionService {
             connect_timeout: Duration::from_millis(profile.options.connect_timeout_ms),
             ping_interval: Duration::from_millis(profile.options.ping_interval_ms),
             no_echo: profile.options.no_echo,
+            inbox_prefix: profile
+                .options
+                .inbox_prefix
+                .as_deref()
+                .map(str::trim)
+                .filter(|p| !p.is_empty())
+                .map(str::to_owned),
         };
 
         let conn_id = ConnectionId::new();
@@ -189,6 +228,9 @@ impl ConnectionService {
         match self.factory.connect(&spec).await {
             Ok(client) => {
                 let info = client.server_info().await;
+                if let Some(events) = client.events() {
+                    self.spawn_event_watch(&conn_id, Arc::downgrade(&client), events);
+                }
                 let summary = {
                     let mut map = self.connections.write().await;
                     let handle = map
@@ -270,6 +312,42 @@ impl ConnectionService {
             handle.rtt_ms = Some(micros / 1000);
         }
         Ok(micros)
+    }
+
+    /// Who the server says this connection is, and what its permissions allow
+    /// (ADR-0023 §2.1). A server that won't or can't say gives an `unknown`
+    /// identity with the reason, not an error.
+    pub async fn identity(
+        &self,
+        connection_id: &str,
+    ) -> Result<SessionIdentityDto, ConnectionError> {
+        let conn_id = parse_conn_id(connection_id)?;
+        let (client, profile_id) = {
+            let map = self.connections.read().await;
+            let handle = map
+                .get(&conn_id)
+                .ok_or_else(|| ConnectionError::ConnectionNotFound(connection_id.to_owned()))?;
+            let client = handle
+                .client
+                .clone()
+                .ok_or_else(|| ConnectionError::ConnectionNotFound(connection_id.to_owned()))?;
+            (client, handle.profile_id.clone())
+        };
+        // Replies arrive under the profile's inbox prefix: the "replies" check
+        // must look there.
+        let inbox_prefix = self
+            .repo
+            .get(&profile_id)
+            .await?
+            .and_then(|p| p.options.inbox_prefix)
+            .map(|p| p.trim().to_owned())
+            .filter(|p| !p.is_empty())
+            .unwrap_or_else(|| "_INBOX".to_owned());
+        let request = OutgoingMessage::new(USER_INFO_SUBJECT, Vec::new());
+        Ok(match client.request(request, IDENTITY_TIMEOUT).await {
+            Ok(reply) => identity::from_user_info(&reply.payload, &inbox_prefix),
+            Err(err) => identity::from_request_error(&err),
+        })
     }
 
     // --- helpers ----------------------------------------------------------
@@ -370,6 +448,38 @@ impl ConnectionService {
             .ok_or_else(|| ConnectionError::MissingSecret(field.to_owned()))
     }
 
+    /// Follow a live client's events for as long as the connection is in the
+    /// registry: async-nats reconnects by itself, and this keeps the status and
+    /// server info honest while it does (ADR-0023 §2.5). Holds the client weakly
+    /// so a disconnect still closes it.
+    fn spawn_event_watch(
+        &self,
+        conn_id: &ConnectionId,
+        client: Weak<dyn NatsClient>,
+        mut events: broadcast::Receiver<ClientEvent>,
+    ) {
+        let watch = EventWatch {
+            conn_id: conn_id.clone(),
+            client,
+            connections: Arc::clone(&self.connections),
+            events: Arc::clone(&self.events),
+            clock: Arc::clone(&self.clock),
+        };
+        tokio::spawn(async move {
+            loop {
+                let event = match events.recv().await {
+                    Ok(event) => event,
+                    // Dropped events: the next one still carries the current state.
+                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(broadcast::error::RecvError::Closed) => break,
+                };
+                if !watch.apply(event).await {
+                    break;
+                }
+            }
+        });
+    }
+
     fn emit_status(
         &self,
         conn_id: &ConnectionId,
@@ -398,6 +508,112 @@ impl ConnectionService {
         self.events.publish(Event::new(
             payload,
             Some(conn_id.to_string()),
+            self.clock.now(),
+        ));
+    }
+}
+
+/// What one connection's event watcher needs from the service.
+struct EventWatch {
+    conn_id: ConnectionId,
+    client: Weak<dyn NatsClient>,
+    connections: Arc<RwLock<HashMap<ConnectionId, ConnectionHandle>>>,
+    events: Arc<dyn EventPublisher>,
+    clock: Arc<dyn Clock>,
+}
+
+impl EventWatch {
+    /// Apply one client event; false once the connection is gone.
+    async fn apply(&self, event: ClientEvent) -> bool {
+        let Some(client) = self.client.upgrade() else {
+            return false;
+        };
+        match event {
+            ClientEvent::Connected => {
+                let info = client.server_info().await;
+                if let Some(si) = info.clone() {
+                    self.publish(EventPayload::ServerInfoUpdated(ServerInfoUpdatedDto {
+                        connection_id: self.conn_id.to_string(),
+                        server_info: si,
+                    }));
+                }
+                self.set_status(ConnectionStatus::Connected, None, info)
+                    .await
+            }
+            ClientEvent::Disconnected => {
+                self.set_status(ConnectionStatus::Reconnecting, None, None)
+                    .await
+            }
+            ClientEvent::AuthorizationViolation => {
+                self.set_status(
+                    ConnectionStatus::Failed,
+                    Some("the server rejected the credentials".to_owned()),
+                    None,
+                )
+                .await
+            }
+            ClientEvent::Closed => {
+                // A user disconnect removes the handle first, so a handle still
+                // present means the client gave up on its own.
+                self.set_status(
+                    ConnectionStatus::Failed,
+                    Some("the connection was closed".to_owned()),
+                    None,
+                )
+                .await;
+                false
+            }
+            ClientEvent::PermissionViolation(v) => {
+                self.publish(EventPayload::PermissionViolation(PermissionViolationDto {
+                    connection_id: self.conn_id.to_string(),
+                    operation: v.operation,
+                    subject: v.subject,
+                    queue: v.queue,
+                    attributed: v.attributed,
+                }));
+                true
+            }
+            ClientEvent::LameDuckMode
+            | ClientEvent::SlowConsumer(_)
+            | ClientEvent::ServerError(_)
+            | ClientEvent::ClientError(_) => true,
+        }
+    }
+
+    /// Record and announce a status change; false if the connection is gone.
+    async fn set_status(
+        &self,
+        status: ConnectionStatus,
+        last_error: Option<String>,
+        server_info: Option<ServerInfoDto>,
+    ) -> bool {
+        {
+            let mut map = self.connections.write().await;
+            let Some(handle) = map.get_mut(&self.conn_id) else {
+                return false;
+            };
+            if handle.status == status && handle.last_error == last_error {
+                return true;
+            }
+            handle.status = status;
+            handle.last_error.clone_from(&last_error);
+            if server_info.is_some() {
+                handle.server_info = server_info;
+            }
+        }
+        self.publish(EventPayload::ConnectionStatusChanged(ConnectionStatusDto {
+            connection_id: self.conn_id.to_string(),
+            status,
+            last_error,
+            rtt_ms: None,
+        }));
+        true
+    }
+
+    fn publish(&self, payload: EventPayload) {
+        self.events.publish(Event::new(
+            payload,
+            Some(self.conn_id.to_string()),
             self.clock.now(),
         ));
     }
@@ -504,9 +720,15 @@ mod tests {
         }
     }
 
-    struct MockClient;
+    /// `events`: when set, the client reports events sent on it.
+    struct MockClient {
+        events: Option<broadcast::Sender<ClientEvent>>,
+    }
     #[async_trait]
     impl NatsClient for MockClient {
+        fn events(&self) -> Option<broadcast::Receiver<ClientEvent>> {
+            self.events.as_ref().map(broadcast::Sender::subscribe)
+        }
         async fn server_info(&self) -> Option<ServerInfoDto> {
             Some(ServerInfoDto {
                 server_id: "NATEST".into(),
@@ -553,6 +775,7 @@ mod tests {
 
     struct MockFactory {
         fail: bool,
+        events: Option<broadcast::Sender<ClientEvent>>,
     }
     #[async_trait]
     impl NatsClientFactory for MockFactory {
@@ -564,7 +787,9 @@ mod tests {
                     true,
                 ))
             } else {
-                Ok(Arc::new(MockClient))
+                Ok(Arc::new(MockClient {
+                    events: self.events.clone(),
+                }))
             }
         }
     }
@@ -616,13 +841,28 @@ mod tests {
         Arc<MockRepo>,
         Arc<CapturingPublisher>,
     ) {
+        service_with(fail, None)
+    }
+
+    fn service_with(
+        fail: bool,
+        client_events: Option<broadcast::Sender<ClientEvent>>,
+    ) -> (
+        ConnectionService,
+        Arc<MockSecrets>,
+        Arc<MockRepo>,
+        Arc<CapturingPublisher>,
+    ) {
         let repo = Arc::new(MockRepo::default());
         let secrets = Arc::new(MockSecrets::default());
         let events = Arc::new(CapturingPublisher::default());
         let svc = ConnectionService::new(
             repo.clone(),
             secrets.clone(),
-            Arc::new(MockFactory { fail }),
+            Arc::new(MockFactory {
+                fail,
+                events: client_events,
+            }),
             events.clone(),
             Arc::new(FixedClock),
         );
@@ -645,6 +885,7 @@ mod tests {
                 connect_timeout_ms: 5000,
                 ping_interval_ms: 30000,
                 no_echo: false,
+                inbox_prefix: None,
             },
         }
     }
@@ -684,6 +925,85 @@ mod tests {
         );
         assert_eq!(events.server_info_count(), 1);
         assert_eq!(svc.list_connections().await.len(), 1);
+    }
+
+    #[test]
+    fn inbox_prefix_validation() {
+        assert!(validate_inbox_prefix(None).is_ok());
+        assert!(validate_inbox_prefix(Some("  ")).is_ok());
+        assert!(validate_inbox_prefix(Some("_INBOX_team")).is_ok());
+        assert!(validate_inbox_prefix(Some("_INBOX.team")).is_ok());
+        for bad in ["_INBOX.*", "a.>", "$SYS", "a..b", ".a", "a b"] {
+            assert!(validate_inbox_prefix(Some(bad)).is_err(), "{bad}");
+        }
+    }
+
+    /// async-nats reconnects by itself; its events must show in the status
+    /// (ADR-0023 §2.5), and refusals must reach the UI as their own event.
+    #[tokio::test]
+    async fn client_events_drive_status_and_report_violations() {
+        let (tx, _) = broadcast::channel(16);
+        let (svc, _, _, events) = service_with(false, Some(tx.clone()));
+        let profile = svc.create_profile(user_pass_input()).await.unwrap();
+        let summary = svc.connect(&profile.id).await.unwrap();
+        let id = summary.connection_id;
+        let settle = || tokio::time::sleep(Duration::from_millis(20));
+
+        tx.send(ClientEvent::Disconnected).unwrap();
+        settle().await;
+        assert_eq!(
+            svc.get_status(&id).await.unwrap().status,
+            ConnectionStatus::Reconnecting
+        );
+
+        tx.send(ClientEvent::Connected).unwrap();
+        settle().await;
+        assert_eq!(
+            svc.get_status(&id).await.unwrap().status,
+            ConnectionStatus::Connected
+        );
+        assert_eq!(
+            events.server_info_count(),
+            2,
+            "server info refreshed on reconnect"
+        );
+
+        tx.send(ClientEvent::PermissionViolation(
+            ns_core::PermissionViolation {
+                operation: ns_types::PermissionOperation::Publish,
+                subject: "secret.x".into(),
+                queue: None,
+                attributed: false,
+            },
+        ))
+        .unwrap();
+        tx.send(ClientEvent::AuthorizationViolation).unwrap();
+        settle().await;
+        let failed = svc.get_status(&id).await.unwrap();
+        assert_eq!(failed.status, ConnectionStatus::Failed);
+        assert!(failed
+            .last_error
+            .unwrap()
+            .contains("rejected the credentials"));
+
+        assert_eq!(
+            events.statuses(),
+            vec![
+                ConnectionStatus::Connecting,
+                ConnectionStatus::Connected,
+                ConnectionStatus::Reconnecting,
+                ConnectionStatus::Connected,
+                ConnectionStatus::Failed,
+            ]
+        );
+        let violations = events
+            .events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|e| matches!(&e.payload, EventPayload::PermissionViolation(v) if v.subject == "secret.x"))
+            .count();
+        assert_eq!(violations, 1);
     }
 
     #[tokio::test]

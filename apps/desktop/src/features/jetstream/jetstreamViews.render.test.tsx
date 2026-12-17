@@ -9,6 +9,9 @@ const api = vi.hoisted(() => ({
   listStreams: vi.fn(),
   listConsumers: vi.fn(),
   createStream: vi.fn(),
+  updateStream: vi.fn(),
+  updateConsumer: vi.fn(),
+  fetchMessages: vi.fn(),
   deleteStream: vi.fn(),
   deleteConsumer: vi.fn(),
 }));
@@ -25,6 +28,7 @@ import { useUiStore } from "../../lib/uiStore";
 import { ConfirmProvider } from "../../components/ConfirmDialog";
 import { StreamsView } from "./StreamsView";
 import { ConsumersView } from "./ConsumersView";
+import { ConsumerLabView } from "./ConsumerLabView";
 
 function stream(name: string, over: Partial<StreamInfoDto["state"]> = {}, subjects = [`${name.toLowerCase()}.>`]): StreamInfoDto {
   return {
@@ -73,7 +77,7 @@ function renderView(view: JSX.Element): void {
 beforeEach(() => {
   vi.clearAllMocks();
   window.innerWidth = 1400;
-  useUiStore.setState({ view: "streams", jsTarget: null, tailSubject: null });
+  useUiStore.setState({ view: "streams", jsTarget: null, tailSubject: null, tailQueueGroup: null });
   api.listStreams.mockResolvedValue({ streams: [stream("ORDERS", { messages: 1_204_511 }), stream("AUDIT", { messages: 9 })] });
   api.listConsumers.mockImplementation(async ({ streamName }: { streamName: string }) => ({
     consumers:
@@ -148,6 +152,80 @@ describe("Streams view", () => {
   });
 });
 
+describe("Editing a stream", () => {
+  it("prefills exact values, locks what can't change and saves only real changes", async () => {
+    const user = userEvent.setup();
+    api.updateStream.mockImplementation(async ({ config }) => ({ ...stream("ORDERS"), config }));
+    renderView(<StreamsView />);
+    await user.click(await screen.findByText("ORDERS"));
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    const drawer = screen.getByRole("dialog", { name: "Edit stream ORDERS" });
+
+    expect(within(drawer).getByPlaceholderText("ORDERS")).toHaveValue("ORDERS");
+    expect(within(drawer).getByPlaceholderText("ORDERS")).toHaveAttribute("readonly");
+    expect(within(drawer).getByRole("button", { name: /^Storage/ })).toBeDisabled();
+    expect(within(drawer).getByPlaceholderText("10GiB")).toHaveValue("1GiB");
+    expect(within(drawer).getByPlaceholderText("7d")).toHaveValue("7d");
+    expect(within(drawer).getByRole("button", { name: "No changes" })).toBeDisabled();
+
+    await user.type(within(drawer).getByPlaceholderText("1_000_000"), "1000");
+    expect(within(drawer).getByText(/the oldest 1,203,511 will be deleted/)).toBeInTheDocument();
+    await user.click(within(drawer).getByRole("button", { name: "Save 1 change" }));
+
+    await waitFor(() => expect(api.updateStream).toHaveBeenCalledOnce());
+    expect(api.createStream).not.toHaveBeenCalled();
+    expect(api.updateStream.mock.calls[0]![0].config).toMatchObject({
+      name: "ORDERS",
+      maxMessages: 1000,
+      maxBytes: 1024 ** 3,
+      maxAgeMs: 7 * 86_400_000,
+    });
+  });
+});
+
+describe("Editing a consumer", () => {
+  it("locks policies, prefills limits and sends the unchanged immutables back", async () => {
+    const user = userEvent.setup();
+    api.listConsumers.mockImplementation(async ({ streamName }: { streamName: string }) => ({
+      consumers:
+        streamName === "ORDERS"
+          ? [consumer("worker", "ORDERS", { maxDeliver: 3, ackWaitSeconds: 30, maxAckPending: 1000, deliverPolicy: "byStartSequence", optStartSeq: 42 })]
+          : [],
+    }));
+    api.updateConsumer.mockImplementation(async ({ config }) => consumer(config.durableName, "ORDERS"));
+    renderView(<ConsumersView />);
+    await screen.findByRole("table");
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    const drawer = screen.getByRole("dialog", { name: "Edit consumer worker" });
+
+    expect(within(drawer).getByPlaceholderText("worker")).toHaveAttribute("readonly");
+    expect(within(drawer).getByRole("button", { name: /^Ack policy/ })).toBeDisabled();
+    expect(within(drawer).getByPlaceholderText("233")).toHaveValue("42");
+    expect(within(drawer).getByPlaceholderText("5")).toHaveValue("3");
+    expect(within(drawer).getByPlaceholderText("30s")).toHaveValue("30s");
+
+    await user.clear(within(drawer).getByPlaceholderText("5"));
+    await user.type(within(drawer).getByPlaceholderText("5"), "10");
+    await user.type(within(drawer).getByPlaceholderText("orders.eu.>"), "orders.eu.>");
+    await user.click(within(drawer).getByRole("button", { name: "Save 2 changes" }));
+
+    await waitFor(() => expect(api.updateConsumer).toHaveBeenCalledOnce());
+    expect(api.updateConsumer.mock.calls[0]![0]).toMatchObject({
+      streamName: "ORDERS",
+      config: {
+        durableName: "worker",
+        ackPolicy: "explicit",
+        deliverPolicy: "byStartSequence",
+        optStartSeq: 42,
+        maxDeliver: 10,
+        ackWaitSeconds: 30,
+        maxAckPending: 1000,
+        filterSubject: "orders.eu.>",
+      },
+    });
+  });
+});
+
 describe("Consumers view", () => {
   it("puts consumers needing attention first and explains why", async () => {
     useUiStore.setState({ view: "consumers" });
@@ -188,5 +266,82 @@ describe("Consumers view", () => {
     await waitFor(() => expect(within(table).getAllByRole("row")).toHaveLength(2));
     expect(within(table).getByText("tap")).toBeInTheDocument();
     expect(useUiStore.getState().jsTarget).toBeNull();
+  });
+});
+
+describe("Consumer Lab", () => {
+  it("explains a fetch that returns nothing because max ack pending is full", async () => {
+    const user = userEvent.setup();
+    api.listConsumers.mockImplementation(async ({ streamName }: { streamName: string }) => ({
+      consumers:
+        streamName === "ORDERS"
+          ? [consumer("puller", "AUDIT", { numPending: 15, numAckPending: 5, maxAckPending: 5, ackWaitSeconds: 30 })]
+          : [],
+    }));
+    api.fetchMessages.mockResolvedValue({ messages: [] });
+    renderView(<ConsumerLabView />);
+    await user.click(await screen.findByRole("button", { name: "Fetch" }));
+    expect(await screen.findByText(/Delivery paused: 5 of 5 allowed messages are waiting for an ack/)).toBeInTheDocument();
+    expect(screen.getByText(/15 more are queued/)).toBeInTheDocument();
+  });
+
+  it("acks every fetched message at once", async () => {
+    const user = userEvent.setup();
+    api.listConsumers.mockImplementation(async ({ streamName }: { streamName: string }) => ({
+      consumers: streamName === "ORDERS" ? [consumer("puller", "AUDIT", { numPending: 2 })] : [],
+    }));
+    const msg = (seq: number) => ({ streamSeq: seq, numDelivered: 1, subject: "audit.x", payloadBase64: btoa("hi"), size: 2, ackSubject: `$JS.ACK.${seq}`, headers: [] });
+    api.fetchMessages.mockResolvedValue({ messages: [msg(1), msg(2)] });
+    const publish = vi.spyOn((await import("@bindings")).ipc.pubsub, "publish").mockResolvedValue(undefined as never);
+    renderView(<ConsumerLabView />);
+    await user.click(await screen.findByRole("button", { name: "Fetch" }));
+    await user.click(await screen.findByRole("button", { name: "Ack all (2)" }));
+    await waitFor(() => expect(within(screen.getByRole("listbox", { name: "Fetched messages" })).getAllByText("Acked")).toHaveLength(2));
+    expect(publish.mock.calls.map((c) => c[0].subject)).toEqual(["$JS.ACK.1", "$JS.ACK.2"]);
+  });
+
+  it("shows the selected message beside a compact list, and moves on after a decision", async () => {
+    const user = userEvent.setup();
+    api.listConsumers.mockImplementation(async ({ streamName }: { streamName: string }) => ({
+      consumers: streamName === "ORDERS" ? [consumer("puller", "AUDIT", { numPending: 3 })] : [],
+    }));
+    const msg = (seq: number) => ({ streamSeq: seq, numDelivered: 1, subject: `audit.m${seq}`, payloadBase64: btoa(`payload-${seq}`), size: 9, ackSubject: `$JS.ACK.${seq}`, headers: [] });
+    api.fetchMessages.mockResolvedValue({ messages: [msg(1), msg(2), msg(3)] });
+    const publish = vi.spyOn((await import("@bindings")).ipc.pubsub, "publish").mockResolvedValue(undefined as never);
+    renderView(<ConsumerLabView />);
+    await user.click(await screen.findByRole("button", { name: "Fetch" }));
+    const list = await screen.findByRole("listbox", { name: "Fetched messages" });
+    const options = within(list).getAllByRole("option");
+    expect(options).toHaveLength(3);
+    expect(options[0]).toHaveAttribute("aria-selected", "true");
+
+    // Picking a row shows it in the detail pane.
+    await user.click(options[1]!);
+    expect(options[1]).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("payload-2", { selector: "pre, pre *" })).toBeInTheDocument();
+
+    // Acking it moves the selection to the next undecided message.
+    await user.click(screen.getByRole("button", { name: "Ack" }));
+    await waitFor(() => expect(options[2]).toHaveAttribute("aria-selected", "true"));
+    expect(publish.mock.calls.map((c) => [c[0].subject, c[0].payload])).toEqual([["$JS.ACK.2", "+ACK"]]);
+
+    // Keyboard: up twice to message 1, then N naks it.
+    list.focus();
+    await user.keyboard("{ArrowUp}{ArrowUp}n");
+    await waitFor(() => expect(publish).toHaveBeenCalledWith(expect.objectContaining({ subject: "$JS.ACK.1", payload: "-NAK" })));
+  });
+
+  it("opens a push consumer with a queue group in Live Tail with that group", async () => {
+    const user = userEvent.setup();
+    api.listConsumers.mockImplementation(async ({ streamName }: { streamName: string }) => ({
+      consumers:
+        streamName === "ORDERS"
+          ? [consumer("tap", "AUDIT", { isPull: false, deliverSubject: "audit.tap", deliverGroup: "workers" })]
+          : [],
+    }));
+    renderView(<ConsumerLabView />);
+    expect(await screen.findByText(/delivers only to the queue group/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Watch “audit.tap” in Live Tail/ }));
+    expect(useUiStore.getState()).toMatchObject({ view: "livetail", tailSubject: "audit.tap", tailQueueGroup: "workers" });
   });
 });

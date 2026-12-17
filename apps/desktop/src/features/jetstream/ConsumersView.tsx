@@ -11,8 +11,17 @@ import { Select } from "../../components/Select";
 import { useConfirm } from "../../components/ConfirmDialog";
 import { errorMessage } from "../messaging/message";
 import { fmtCount, parseCount, parseDuration } from "./jsFormat";
-import { cliRecipe, consumerApiConfig, consumerConfigApi, consumerHealth, type HealthLevel } from "./jsModel";
 import {
+  cliRecipe,
+  consumerApiConfig,
+  consumerConfigApi,
+  consumerEditDiff,
+  consumerHealth,
+  consumerToConfig,
+  type HealthLevel,
+} from "./jsModel";
+import {
+  ChangePreview,
   CodeBlock,
   CopyButton,
   DetailSection,
@@ -20,6 +29,7 @@ import {
   Field,
   HealthDot,
   KV,
+  LOCKED_HINT,
   moveSelection,
   SortHeader,
   sortRows,
@@ -114,6 +124,7 @@ function Consumers({ connId }: { connId: string }): JSX.Element {
   const [sort, setSort] = useState<Sort<Col>>({ key: "health", dir: "asc" });
   const [selected, setSelected] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<Row | null>(null);
   useJsTarget("consumers", (t) => {
     setStreamFilter(t.stream);
     setSelected(t.consumer ? `${t.stream}::${t.consumer}` : null);
@@ -153,6 +164,7 @@ function Consumers({ connId }: { connId: string }): JSX.Element {
   const current = rows.find((r) => r.key === selected) ?? rows[0] ?? null;
   const issues = allRows.filter((r) => r.health.level === "warn").length;
   const streamOf = (name: string): StreamInfoDto | undefined => streamList.find((s) => s.config.name === name);
+  const streamOptions = streamList.map((s) => ({ name: s.config.name, retention: s.config.retention, subjects: s.config.subjects }));
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -288,6 +300,7 @@ function Consumers({ connId }: { connId: string }): JSX.Element {
               key={current.key}
               row={current}
               streamInfo={streamOf(current.stream)}
+              onEdit={() => setEditing(current)}
               onDelete={() => askDelete(current.stream, current.info)}
             />
           ) : (
@@ -297,15 +310,28 @@ function Consumers({ connId }: { connId: string }): JSX.Element {
       )}
 
       <Drawer title="New consumer" open={creating} onClose={() => setCreating(false)}>
-        <CreateConsumerForm
+        <ConsumerForm
           connId={connId}
           initialStream={streamFilter !== ALL ? streamFilter : current?.stream}
-          streams={streamList.map((s) => ({ name: s.config.name, retention: s.config.retention, subjects: s.config.subjects }))}
-          onCreated={(stream, name) => {
+          streams={streamOptions}
+          onSaved={(stream, name) => {
             setCreating(false);
             setSelected(`${stream}::${name}`);
           }}
         />
+      </Drawer>
+
+      <Drawer title={`Edit consumer ${editing?.info.name ?? ""}`} open={editing !== null} onClose={() => setEditing(null)}>
+        {editing && (
+          <ConsumerForm
+            key={editing.key}
+            connId={connId}
+            initialStream={editing.stream}
+            streams={streamOptions}
+            editing={editing.info}
+            onSaved={() => setEditing(null)}
+          />
+        )}
       </Drawer>
     </div>
   );
@@ -332,7 +358,7 @@ const HEALTH_BANNER: Record<HealthLevel, string> = {
   warn: "border-warning/30 bg-warning/10",
 };
 
-function ConsumerDetail(props: { row: Row; streamInfo?: StreamInfoDto; onDelete: () => void }): JSX.Element {
+function ConsumerDetail(props: { row: Row; streamInfo?: StreamInfoDto; onEdit: () => void; onDelete: () => void }): JSX.Element {
   const { info, stream, health } = props.row;
   const openJetStream = useUiStore((s) => s.openJetStream);
   const openLiveTail = useUiStore((s) => s.openLiveTail);
@@ -374,7 +400,7 @@ function ConsumerDetail(props: { row: Row; streamInfo?: StreamInfoDto; onDelete:
             </Button>
           ) : (
             info.deliverSubject && (
-              <Button size="sm" variant="outline" icon="signal" onClick={() => openLiveTail(info.deliverSubject!)}>
+              <Button size="sm" variant="outline" icon="signal" onClick={() => openLiveTail(info.deliverSubject!, info.deliverGroup)}>
                 Watch in Live Tail
               </Button>
             )
@@ -382,9 +408,16 @@ function ConsumerDetail(props: { row: Row; streamInfo?: StreamInfoDto; onDelete:
           <Button size="sm" variant="outline" icon="database" onClick={() => openJetStream({ view: "streams", stream })}>
             View stream
           </Button>
-          <Button size="sm" variant="danger" icon="x" className="ml-auto" onClick={props.onDelete}>
-            Delete
-          </Button>
+          <div className="ml-auto flex gap-1.5">
+            {info.durableName && (
+              <Button size="sm" variant="outline" icon="pencil" onClick={props.onEdit}>
+                Edit
+              </Button>
+            )}
+            <Button size="sm" variant="danger" icon="x" onClick={props.onDelete}>
+              Delete
+            </Button>
+          </div>
         </div>
       </div>
 
@@ -443,8 +476,14 @@ function ConsumerDetail(props: { row: Row; streamInfo?: StreamInfoDto; onDelete:
               ["Type", info.isPull ? "pull" : "push"],
               ["Filter subject", info.filterSubject ?? "— (all subjects)"],
               ["Deliver policy", info.deliverPolicy],
+              ...(info.optStartSeq !== undefined ? [["Start sequence", `#${info.optStartSeq.toLocaleString()}`] as [string, string]] : []),
+              ...(info.optStartTime ? [["Start time", info.optStartTime] as [string, string]] : []),
               ["Ack policy", info.ackPolicy],
+              ["Ack wait", info.ackWaitSeconds ? `${info.ackWaitSeconds}s` : "server default"],
+              ["Max deliver", info.maxDeliver ? info.maxDeliver.toLocaleString() : "unlimited"],
+              ["Max ack pending", info.maxAckPending ? info.maxAckPending.toLocaleString() : "unlimited"],
               ["Deliver subject", info.deliverSubject ?? "—"],
+              ...(info.deliverGroup ? [["Queue group", info.deliverGroup] as [string, string]] : []),
             ]}
           />
         )}
@@ -522,17 +561,26 @@ export function subjectsOverlap(a: string, b: string): boolean {
   return true;
 }
 
-function CreateConsumerForm({
+/**
+ * Create a durable consumer, or edit one when `editing` is set. Editing locks
+ * what the server never lets change (stream, name, pull/push, deliver policy
+ * and start point, ack policy) and shows the changes before saving.
+ */
+function ConsumerForm({
   connId,
   streams,
   initialStream,
-  onCreated,
+  editing,
+  onSaved,
 }: {
   connId: string;
   streams: { name: string; retention: StreamRetention; subjects: string[] }[];
   initialStream?: string;
-  onCreated: (stream: string, name: string) => void;
+  editing?: ConsumerInfoDto;
+  onSaved: (stream: string, name: string) => void;
 }): JSX.Element {
+  const init = editing ? consumerToConfig(editing) : undefined;
+  const isEdit = init !== undefined;
   const qc = useQueryClient();
   const streamNames = streams.map((s) => s.name);
   const [pickedStream, setPickedStream] = useState<string | null>(
@@ -547,18 +595,20 @@ function CreateConsumerForm({
   // server, since it depends on what else already exists on the stream.
   const isWorkQueue = streams.find((s) => s.name === stream)?.retention === StreamRetention.WorkQueue;
 
-  const [consumerType, setConsumerType] = useState<"pull" | "push">("pull");
-  const [durableName, setDurableName] = useState("");
-  const [filterSubject, setFilterSubject] = useState("");
-  const [ackPolicy, setAckPolicy] = useState("explicit");
-  const [deliverPolicy, setDeliverPolicy] = useState("all");
-  const [startSeq, setStartSeq] = useState("");
+  const [consumerType, setConsumerType] = useState<"pull" | "push">(editing && !editing.isPull ? "push" : "pull");
+  const [durableName, setDurableName] = useState(init?.durableName ?? "");
+  const [filterSubject, setFilterSubject] = useState(init?.filterSubject ?? "");
+  const [ackPolicy, setAckPolicy] = useState(init?.ackPolicy ?? "explicit");
+  const [deliverPolicy, setDeliverPolicy] = useState(init?.deliverPolicy ?? "all");
+  const [startSeq, setStartSeq] = useState(init?.optStartSeq !== undefined ? String(init.optStartSeq) : "");
   const [startTime, setStartTime] = useState("");
-  const [deliverSubject, setDeliverSubject] = useState("");
-  const [deliverGroup, setDeliverGroup] = useState("");
-  const [maxDeliver, setMaxDeliver] = useState("");
-  const [ackWait, setAckWait] = useState("");
-  const effectiveAckPolicy = isWorkQueue ? "explicit" : ackPolicy;
+  const [deliverSubject, setDeliverSubject] = useState(init?.deliverSubject ?? "");
+  const [deliverGroup, setDeliverGroup] = useState(init?.deliverGroup ?? "");
+  const [maxDeliver, setMaxDeliver] = useState(init?.maxDeliver ? String(init.maxDeliver) : "");
+  const [ackWait, setAckWait] = useState(init?.ackWaitSeconds ? `${init.ackWaitSeconds}s` : "");
+  const [maxAckPending, setMaxAckPending] = useState(init?.maxAckPending ? String(init.maxAckPending) : "");
+  // When editing, the immutable settings always go back exactly as the server reported them.
+  const effectiveAckPolicy = init ? init.ackPolicy : isWorkQueue ? "explicit" : ackPolicy;
 
   // Doesn't overlap anything the stream carries -> the consumer creates fine
   // but will never receive a message. Flag it, don't block it (the filter
@@ -581,14 +631,17 @@ function CreateConsumerForm({
   const nMaxDeliver = parseCount(maxDeliver);
   const nAckWaitMs = parseDuration(ackWait);
   const nStartSeq = parseCount(startSeq);
+  const nMaxAckPending = parseCount(maxAckPending);
 
-  const create = useMutation({
-    mutationFn: (config: ConsumerConfigDto) =>
-      ipc.jetstream.createConsumer({ connectionId: connId, streamName: stream ?? "", config }),
+  const save = useMutation({
+    mutationFn: (config: ConsumerConfigDto) => {
+      const req = { connectionId: connId, streamName: stream ?? "", config };
+      return isEdit ? ipc.jetstream.updateConsumer(req) : ipc.jetstream.createConsumer(req);
+    },
     onSuccess: (_d, config) => {
       void qc.invalidateQueries({ queryKey: consumersKey(connId, stream ?? "") });
       void qc.invalidateQueries({ queryKey: streamsKey(connId) });
-      onCreated(stream ?? "", config.durableName);
+      onSaved(stream ?? "", config.durableName);
     },
   });
 
@@ -596,23 +649,31 @@ function CreateConsumerForm({
     durableName: durableName.trim(),
     filterSubject: filterTrimmed === "" ? undefined : filterTrimmed,
     ackPolicy: effectiveAckPolicy,
-    deliverPolicy,
-    optStartSeq: deliverPolicy === "byStartSequence" ? (nStartSeq ?? undefined) : undefined,
+    deliverPolicy: init ? init.deliverPolicy : deliverPolicy,
+    optStartSeq: init ? init.optStartSeq : deliverPolicy === "byStartSequence" ? (nStartSeq ?? undefined) : undefined,
     // <input type="datetime-local"> has no timezone — treat it as local time.
-    optStartTime: deliverPolicy === "byStartTime" && startTime !== "" ? new Date(startTime).toISOString() : undefined,
+    optStartTime: init
+      ? init.optStartTime
+      : deliverPolicy === "byStartTime" && startTime !== ""
+        ? new Date(startTime).toISOString()
+        : undefined,
     deliverSubject: consumerType === "push" ? deliverSubjectTrimmed : undefined,
     deliverGroup: consumerType === "push" && deliverGroup.trim() !== "" ? deliverGroup.trim() : undefined,
     maxDeliver: nMaxDeliver ?? undefined,
     ackWaitSeconds: typeof nAckWaitMs === "number" ? Math.max(1, Math.ceil(nAckWaitMs / 1000)) : undefined,
+    maxAckPending: nMaxAckPending ?? undefined,
   };
+  const changes = init ? consumerEditDiff(init, config) : [];
 
   const canSubmit =
     stream !== null &&
     durableName.trim() !== "" &&
     !/[\s.*>]/.test(durableName.trim()) &&
-    !create.isPending &&
-    (deliverPolicy !== "byStartSequence" || typeof nStartSeq === "number") &&
-    (deliverPolicy !== "byStartTime" || startTime !== "") &&
+    !save.isPending &&
+    (isEdit || deliverPolicy !== "byStartSequence" || typeof nStartSeq === "number") &&
+    (isEdit || deliverPolicy !== "byStartTime" || startTime !== "") &&
+    (!isEdit || changes.length > 0) &&
+    nMaxAckPending !== null &&
     (consumerType !== "push" || deliverSubjectTrimmed !== "") &&
     !deliverSubjectCycle &&
     nMaxDeliver !== null &&
@@ -623,7 +684,7 @@ function CreateConsumerForm({
       className="space-y-4"
       onSubmit={(e) => {
         e.preventDefault();
-        if (canSubmit) create.mutate(config);
+        if (canSubmit) save.mutate(config);
       }}
     >
       <div className="grid grid-cols-2 gap-3">
@@ -632,12 +693,16 @@ function CreateConsumerForm({
             value={stream ?? ""}
             onChange={setPickedStream}
             options={streamNames.map((n) => ({ value: n, label: n }))}
-            disabled={streamNames.length === 0}
+            disabled={isEdit || streamNames.length === 0}
             placeholder="No streams"
           />
         </Field>
-        <Field label="Type" hint={consumerType === "pull" ? "Clients fetch batches (Consumer Lab)." : "Server pushes to a subject (Live Tail)."}>
+        <Field
+          label="Type"
+          hint={isEdit ? LOCKED_HINT : consumerType === "pull" ? "Clients fetch batches (Consumer Lab)." : "Server pushes to a subject (Live Tail)."}
+        >
           <Select
+            disabled={isEdit}
             value={consumerType}
             onChange={(v) => setConsumerType(v as "pull" | "push")}
             options={[
@@ -650,13 +715,21 @@ function CreateConsumerForm({
 
       <Field
         label="Durable name"
-        hint="Survives restarts and remembers its position."
+        hint={isEdit ? LOCKED_HINT : "Survives restarts and remembers its position."}
         error={/[\s.*>]/.test(durableName.trim()) ? "No spaces, dots, * or >." : null}
       >
-        <input className="field font-mono" value={durableName} onChange={(e) => setDurableName(e.target.value)} placeholder="worker" autoFocus spellCheck={false} />
+        <input
+          className="field font-mono read-only:opacity-60"
+          value={durableName}
+          onChange={(e) => setDurableName(e.target.value)}
+          placeholder="worker"
+          autoFocus={!isEdit}
+          readOnly={isEdit}
+          spellCheck={false}
+        />
       </Field>
 
-      {isWorkQueue && (
+      {isWorkQueue && !isEdit && (
         <p className="rounded-lg border border-warning/25 bg-warning/10 px-3 py-2 text-[11px] text-content">
           <span className="font-medium">Work queue stream:</span> each message goes to exactly one consumer, so ack policy is
           locked to Explicit. If another consumer already covers these subjects the server rejects this one; use a
@@ -696,8 +769,9 @@ function CreateConsumerForm({
       )}
 
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Deliver from">
+        <Field label="Deliver from" hint={isEdit ? LOCKED_HINT : undefined}>
           <Select
+            disabled={isEdit}
             value={deliverPolicy}
             onChange={setDeliverPolicy}
             options={[
@@ -710,11 +784,22 @@ function CreateConsumerForm({
             ]}
           />
         </Field>
-        <Field label="Ack policy" hint={isWorkQueue ? "Locked for work queues." : effectiveAckPolicy === "none" ? "Fire and forget, no redelivery." : undefined}>
+        <Field
+          label="Ack policy"
+          hint={
+            isEdit
+              ? LOCKED_HINT
+              : isWorkQueue
+                ? "Locked for work queues."
+                : effectiveAckPolicy === "none"
+                  ? "Fire and forget, no redelivery."
+                  : undefined
+          }
+        >
           <Select
             value={effectiveAckPolicy}
             onChange={setAckPolicy}
-            disabled={isWorkQueue}
+            disabled={isEdit || isWorkQueue}
             options={[
               { value: "explicit", label: "Explicit" },
               { value: "all", label: "All (cumulative)" },
@@ -724,11 +809,23 @@ function CreateConsumerForm({
         </Field>
       </div>
       {deliverPolicy === "byStartSequence" && (
-        <Field label="Start sequence" error={nStartSeq === null ? "Not a valid sequence." : null}>
-          <input className="field font-mono" value={startSeq} onChange={(e) => setStartSeq(e.target.value)} placeholder="233" inputMode="numeric" />
+        <Field label="Start sequence" error={nStartSeq === null ? "Not a valid sequence." : null} hint={isEdit ? LOCKED_HINT : undefined}>
+          <input
+            className="field font-mono read-only:opacity-60"
+            value={startSeq}
+            onChange={(e) => setStartSeq(e.target.value)}
+            placeholder="233"
+            inputMode="numeric"
+            readOnly={isEdit}
+          />
         </Field>
       )}
-      {deliverPolicy === "byStartTime" && (
+      {isEdit && init.optStartTime && (
+        <Field label="Start time" hint={LOCKED_HINT}>
+          <input className="field font-mono opacity-60" value={init.optStartTime} readOnly />
+        </Field>
+      )}
+      {!isEdit && deliverPolicy === "byStartTime" && (
         <Field label="Start time (local)">
           <input type="datetime-local" className="field font-mono" value={startTime} onChange={(e) => setStartTime(e.target.value)} />
         </Field>
@@ -741,6 +838,13 @@ function CreateConsumerForm({
         <Field label="Ack wait" error={nAckWaitMs === null ? "Not a valid duration." : null} hint="Before redelivery. Default 30s.">
           <input className="field font-mono" value={ackWait} onChange={(e) => setAckWait(e.target.value)} placeholder="30s" />
         </Field>
+        <Field
+          label="Max ack pending"
+          error={nMaxAckPending === null ? "Not a valid count." : null}
+          hint="Unacked messages in flight before delivery pauses. Default 1000."
+        >
+          <input className="field font-mono" value={maxAckPending} onChange={(e) => setMaxAckPending(e.target.value)} placeholder="1000" />
+        </Field>
       </div>
 
       <details className="rounded-lg border border-border">
@@ -752,9 +856,18 @@ function CreateConsumerForm({
         </div>
       </details>
 
-      {create.isError && <p className="text-xs text-danger">{errorMessage(create.error)}</p>}
-      <Button type="submit" icon="plus" className="w-full" disabled={!canSubmit}>
-        {create.isPending ? "Creating…" : "Create consumer"}
+      {isEdit && <ChangePreview changes={changes} />}
+      {save.isError && <p className="text-xs text-danger">{errorMessage(save.error)}</p>}
+      <Button type="submit" icon={isEdit ? "check" : "plus"} className="w-full" disabled={!canSubmit}>
+        {isEdit
+          ? save.isPending
+            ? "Saving…"
+            : changes.length === 0
+              ? "No changes"
+              : `Save ${changes.length} change${changes.length === 1 ? "" : "s"}`
+          : save.isPending
+            ? "Creating…"
+            : "Create consumer"}
       </Button>
     </form>
   );

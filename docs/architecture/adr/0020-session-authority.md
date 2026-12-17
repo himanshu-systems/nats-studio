@@ -1,8 +1,20 @@
 # ADR-0020 — Per-connection session authority (Read / Write / Read+Write)
 
-- **Status:** PROPOSED
+- **Status:** PROPOSED (amended 2026-12-09: narrowed to the session guardrail)
 - **Date:** 2026-12-07
 - **Issue:** [#40](https://github.com/himanshu-systems/nats-studio/issues/40)
+- **Amended by:** [ADR-0023](./0023-identity-capability-discovery.md)
+
+> **Amendment (2026-12-09).** [ADR-0023](./0023-identity-capability-discovery.md)
+> now decides where a session's permissions come from: `$SYS.REQ.USER.INFO`
+> first (verified on NATS 2.15.3 to answer for password, token and NKey users
+> too), then the JWT claims, then "unknown". It supersedes §3.2 (JWT-only
+> resolution) and §3.3 (probe subjects). This ADR keeps only the
+> **guardrail**: the per-profile authority (`READ` / `WRITE` / `READ_WRITE`)
+> can narrow what the server allows but never widen it, enforced by the
+> `require(state, conn, OpClass)` check in `ns-ipc` (§3.4) over the command
+> classification in §4. The body below still reads as originally proposed
+> and will be rewritten when the guardrail is implemented.
 - **Touches frozen crates:** `ns-types` (new enum + DTO fields), `ns-core` (new port) — requires `APP_SCHEMA_VERSION` bump on merge of the implementation.
 
 ## 1. Context

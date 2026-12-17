@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ipc, NatsStudioError, PayloadEncoding } from "@bindings";
 import type { FetchedMessageDto, MessageView } from "@bindings";
@@ -9,8 +9,9 @@ import { Badge, Button, EmptyState, Panel, SectionLabel, cx } from "../../compon
 import { Select } from "../../components/Select";
 import { ErrorNote } from "../../components/ErrorNote";
 import { useConfirm } from "../../components/ConfirmDialog";
-import { Icon } from "../../components/Icon";
-import { PayloadView } from "../messaging/message";
+import { PayloadView, PUBLISH_CONFIRM_MS } from "../messaging/message";
+import { explainFetch } from "./jsModel";
+import { UsageBar } from "./jsUi";
 
 const streamsKey = (connId: string): [string, string] => ["streams", connId];
 const consumersKey = (connId: string, stream: string): [string, string, string] => [
@@ -55,7 +56,6 @@ export function ConsumerLabView(): JSX.Element {
 
 function ConsumerLab({ connId }: { connId: string }): JSX.Element {
   const qc = useQueryClient();
-  const setView = useUiStore((s) => s.setView);
   const openLiveTail = useUiStore((s) => s.openLiveTail);
   const streams = useQuery({
     queryKey: streamsKey(connId),
@@ -79,7 +79,6 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
   const [pickedConsumer, setPickedConsumer] = useState<string | null>(null);
   const consumer = pickedConsumer ?? consumerNames[0] ?? null;
   const consumerInfo = consumerList.find((c) => c.name === consumer) ?? null;
-  const pending = consumerInfo?.numPending ?? null;
   const isPushConsumer = consumerInfo !== null && !consumerInfo.isPull;
   const isRefreshing = streams.isFetching || consumers.isFetching;
   const refetchAll = (): void => {
@@ -95,7 +94,8 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
   const [acted, setActed] = useState<Record<number, AckAction>>({});
   const [actErrors, setActErrors] = useState<Record<number, unknown>>({});
   const [actingSeq, setActingSeq] = useState<number | null>(null);
-  const [lastFetch, setLastFetch] = useState<{ requested: number; received: number } | null>(null);
+  const [lastFetch, setLastFetch] = useState<{ requested: number; received: number; stoppedReason?: string } | null>(null);
+  const [selected, setSelected] = useState(0);
 
   const pickStream = (v: string | null): void => {
     setPickedStream(v);
@@ -104,6 +104,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
     setMessages([]);
     setActed({});
     setActErrors({});
+    setSelected(0);
   };
   const pickConsumer = (v: string | null): void => {
     setPickedConsumer(v);
@@ -111,6 +112,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
     setMessages([]);
     setActed({});
     setActErrors({});
+    setSelected(0);
   };
   // "Open in Consumer Lab" from the Consumers view.
   useJsTarget("consumerlab", (t) => {
@@ -128,9 +130,10 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
       }),
     onSuccess: (resp) => {
       setMessages(resp.messages);
+      setSelected(0);
       setActed({});
       setActErrors({});
-      setLastFetch({ requested: batch, received: resp.messages.length });
+      setLastFetch({ requested: batch, received: resp.messages.length, stoppedReason: resp.stoppedReason });
       refreshConsumers();
     },
     onError: (err) => {
@@ -151,6 +154,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
         payload: vars.payload,
         encoding: PayloadEncoding.Utf8,
         headers: [],
+        confirmMs: PUBLISH_CONFIRM_MS,
       }),
   });
 
@@ -168,6 +172,14 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
       {
         onSuccess: () => {
           setActed((a) => ({ ...a, [msg.streamSeq]: action }));
+          // Move on to the next message still waiting for a decision.
+          const at = messages.indexOf(msg);
+          if (at === selected) {
+            const next = messages.findIndex(
+              (m, i) => i > at && m.ackSubject && acted[m.streamSeq] === undefined,
+            );
+            if (next >= 0) setSelected(next);
+          }
           refreshConsumers();
         },
         onError: (err) => {
@@ -180,167 +192,222 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
     );
   };
 
+  // Ack every fetched message not yet acted on, one after another.
+  const unacted = messages.filter((m) => m.ackSubject && acted[m.streamSeq] === undefined);
+  const [ackingAll, setAckingAll] = useState(false);
+  const ackAll = async (): Promise<void> => {
+    setAckingAll(true);
+    try {
+      for (const m of unacted) {
+        try {
+          await ipc.pubsub.publish({
+            connectionId: connId,
+            subject: m.ackSubject,
+            payload: ACK_BODY.ack,
+            encoding: PayloadEncoding.Utf8,
+            headers: [],
+          });
+          setActed((a) => ({ ...a, [m.streamSeq]: "ack" }));
+        } catch (err) {
+          setActErrors((e) => ({ ...e, [m.streamSeq]: err }));
+        }
+      }
+    } finally {
+      setAckingAll(false);
+      refreshConsumers();
+    }
+  };
+
+  const explanation =
+    lastFetch && consumerInfo ? explainFetch(consumerInfo, lastFetch.requested, lastFetch.received, lastFetch.stoppedReason) : null;
+
   return (
-    <div className="h-full space-y-3 overflow-auto p-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <SectionLabel>Consumer Lab{messages.length > 0 ? ` (${messages.length})` : ""}</SectionLabel>
-        <div className="flex flex-wrap items-center gap-2">
-          <Select
-            className="max-w-[180px]"
-            value={stream ?? ""}
-            onChange={pickStream}
-            options={streamNames.map((n) => ({ value: n, label: n }))}
-            disabled={streamNames.length === 0}
-            placeholder="No streams"
-          />
-          <Select
-            className="max-w-[200px]"
-            value={consumer ?? ""}
-            onChange={pickConsumer}
-            options={consumerList.map((c) => ({
-              value: c.name,
-              label: c.name,
-              hint: c.isPull ? `${(c.numPending ?? 0)} pending` : "push — can't fetch",
-            }))}
-            disabled={consumerList.length === 0}
-            placeholder="No consumers"
-          />
-          <Button
-            size="sm"
-            variant="outline"
-            icon="replay"
-            iconClassName={isRefreshing ? "animate-spin" : undefined}
-            onClick={refetchAll}
-            disabled={isRefreshing}
-          >
-            {isRefreshing ? "Refreshing…" : "Refresh"}
-          </Button>
-          {consumer && isPushConsumer && <Badge tone="warning">push consumer</Badge>}
-          {consumer && !isPushConsumer && pending != null && (
-            <Badge tone={pending > 0 ? "positive" : "neutral"}>{pending} pending</Badge>
-          )}
-          <input
-            type="number"
-            min={1}
-            max={100}
-            className="field h-8 w-16 text-xs"
-            value={batch}
-            onChange={(e) => setBatch(Math.min(100, Math.max(1, Number(e.target.value) || 1)))}
-            aria-label="Batch size"
-          />
-          <Button
-            size="sm"
-            icon="beaker"
-            onClick={() => fetch.mutate()}
-            disabled={consumer === null || isPushConsumer || fetch.isPending}
-          >
-            {fetch.isPending ? "Fetching…" : "Fetch"}
-          </Button>
-        </div>
+    <div className="flex h-full flex-col gap-3 overflow-auto p-4 [&>*]:shrink-0">
+      <div className="flex flex-wrap items-center gap-2">
+        <SectionLabel>Consumer Lab</SectionLabel>
+        <Select
+          className="max-w-[200px]"
+          value={stream ?? ""}
+          onChange={pickStream}
+          options={streamNames.map((n) => ({ value: n, label: n }))}
+          disabled={streamNames.length === 0}
+          placeholder="No streams"
+        />
+        <Select
+          className="max-w-[240px]"
+          value={consumer ?? ""}
+          onChange={pickConsumer}
+          options={consumerList.map((c) => ({
+            value: c.name,
+            label: c.name,
+            hint: c.isPull ? `pull · ${(c.numPending ?? 0).toLocaleString()} queued` : "push · watch in Live Tail",
+          }))}
+          disabled={consumerList.length === 0}
+          placeholder="No consumers"
+        />
+        <Button
+          size="sm"
+          variant="outline"
+          icon="replay"
+          iconClassName={isRefreshing ? "animate-spin" : undefined}
+          onClick={refetchAll}
+          disabled={isRefreshing}
+          className="ml-auto"
+        >
+          {isRefreshing ? "Refreshing…" : "Refresh"}
+        </Button>
       </div>
 
       {streams.isError && <ErrorNote error={streams.error} />}
       {consumers.isError && <ErrorNote error={consumers.error} />}
-      {fetch.isError && <ErrorNote error={fetch.error} />}
 
       {consumerInfo && (
-        <Panel className="p-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-medium text-content">{consumerInfo.name}</span>
-              <Badge tone={consumerInfo.isPull ? "neutral" : "warning"}>
-                {consumerInfo.isPull ? "Pull" : "Push"}
-              </Badge>
-              <Badge tone="neutral">Deliver: {consumerInfo.deliverPolicy}</Badge>
-              <Badge tone="neutral">Ack: {consumerInfo.ackPolicy}</Badge>
-              <span className="font-mono text-muted">
-                {consumerInfo.filterSubject ? `filter: ${consumerInfo.filterSubject}` : "(all subjects)"}
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-3 text-muted">
-              <span>Ack floor: <strong className="tabular-nums text-content">#{consumerInfo.ackFloorStreamSeq}</strong></span>
-              <span>Last delivered: <strong className="tabular-nums text-content">#{consumerInfo.deliveredStreamSeq}</strong></span>
-              <span>Pending: <strong className="tabular-nums text-content">{consumerInfo.numPending}</strong></span>
-              {consumerInfo.numAckPending > 0 && (
-                <span>Un-acked: <strong className="tabular-nums text-warning">{consumerInfo.numAckPending}</strong></span>
-              )}
-            </div>
+        <Panel className="space-y-3 p-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono text-sm font-semibold text-content">{consumerInfo.name}</span>
+            <Badge tone={consumerInfo.isPull ? "neutral" : "accent"}>{consumerInfo.isPull ? "Pull" : "Push"}</Badge>
+            <Badge tone="neutral">deliver {consumerInfo.deliverPolicy}</Badge>
+            <Badge tone="neutral">ack {consumerInfo.ackPolicy}</Badge>
+            <span className="font-mono text-xs text-muted">
+              {consumerInfo.filterSubject ? `filter ${consumerInfo.filterSubject}` : "all subjects"}
+            </span>
           </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <LabStat label="Queued" value={consumerInfo.numPending} hint="In the stream, not yet delivered to this consumer." />
+            <div className="rounded-lg border border-border px-3 py-2" title="Delivered, not yet acked. Delivery pauses when this reaches max ack pending.">
+              <UsageBar
+                label="Awaiting ack"
+                used={consumerInfo.numAckPending ?? 0}
+                limit={consumerInfo.maxAckPending}
+                fmt={(n) => n.toLocaleString()}
+              />
+            </div>
+            <LabStat label="Redelivered" value={consumerInfo.numRedelivered} warn hint="Delivered more than once: nak'd, or not acked within the ack wait." />
+            <LabStat
+              label="Ack wait / max deliver"
+              text={`${consumerInfo.ackWaitSeconds ? `${consumerInfo.ackWaitSeconds}s` : "default"} / ${consumerInfo.maxDeliver ? consumerInfo.maxDeliver.toLocaleString() : "∞"}`}
+              hint="How long a delivered message may stay unacked before redelivery, and how many attempts it gets."
+            />
+          </div>
+          <p className="text-[11px] text-faint">
+            Acked up to #{(consumerInfo.ackFloorStreamSeq ?? 0).toLocaleString()} · last delivered #
+            {(consumerInfo.deliveredStreamSeq ?? 0).toLocaleString()}
+          </p>
         </Panel>
+      )}
+
+      {consumerInfo && !isPushConsumer && (
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-2 text-xs text-muted">
+            Batch
+            <input
+              type="number"
+              min={1}
+              max={100}
+              className="field h-8 w-16 text-xs"
+              value={batch}
+              onChange={(e) => setBatch(Math.min(100, Math.max(1, Number(e.target.value) || 1)))}
+              aria-label="Batch size"
+            />
+          </label>
+          <Button size="sm" icon="beaker" onClick={() => fetch.mutate()} disabled={consumer === null || fetch.isPending}>
+            {fetch.isPending ? "Fetching…" : "Fetch"}
+          </Button>
+          {unacted.length > 0 && (
+            <Button size="sm" variant="outline" icon="check" onClick={() => void ackAll()} disabled={ackingAll}>
+              {ackingAll ? "Acking…" : `Ack all (${unacted.length})`}
+            </Button>
+          )}
+          <span className="text-[11px] text-faint">
+            Fetched messages stay unacked until you act on them; unacked ones come back after the ack wait.
+          </span>
+        </div>
+      )}
+
+      {fetch.isError && <ErrorNote error={fetch.error} />}
+      {explanation && (
+        <div
+          role="status"
+          className={cx(
+            "rounded-lg border px-3 py-2 text-xs",
+            explanation.tone === "warn" ? "border-warning/30 bg-warning/10" : "border-accent/25 bg-accent/10",
+          )}
+        >
+          <p className="font-medium text-content">{explanation.title}</p>
+          <p className="mt-0.5 text-muted">{explanation.detail}</p>
+        </div>
       )}
 
       {messages.length === 0 ? (
         isPushConsumer ? (
           <EmptyState
-            icon="alert"
-            title="Push consumer — messages arrive on a subject"
+            icon="signal"
+            title="Push consumer: the server delivers to a subject"
             action={
               consumerInfo?.deliverSubject ? (
-                <Button icon="signal" onClick={() => openLiveTail(consumerInfo.deliverSubject!)}>
+                <Button icon="signal" onClick={() => openLiveTail(consumerInfo.deliverSubject!, consumerInfo.deliverGroup)}>
                   Watch “{consumerInfo.deliverSubject}” in Live Tail
                 </Button>
               ) : undefined
             }
           >
-            The server pushes this consumer’s messages to its deliver subject as they arrive, so there
-            is nothing to fetch here — that’s how NATS works, not a limit of this app. Pull consumers
-            hand you a batch on request; push consumers deliver on their own, and you read them by
-            subscribing to that subject.
+            There is nothing to fetch: the server pushes this consumer's messages to its deliver subject as
+            they arrive, so you read them by subscribing there.
+            {consumerInfo?.deliverGroup && (
+              <>
+                {" "}It delivers only to the queue group <span className="font-mono">“{consumerInfo.deliverGroup}”</span>,
+                so Live Tail subscribes with that group.
+              </>
+            )}
           </EmptyState>
-        ) : lastFetch !== null && lastFetch.received === 0 ? (
-          <EmptyState
-            icon="beaker"
-            title="Fetch completed — 0 messages returned"
-            action={
-              <div className="flex flex-wrap gap-2">
-                <Button size="sm" variant="outline" icon="inbox" onClick={() => setView("browser")}>
-                  Check stream in Message Browser
-                </Button>
-                <Button size="sm" icon="replay" onClick={() => fetch.mutate()} disabled={fetch.isPending}>
-                  Try fetching again
-                </Button>
-              </div>
-            }
-          >
-            Requested {lastFetch.requested}, received 0. Either nothing is pending right now for this consumer (all messages up to #{consumerInfo?.deliveredStreamSeq ?? 0} have been delivered), another puller claimed them, or the 2s wait expired.
+        ) : lastFetch === null ? (
+          <EmptyState icon="beaker" title={consumer ? "Fetch a batch to inspect messages" : "Pick a consumer"}>
+            {consumer
+              ? "Fetch pulls messages from this consumer without acking them, so you can read each one and decide: ack, nak (redeliver) or term (give up)."
+              : "Choose a stream and one of its consumers above."}
           </EmptyState>
-        ) : consumer !== null && pending === 0 ? (
-          <EmptyState
-            icon="beaker"
-            title="No pending messages for this consumer"
-            action={
-              <div className="flex flex-wrap gap-2">
-                <Button size="sm" variant="outline" icon="inbox" onClick={() => setView("browser")}>
-                  View all stream messages in Message Browser
-                </Button>
-                <Button size="sm" icon="send" onClick={() => setView("publisher")}>
-                  Publish to stream
-                </Button>
-              </div>
-            }
-          >
-            Consumer “{consumer}” is caught up (ack floor #{consumerInfo?.ackFloorStreamSeq ?? 0}, last delivered #{consumerInfo?.deliveredStreamSeq ?? 0}). All existing messages matching filter “{consumerInfo?.filterSubject || "*"}” have been delivered. Publish a new message or check Message Browser to see stream history.
-          </EmptyState>
-        ) : (
-          <EmptyState icon="beaker" title="No messages fetched yet">
-            Pick a pull consumer with pending messages and click Fetch. (Push consumers can't be
-            pulled.)
-          </EmptyState>
-        )
+        ) : null
       ) : (
-        <ul className="space-y-2.5">
-          {messages.map((m, i) => (
-            <MessageRow
-              key={`${m.streamSeq}-${i}`}
-              msg={m}
-              acted={acted[m.streamSeq]}
-              acting={actingSeq === m.streamSeq}
-              error={actErrors[m.streamSeq]}
+        <div className="grid min-h-[440px] flex-1 !shrink gap-3 lg:grid-cols-[minmax(240px,320px)_minmax(0,1fr)]">
+          <MessageList
+            messages={messages}
+            acted={acted}
+            errors={actErrors}
+            selected={selected}
+            onSelect={setSelected}
+            onAct={(m, action) => {
+              if (!acted[m.streamSeq] && m.ackSubject && !ackingAll && actingSeq === null) act(m, action);
+            }}
+          />
+          {messages[selected] && (
+            <MessageDetail
+              key={`${messages[selected]!.streamSeq}-${selected}`}
+              msg={messages[selected]!}
+              acted={acted[messages[selected]!.streamSeq]}
+              acting={actingSeq === messages[selected]!.streamSeq || ackingAll}
+              error={actErrors[messages[selected]!.streamSeq]}
               onAct={act}
             />
-          ))}
-        </ul>
+          )}
+        </div>
       )}
+    </div>
+  );
+}
+
+function LabStat(props: { label: string; value?: number; text?: string; warn?: boolean; hint: string }): JSX.Element {
+  const v = props.value;
+  return (
+    <div className="rounded-lg border border-border px-3 py-2" title={props.hint}>
+      <div className="text-xs text-muted">{props.label}</div>
+      <div
+        className={cx(
+          "font-mono text-base font-semibold tabular-nums",
+          props.warn && (v ?? 0) > 0 ? "text-warning" : "text-content",
+        )}
+      >
+        {props.text ?? (v ?? 0).toLocaleString()}
+      </div>
     </div>
   );
 }
@@ -352,7 +419,97 @@ const ACTED_TONE: Record<AckAction, "positive" | "warning" | "danger"> = {
   term: "danger",
 };
 
-function MessageRow({
+/** Compact, keyboard-navigable list of the fetched batch. */
+function MessageList({
+  messages,
+  acted,
+  errors,
+  selected,
+  onSelect,
+  onAct,
+}: {
+  messages: FetchedMessageDto[];
+  acted: Record<number, AckAction>;
+  errors: Record<number, unknown>;
+  selected: number;
+  onSelect: (i: number) => void;
+  onAct: (msg: FetchedMessageDto, action: AckAction) => void;
+}): JSX.Element {
+  const listRef = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    listRef.current?.querySelector<HTMLElement>(`[data-index="${selected}"]`)?.scrollIntoView?.({ block: "nearest" });
+  }, [selected]);
+  const decided = messages.filter((m) => acted[m.streamSeq] !== undefined).length;
+
+  const onKey = (e: React.KeyboardEvent): void => {
+    const cur = messages[selected];
+    if (e.key === "ArrowDown" || e.key === "j") onSelect(Math.min(messages.length - 1, selected + 1));
+    else if (e.key === "ArrowUp" || e.key === "k") onSelect(Math.max(0, selected - 1));
+    else if ((e.key === "a" || e.key === "n") && cur) onAct(cur, e.key === "a" ? "ack" : "nak");
+    else return;
+    e.preventDefault();
+  };
+
+  return (
+    <Panel className="flex min-h-0 flex-col overflow-hidden">
+      <div className="flex items-center justify-between border-b border-border px-3 py-2 text-[11px] text-muted">
+        <span>
+          {messages.length} fetched · {decided} decided
+        </span>
+        <span className="text-faint" title="Keyboard: ↑/↓ to move, A to ack, N to nak">
+          ↑↓ · A ack · N nak
+        </span>
+      </div>
+      <ul
+        ref={listRef}
+        role="listbox"
+        aria-label="Fetched messages"
+        tabIndex={0}
+        onKeyDown={onKey}
+        className="min-h-0 flex-1 overflow-auto outline-none"
+      >
+        {messages.map((m, i) => {
+          const state = acted[m.streamSeq];
+          const failed = errors[m.streamSeq] !== undefined;
+          const preview = toView(m).preview;
+          return (
+            <li
+              key={`${m.streamSeq}-${i}`}
+              role="option"
+              aria-selected={i === selected}
+              data-index={i}
+              onClick={() => onSelect(i)}
+              className={cx(
+                "cursor-pointer border-b border-l-2 border-b-border/60 px-3 py-1.5",
+                i === selected ? "border-l-accent bg-accent/10" : "border-l-transparent hover:bg-surface-2",
+                state && "opacity-55",
+              )}
+            >
+              <div className="flex items-center gap-2 text-xs">
+                <span className="shrink-0 font-mono tabular-nums text-muted">#{m.streamSeq > 0 ? m.streamSeq : "—"}</span>
+                <span className="min-w-0 flex-1 truncate font-mono text-content">{m.subject}</span>
+                {m.numDelivered > 1 && (
+                  <span className="shrink-0 font-mono text-[10px] text-warning" title={`Delivered ${m.numDelivered} times`}>
+                    ×{m.numDelivered}
+                  </span>
+                )}
+                {failed ? (
+                  <span className="shrink-0 text-[10px] font-medium text-danger">failed</span>
+                ) : state ? (
+                  <Badge tone={ACTED_TONE[state]}>{ACTED_LABEL[state]}</Badge>
+                ) : null}
+              </div>
+              <div className="truncate font-mono text-[11px] text-faint">{preview || "(empty payload)"}</div>
+            </li>
+          );
+        })}
+      </ul>
+    </Panel>
+  );
+}
+
+/** The selected message: decision buttons on top, payload and headers below. */
+function MessageDetail({
   msg,
   acted,
   acting,
@@ -366,18 +523,15 @@ function MessageRow({
   onAct: (msg: FetchedMessageDto, action: AckAction) => void;
 }): JSX.Element {
   const confirm = useConfirm();
-  const [open, setOpen] = useState(false);
   const view = toView(msg);
   return (
-    <Panel className={acted ? "space-y-3 p-4 opacity-60" : "space-y-3 p-4"}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <Panel className="flex min-h-0 flex-col overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
         <div className="flex min-w-0 items-center gap-2">
           <Badge tone="neutral">{msg.streamSeq > 0 ? `#${msg.streamSeq}` : "#—"}</Badge>
-          <Badge tone={msg.numDelivered > 1 ? "warning" : "neutral"}>
-            delivered ×{msg.numDelivered}
-          </Badge>
-          <span className="truncate font-mono text-sm text-content">{msg.subject}</span>
-          <span className="shrink-0 tabular-nums text-faint">{msg.size} B</span>
+          <span className="truncate font-mono text-sm font-medium text-content">{msg.subject}</span>
+          <Badge tone={msg.numDelivered > 1 ? "warning" : "neutral"}>delivered ×{msg.numDelivered}</Badge>
+          <span className="shrink-0 text-xs tabular-nums text-faint">{msg.size.toLocaleString()} B</span>
         </div>
         {acted ? (
           <Badge tone={ACTED_TONE[acted]}>{ACTED_LABEL[acted]}</Badge>
@@ -416,20 +570,14 @@ function MessageRow({
           </div>
         )}
       </div>
-      {error !== undefined && <ErrorNote error={error} />}
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center gap-1.5 rounded-md text-left text-xs text-muted transition-colors hover:text-content"
-      >
-        <Icon
-          name="chevron-down"
-          size={12}
-          className={cx("shrink-0 transition-transform", open && "rotate-180")}
-        />
-        {open ? <span>Hide payload</span> : <span className="truncate font-mono">{view.preview || "(empty payload)"}</span>}
-      </button>
-      {open && <PayloadView view={view} />}
+      {error !== undefined && (
+        <div className="px-4 pt-3">
+          <ErrorNote error={error} />
+        </div>
+      )}
+      <div className="min-h-0 flex-1 overflow-auto p-4">
+        <PayloadView view={view} />
+      </div>
     </Panel>
   );
 }
