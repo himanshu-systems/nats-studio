@@ -966,13 +966,17 @@ export function ProfileForm(props: {
                 autoComplete="off"
               />
             </Field>
-            <Field label="Password" error={pastedSecretIssue(password, "password")}>
+            <Field
+              label="Password"
+              error={pastedSecretIssue(password, "password")}
+              hint={hasStoredSecret && password === "" ? "A password is saved for this login, and connecting uses it. Type a new one to replace it." : undefined}
+            >
               <input
                 className="field"
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder={hasStoredSecret ? secretHint : "Password"}
+                placeholder={hasStoredSecret ? "•••••••• (saved)" : "Password"}
                 autoComplete="new-password"
               />
             </Field>
