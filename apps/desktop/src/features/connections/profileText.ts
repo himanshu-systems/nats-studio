@@ -118,7 +118,7 @@ export function contextName(name: string): string {
       .toLowerCase()
       .replace(/[^a-z0-9_-]+/g, "-")
       .replace(/-{2,}/g, "-")
-      .replace(/^-+|-+$/g, "") || "nats-studio"
+      .replace(/^-|-$/g, "") || "nats-studio"
   );
 }
 

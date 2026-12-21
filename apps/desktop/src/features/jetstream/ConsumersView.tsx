@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ipc, StreamRetention } from "@bindings";
 import type { ConsumerConfigDto, ConsumerInfoDto, StreamInfoDto } from "@bindings";
@@ -581,6 +581,11 @@ function ConsumerForm({
 }): JSX.Element {
   const init = editing ? consumerToConfig(editing) : undefined;
   const isEdit = init !== undefined;
+  // A new consumer starts at its name: put the cursor there when the form opens.
+  const nameRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!isEdit) nameRef.current?.focus();
+  }, [isEdit]);
   const qc = useQueryClient();
   const streamNames = streams.map((s) => s.name);
   const [pickedStream, setPickedStream] = useState<string | null>(
@@ -723,7 +728,7 @@ function ConsumerForm({
           value={durableName}
           onChange={(e) => setDurableName(e.target.value)}
           placeholder="worker"
-          autoFocus={!isEdit}
+          ref={nameRef}
           readOnly={isEdit}
           spellCheck={false}
         />

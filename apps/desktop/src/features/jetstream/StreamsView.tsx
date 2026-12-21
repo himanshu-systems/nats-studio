@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ipc, StreamDiscard, StreamRetention, StreamStorage } from "@bindings";
 import type { StreamConfigDto, StreamInfoDto } from "@bindings";
@@ -450,6 +450,11 @@ function StreamForm(props: {
   const qc = useQueryClient();
   const init = props.editing?.config;
   const isEdit = init !== undefined;
+  // A new stream starts at its name: put the cursor there when the form opens.
+  const nameRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!isEdit) nameRef.current?.focus();
+  }, [isEdit]);
   const [name, setName] = useState(init?.name ?? "");
   const [description, setDescription] = useState(init?.description ?? "");
   const [subjectsRaw, setSubjectsRaw] = useState(init?.subjects.join("\n") ?? "");
@@ -535,7 +540,7 @@ function StreamForm(props: {
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="ORDERS"
-          autoFocus={!isEdit}
+          ref={nameRef}
           readOnly={isEdit}
           spellCheck={false}
         />

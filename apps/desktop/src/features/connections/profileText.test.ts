@@ -100,6 +100,8 @@ describe("nats CLI command", () => {
   it("makes a file-safe context name", () => {
     expect(contextName("Prod (EU) — read only")).toBe("prod-eu-read-only");
     expect(contextName("!!!")).toBe("nats-studio");
+    expect(contextName("--dev  box--")).toBe("dev-box");
+    expect(contextName("-")).toBe("nats-studio");
   });
 });
 

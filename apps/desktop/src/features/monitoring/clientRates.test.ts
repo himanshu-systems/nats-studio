@@ -67,4 +67,14 @@ describe("fmtGoDuration", () => {
     expect(fmtGoDuration("0s")).toBe("0 ns");
     expect(fmtGoDuration("??")).toBe("??");
   });
+
+  it("reads every Go unit and leaves anything else as it was", () => {
+    expect(fmtGoDuration("1h2m")).toBe("3720 s");
+    expect(fmtGoDuration("1.5us")).toBe("1.5 µs");
+    expect(fmtGoDuration("750ns")).toBe("750 ns");
+    expect(fmtGoDuration("2ms500µs")).toBe("2.5 ms");
+    for (const bad of ["", "12", "ms", ".s", "1x", "1s junk", "1.2.3s"]) expect(fmtGoDuration(bad)).toBe(bad);
+    // Linear time: a long run of digits with no unit returns at once.
+    expect(fmtGoDuration("9".repeat(100_000))).toBe("9".repeat(100_000));
+  });
 });

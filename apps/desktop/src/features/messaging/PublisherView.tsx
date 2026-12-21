@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ipc, BodyFormat, ErrorCode, NatsStudioError, PayloadEncoding, SavedRequestMode, type SavedRequestDto } from "@bindings";
 import { RequireConnection } from "../../components/RequireConnection";
@@ -97,6 +97,12 @@ function Publisher({ connId }: { connId: string }): JSX.Element {
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const varRefs = useRef<Map<number, HTMLInputElement>>(new Map());
   const [focusVar, setFocusVar] = useState<number | null>(null);
+  // After "add variable", put the cursor in the new row once it has rendered.
+  useEffect(() => {
+    if (focusVar === null) return;
+    varRefs.current.get(focusVar)?.focus();
+    setFocusVar(null);
+  }, [focusVar]);
 
   const identity = useIdentity(connId, true);
   const streams = useQuery({
@@ -245,7 +251,6 @@ function Publisher({ connId }: { connId: string }): JSX.Element {
     const index = draft.vars.length;
     patch({ vars: [...draft.vars, { name, value: "" }] });
     setFocusVar(index);
-    requestAnimationFrame(() => varRefs.current.get(index)?.focus());
   };
 
   const pretty = isJsonFormat(draft.format) ? prettifyJson(draft.body) : null;
@@ -261,7 +266,9 @@ function Publisher({ connId }: { connId: string }): JSX.Element {
 
   return (
     <SplitPane id="publisher" className="h-full gap-4 overflow-auto p-4" initial={60} min={42} max={76} stackBelow={1024}>
-      <div className="h-full min-h-0 overflow-auto" onKeyDown={onKeyDown}>
+      {/* Catches Ctrl/Cmd+Enter bubbling up from any field below (send). The
+          fields are the interactive elements; this wrapper only listens. */}
+      <div role="presentation" className="h-full min-h-0 overflow-auto" onKeyDown={onKeyDown}>
         <Panel className="space-y-5 p-4">
           <TemplateBar draft={draft} onLoad={(d) => setDraft((cur) => ({ ...cur, ...d }))} />
 
@@ -385,7 +392,6 @@ function Publisher({ connId }: { connId: string }): JSX.Element {
                           aria-label={`Variable ${i + 1} name`}
                           placeholder="name"
                           value={v.name}
-                          autoFocus={focusVar === i && v.name === ""}
                           onChange={(e) => patch({ vars: draft.vars.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })}
                         />
                         <input
@@ -440,23 +446,27 @@ function Publisher({ connId }: { connId: string }): JSX.Element {
               />
               {replyError && <span className="block text-xs text-danger">{replyError}</span>}
             </label>
-            <label className="flex max-w-sm items-start gap-2 pt-5 text-sm">
+            <div className="flex max-w-sm items-start gap-2 pt-5 text-sm">
               <input
+                id="publish-confirm"
                 type="checkbox"
                 className="mt-1"
                 checked={draft.confirm}
                 disabled={repliesBlocked && !draft.confirm}
+                aria-describedby="publish-confirm-hint"
                 onChange={(e) => patch({ confirm: e.target.checked })}
               />
-              <span>
-                <span className="text-content">Wait for a stream to store it</span>
-                <span className="block text-xs text-muted">
+              <div>
+                <label htmlFor="publish-confirm" className="text-content">
+                  Wait for a stream to store it
+                </label>
+                <p id="publish-confirm-hint" className="text-xs text-muted">
                   {repliesBlocked
                     ? `${who} can't receive replies, so a stream can't confirm.`
                     : "Shows the stream and sequence number of each message. Fails if no stream stores the subject."}
-                </span>
-              </span>
-            </label>
+                </p>
+              </div>
+            </div>
           </section>
         </Panel>
       </div>

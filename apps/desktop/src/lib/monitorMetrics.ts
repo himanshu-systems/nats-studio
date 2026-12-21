@@ -34,7 +34,7 @@ export interface TrafficSample extends Counters {
  * parses it the same way. `NaN` when unparsable.
  */
 export function parseServerTime(rfc3339: string | undefined): number {
-  if (!rfc3339) return NaN;
+  if (!rfc3339) return Number.NaN;
   const trimmed = rfc3339.replace(/(\.\d{3})\d+/, "$1");
   return Date.parse(trimmed);
 }

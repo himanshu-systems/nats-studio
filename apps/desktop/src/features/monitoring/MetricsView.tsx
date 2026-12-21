@@ -528,7 +528,7 @@ function ClientDetail({ c }: { c: ConnInfoDto }): JSX.Element {
           <p className="text-faint">{c.subscriptions > 0 ? "Not listed by the server." : "Nothing."}</p>
         ) : (
           <ul className="flex max-h-40 flex-wrap gap-1.5 overflow-auto">
-            {[...c.subscriptionsList].sort().map((s, i) => (
+            {[...c.subscriptionsList].sort((a, b) => a.localeCompare(b)).map((s, i) => (
               <li key={`${s}-${i}`} className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] text-content">
                 {s}
               </li>

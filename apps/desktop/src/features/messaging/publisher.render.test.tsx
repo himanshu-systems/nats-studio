@@ -139,6 +139,7 @@ describe("PublisherView", () => {
     expect(screen.getByText(/isn't defined, so it's sent as nothing/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Add it as a variable" }));
     expect(screen.getByRole("textbox", { name: "Variable 1 name" })).toHaveValue("orderId");
+    expect(screen.getByRole("textbox", { name: "Variable 1 name" })).toHaveFocus();
     expect(screen.queryByText(/isn't defined/)).not.toBeInTheDocument();
   });
 

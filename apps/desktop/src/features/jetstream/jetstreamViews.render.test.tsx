@@ -127,6 +127,8 @@ describe("Streams view", () => {
     await user.click(await screen.findByRole("button", { name: "New stream" }));
     const drawer = screen.getByRole("dialog", { name: "New stream" });
     const create = within(drawer).getByRole("button", { name: "Create stream" });
+    // A new stream starts at its name.
+    expect(within(drawer).getByPlaceholderText("ORDERS")).toHaveFocus();
 
     await user.type(within(drawer).getByPlaceholderText("ORDERS"), "ORDERS");
     expect(within(drawer).getByText("A stream with this name already exists.")).toBeInTheDocument();

@@ -117,7 +117,8 @@ export function messageValues(vars: Var[], seq: number, now: Date = new Date()):
         v = String(now.getTime());
         break;
       case "random":
-        v = String(Math.floor(Math.random() * 1_000_000_000));
+        // 0 .. 999 999 999, from the platform CSPRNG.
+        v = String(Math.floor((crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32) * 1_000_000_000));
         break;
       default:
         v = user.get(name) ?? "";
@@ -478,7 +479,7 @@ function hexToBytes(text: string): Uint8Array | null {
   const clean = text.replace(/0x/gi, "").replace(/[\s,]/g, "");
   if (clean.length % 2 !== 0 || /[^0-9a-fA-F]/.test(clean)) return null;
   const out = new Uint8Array(clean.length / 2);
-  for (let i = 0; i < out.length; i += 1) out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+  for (let i = 0; i < out.length; i += 1) out[i] = Number.parseInt(clean.slice(i * 2, i * 2 + 2), 16);
   return out;
 }
 

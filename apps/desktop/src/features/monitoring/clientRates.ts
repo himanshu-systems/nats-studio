@@ -73,17 +73,40 @@ export function filterClients(conns: ConnInfoDto[], text: string): ConnInfoDto[]
 /** Pending bytes worth a warning: well on the way to the server's slow-consumer cut-off. */
 export const PENDING_WARN_BYTES = 1024 * 1024;
 
+/** Go duration units, longest first where one is a prefix of another (`ms` before `m`). */
+const GO_UNITS: readonly (readonly [string, number])[] = [
+  ["h", 3.6e12],
+  ["ms", 1e6],
+  ["m", 6e10],
+  ["s", 1e9],
+  ["µs", 1e3],
+  ["us", 1e3],
+  ["ns", 1],
+];
+
+/**
+ * Nanoseconds in a Go `time.Duration` string (`1m2.5s`), or `null` if it is
+ * not one. A single left-to-right pass: number, unit, number, unit, ...
+ */
+function parseGoDuration(d: string): number | null {
+  let ns = 0;
+  let i = 0;
+  while (i < d.length) {
+    let j = i;
+    while (j < d.length && ((d[j]! >= "0" && d[j]! <= "9") || d[j] === ".")) j += 1;
+    const unit = GO_UNITS.find(([name]) => d.startsWith(name, j));
+    const n = Number(d.slice(i, j));
+    if (j === i || !unit || Number.isNaN(n)) return null;
+    ns += n * unit[1];
+    i = j + unit[0].length;
+  }
+  return i > 0 && Number.isFinite(ns) ? ns : null;
+}
+
 /** A Go duration from /connz (`1.38506ms`, `329µs`, `1m2.5s`) with sensible precision: `1.39 ms`, `329 µs`. */
 export function fmtGoDuration(d: string): string {
-  const unit: Record<string, number> = { h: 3.6e12, m: 6e10, s: 1e9, ms: 1e6, "µs": 1e3, us: 1e3, ns: 1 };
-  let ns = 0;
-  const parts = d.matchAll(/([\d.]+)(h|ms|m|s|µs|us|ns)/g);
-  let matched = false;
-  for (const [, n, u] of parts) {
-    ns += Number(n) * unit[u!]!;
-    matched = true;
-  }
-  if (!matched || !Number.isFinite(ns)) return d;
+  const ns = parseGoDuration(d);
+  if (ns === null) return d;
   const fmt = (v: number, u: string): string => `${v >= 100 ? Math.round(v) : Number(v.toPrecision(3))} ${u}`;
   if (ns < 1e3) return fmt(ns, "ns");
   if (ns < 1e6) return fmt(ns / 1e3, "µs");

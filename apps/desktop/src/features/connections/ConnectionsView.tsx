@@ -778,7 +778,9 @@ function QuickStart(): JSX.Element {
 
 /** Compare addresses loosely: `nats://Host:4222/` and `host:4222` are the same server. */
 function normalizeServerUrl(s: string): string {
-  return displayAddress(s.trim().replace(/\/+$/, "")).toLowerCase();
+  let url = s.trim();
+  while (url.endsWith("/")) url = url.slice(0, -1);
+  return displayAddress(url).toLowerCase();
 }
 
 /**
