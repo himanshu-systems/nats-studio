@@ -21,6 +21,21 @@ pub enum SavedRequestMode {
     Request,
 }
 
+/// How the Publisher turns a template's text into the bytes it sends: JSON
+/// and text go as typed; MessagePack and Protobuf are written as JSON and
+/// encoded; hex and base64 are decoded to binary.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BodyFormat {
+    Json,
+    Text,
+    Msgpack,
+    Proto,
+    Hex,
+    Base64,
+}
+
 /// A stored publish/request template (has an `id`).
 #[typeshare]
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -37,6 +52,12 @@ pub struct SavedRequestDto {
     pub headers: Vec<MessageHeader>,
     /// Only meaningful when `mode` is `Request`.
     pub timeout_ms: U64,
+    /// The Publisher body format it was saved with, so loading it restores
+    /// the same encoding. Absent on templates saved before this existed and
+    /// on ones made in Saved Requests, which send `payload` as `encoding`
+    /// says. Stored inside the row's JSON, so no schema change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<BodyFormat>,
 }
 
 /// A template being created (no `id` yet).
@@ -51,6 +72,8 @@ pub struct SavedRequestInput {
     pub encoding: PayloadEncoding,
     pub headers: Vec<MessageHeader>,
     pub timeout_ms: U64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<BodyFormat>,
 }
 
 // --- request / response DTOs for saved_requests_* commands ---

@@ -53,6 +53,11 @@ body,
   height: 100%;
 }
 
+/* Touch screens: scroll, but don't pinch-zoom the app. */
+html {
+  touch-action: pan-x pan-y;
+}
+
 @layer base {
   body {
     @apply bg-canvas font-sans text-content antialiased;

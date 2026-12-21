@@ -119,3 +119,35 @@ export function fmtAge(rfc3339: string, now: number = Date.now()): string {
   const ms = Math.max(0, now - t);
   return ms < 1000 ? "just now" : `${fmtDuration(ms)} ago`;
 }
+
+/**
+ * A byte count as an exact, editable input that {@link parseSize} reads back
+ * to the same number: the largest binary unit that divides it, else plain bytes.
+ * `undefined` → `""` (blank = unlimited).
+ */
+export function sizeInput(n: number | undefined): string {
+  if (n === undefined || !Number.isFinite(n) || n <= 0) return "";
+  for (let i = BYTE_UNITS.length - 1; i >= 0; i -= 1) {
+    const f = 1024 ** (i + 1);
+    if (n % f === 0) return `${n / f}${BYTE_UNITS[i]}`;
+  }
+  return String(n);
+}
+
+/**
+ * A duration as an exact, editable input that {@link parseDuration} reads back
+ * to the same number of milliseconds, e.g. `"1d1h30m"`. `undefined` → `""`.
+ */
+export function durationInput(ms: number | undefined): string {
+  if (ms === undefined || !Number.isFinite(ms) || ms <= 0) return "";
+  let rest = Math.round(ms);
+  let out = "";
+  for (const [suffix, size] of DURATION_UNITS) {
+    const q = Math.floor(rest / size);
+    if (q > 0) {
+      out += `${q}${suffix}`;
+      rest -= q * size;
+    }
+  }
+  return out;
+}

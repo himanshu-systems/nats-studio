@@ -83,6 +83,11 @@ pub struct ConnectionOptions {
     pub connect_timeout_ms: U64,
     pub ping_interval_ms: U64,
     pub no_echo: bool,
+    /// Prefix for the reply subjects of requests (default `_INBOX`). Needed when
+    /// the user may only subscribe under a team prefix such as `_INBOX_team`,
+    /// otherwise no reply can reach it (ADR-0023 §2.3).
+    #[serde(default)]
+    pub inbox_prefix: Option<String>,
 }
 
 /// A stored connection profile (has an `id`).
@@ -171,6 +176,76 @@ pub struct ConnectionSummary {
     pub server_info: Option<ServerInfoDto>,
     pub rtt_ms: Option<U64>,
     pub last_error: Option<String>,
+}
+
+/// Who the server says a connection is, and what its permissions allow
+/// (ADR-0023 §2.1). Returned by `connection_identity`.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionIdentityDto {
+    /// `server` when the server answered `$SYS.REQ.USER.INFO`, else `unknown`.
+    pub source: IdentitySource,
+    /// The user: a name, or the public key (`U…`) of an NKey user.
+    pub user: Option<String>,
+    /// The account's name (its public key in operator mode if it has no name).
+    pub account: Option<String>,
+    /// The server that answered, and its cluster.
+    pub server_name: Option<String>,
+    pub cluster: Option<String>,
+    /// Publish permissions; `None` means unrestricted.
+    pub publish: Option<SubjectPermissionDto>,
+    /// Subscribe permissions; `None` means unrestricted.
+    pub subscribe: Option<SubjectPermissionDto>,
+    /// The user may answer requests it receives, even where it may not publish.
+    pub allow_responses: bool,
+    /// Seconds until the credentials expire, when they do.
+    pub expires_in_secs: Option<U64>,
+    /// What the permissions allow, checked with the server's subject rules.
+    pub checks: Vec<CapabilityCheckDto>,
+    /// Why the identity is unknown (`source == unknown`).
+    pub reason: Option<String>,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum IdentitySource {
+    Server,
+    Unknown,
+}
+
+/// One direction of a user's permissions: an allow list (absent = everything)
+/// and a deny list. Deny wins.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubjectPermissionDto {
+    pub allow: Option<Vec<String>>,
+    pub deny: Vec<String>,
+}
+
+/// Whether the permissions allow one kind of operation.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CapabilityCheckDto {
+    /// What was checked: `streams.list`, `messages.read`, `streams.create`,
+    /// `streams.delete`, `consumers.create` or `replies`.
+    pub id: String,
+    pub access: CapabilityAccess,
+    /// The subject pattern checked, `*` standing for any name.
+    pub subject: String,
+}
+
+/// `partial`: allowed for some names only (e.g. one stream), not for any.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CapabilityAccess {
+    Yes,
+    Partial,
+    No,
 }
 
 // --- request / response DTOs for connection_* commands ---

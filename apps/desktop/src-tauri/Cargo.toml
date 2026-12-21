@@ -44,3 +44,9 @@ ns-ipc = { workspace = true }
 tauri-plugin-dialog = "2"
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+
+# Linux: the WebKitGTK view zooms on touchpad pinch and Ctrl+scroll by itself,
+# outside the page's reach; main.rs blocks those (the same versions wry uses).
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = "3.1"
+gtk = "0.19"

@@ -80,6 +80,40 @@ describe("explainError", () => {
     expect(explained.hint).toBe("See details below.");
   });
 
+  it("names the refused JetStream subject and who can allow it", () => {
+    const explained = explainError(
+      mkNatsError({
+        code: ErrorCode.PermissionDenied,
+        message: 'permission denied: the server refused publish to "$JS.API.STREAM.CREATE.ORDERS"',
+      }),
+    );
+    expect(explained.summary).toBe('The server refused publish to "$JS.API.STREAM.CREATE.ORDERS"');
+    expect(explained.hint).toContain('allow "$JS.API.STREAM.CREATE.ORDERS"');
+  });
+
+  it("explains a blocked reply inbox", () => {
+    const explained = explainError(
+      mkNatsError({
+        code: ErrorCode.PermissionDenied,
+        message:
+          'permission denied: this user may not subscribe to "_INBOX.abc.*", so no reply can reach it. Set an inbox prefix the user may subscribe to in the connection profile.',
+      }),
+    );
+    expect(explained.summary).toBe("Replies can't reach this user.");
+    expect(explained.hint).toContain("Inbox prefix");
+  });
+
+  it("keeps the generic permission text for messages that name no subject", () => {
+    const explained = explainError(mkNatsError({ code: ErrorCode.PermissionDenied, message: "nope" }));
+    expect(explained.summary).toBe("Permission denied.");
+  });
+
+  it("does not call a rejected login a timeout", () => {
+    expect(explainError(mkNatsError({ code: ErrorCode.AuthFailed })).summary).toBe(
+      "The server rejected the credentials.",
+    );
+  });
+
   it("handles a non-NatsStudioError with a null code", () => {
     const explained = explainError(new Error("weird failure"));
     expect(explained.code).toBeNull();

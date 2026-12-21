@@ -21,6 +21,9 @@ vi.mock("../lib/activeConnection", () => ({
 }));
 
 import { TopBar } from "./TopBar";
+import { useUiStore } from "../lib/uiStore";
+import { NAV } from "../nav";
+import { PAGE_GUIDES } from "../lib/pageGuides";
 
 function renderTopBar(): HTMLElement {
   render(<TopBar />);
@@ -62,5 +65,29 @@ describe("TopBar window chrome", () => {
     renderTopBar();
     expect(screen.getByRole("button", { name: "Restore" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Maximize" })).not.toBeInTheDocument();
+  });
+});
+
+describe("TopBar page guide", () => {
+  beforeEach(() => {
+    chrome.state = { frameless: false, maximized: false };
+    useUiStore.getState().setView("consumerlab");
+  });
+
+  it("explains the page in front, and closes with Escape", async () => {
+    renderTopBar();
+    await userEvent.click(screen.getByRole("button", { name: /What is this/ }));
+    const panel = screen.getByRole("dialog", { name: "About Consumer Lab" });
+    expect(panel).toHaveTextContent("fetch messages from a stream");
+    expect(panel).toHaveTextContent("nak");
+    expect(screen.getByRole("button", { name: "Close guide" })).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("has a guide for every page in the sidebar", () => {
+    const pages = NAV.flatMap((s) => s.items.map((i) => i.id));
+    expect(pages.filter((id) => !PAGE_GUIDES[id])).toEqual([]);
+    for (const id of pages) expect(PAGE_GUIDES[id]!.steps.length).toBeGreaterThan(0);
   });
 });

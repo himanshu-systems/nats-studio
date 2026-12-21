@@ -4,6 +4,11 @@ import { NatsStudioError } from "@bindings";
 import { Badge, cx } from "../../components/ui";
 import { Icon } from "../../components/Icon";
 
+/** How long an interactive publish waits for the server to refuse it. Core
+ *  NATS never acknowledges a publish, so silence for this long counts as sent
+ *  (ADR-0023 §2.3). Loops (e.g. "Ack all") don't wait. */
+export const PUBLISH_CONFIRM_MS = 300;
+
 export function errorMessage(e: unknown): string {
   if (e instanceof NatsStudioError) return `${e.code}: ${e.message}`;
   return e instanceof Error ? e.message : String(e);
@@ -42,6 +47,18 @@ const KNOWN_ERROR_HINTS: Partial<Record<string, { summary: string; hint: string 
     summary: "Timed out reaching the server.",
     hint: "Check the server is running and reachable, then try again.",
   },
+  AUTH_FAILED: {
+    summary: "The server rejected the credentials.",
+    hint: "Check the user name and password (or token, NKey, credentials file) in the connection profile. Retrying with the same credentials won't help.",
+  },
+  TLS_ERROR: {
+    summary: "The TLS handshake failed.",
+    hint: "Check the server address (tls:// or nats://), the CA certificate, and whether the server requires a client certificate.",
+  },
+  IO: {
+    summary: "Couldn't reach the server.",
+    hint: "Check the address and port, and that the server is running. Safe to retry.",
+  },
   REQUEST_TIMEOUT: {
     summary: "The request timed out waiting for a reply.",
     hint: "The server didn't respond in time — it may be under load or unreachable. Safe to retry.",
@@ -56,9 +73,36 @@ const KNOWN_ERROR_HINTS: Partial<Record<string, { summary: string; hint: string 
   },
 };
 
+/** The server's refusal names the subject (ADR-0023): say which, and why it
+ *  matters, instead of a generic "permission denied". */
+function explainPermission(message: string): { summary: string; hint: string } {
+  const what = message.replace(/^permission denied:\s*/i, "");
+  const summary = what.charAt(0).toUpperCase() + what.slice(1);
+  if (/inbox prefix/i.test(message)) {
+    return {
+      summary: "Replies can't reach this user.",
+      hint: "The user may not subscribe to the reply inbox (_INBOX.>), so every request and JetStream call fails. Set an inbox prefix the user is allowed to subscribe to in the connection profile's Inbox prefix field, or ask an admin to allow _INBOX.>.",
+    };
+  }
+  const subject = /"([^"]+)"/.exec(message)?.[1];
+  if (subject?.startsWith("$JS.")) {
+    return {
+      summary,
+      hint: `This user may not use that JetStream API. An admin can allow "${subject}" in the user's publish permissions.`,
+    };
+  }
+  return {
+    summary,
+    hint: "This user's permissions don't allow it. The connection is still open; other operations keep working.",
+  };
+}
+
 export function explainError(e: unknown): ErrorExplanation {
   if (e instanceof NatsStudioError) {
-    const known = KNOWN_ERROR_HINTS[e.code];
+    const known =
+      e.code === "PERMISSION_DENIED" && /refused|inbox prefix/i.test(e.message)
+        ? explainPermission(e.message)
+        : KNOWN_ERROR_HINTS[e.code];
     const detail = [`${e.code}: ${e.message}`, ...e.causes].join("\n");
     return {
       code: e.code,

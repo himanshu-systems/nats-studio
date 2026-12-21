@@ -6,6 +6,238 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Overview: try your access on the server.** Enter a subject and press
+  Try subscribing or Try publishing: the app really does it and shows what the
+  server answered, next to what your permissions predicted ("Refused, as your
+  permissions say"). A subscription only counts when the whole of it is
+  inside an allowed subject, as the server checks it. The publish try sends one
+  empty message marked with the header `Nats-Studio-Check: access`.
+- **"What is this?" on every page.** A button in the top bar opens a short
+  guide to the page in front: what it's for, when to use it, a first thing to
+  try step by step, and the NATS words it uses, explained the same way
+  everywhere.
+- **Publisher shows the message as it will be sent.** Message 1 appears
+  beside the form with its subject, final headers (a Content-Type Studio
+  adds is marked), the body (pretty JSON, or a hex dump for binary formats)
+  and its size against the server's `max_payload`. Copy it as a
+  `nats pub` command.
+- **Publisher checks the subject before sending.** It refuses wildcards,
+  spaces and empty parts with the reason, suggests subjects from your
+  streams, says which stream stores the subject (or that only current
+  subscribers receive it), and warns when your user may not publish there.
+- **Publisher can wait for a stream to store each message**, then shows
+  the stream and sequence numbers (`Stored in ORDERS as #42`), with a link
+  to browse the stream. Each send, failed ones included, stays in a Sent list
+  with its timing and what to do about an error, and can be loaded back into
+  the form. Bursts show progress and can be stopped; Ctrl+Enter sends.
+- **Metrics lists each client with its live traffic**: messages and bytes
+  per second in and out, subscriptions, pending bytes (a warning well before
+  the slow-consumer cut-off) and round trip, busiest first, sortable and
+  filterable. Expand a client for its address, library, TLS, idle time and
+  the subjects it subscribes to. This app's own connection is marked. Pause
+  freezes the page.
+- **Overview says who you are on the server and what you may do.** It asks
+  the server (`$SYS.REQ.USER.INFO`, NATS 2.10 and later) and shows the user
+  and account, the subjects you may publish and subscribe to (JetStream API
+  and internal subjects folded under a count), any denied subjects, and when
+  the credentials expire. Below that, what this means in the app: see
+  streams, read stored messages, create consumers, create or delete streams,
+  get replies. Anything refused names the permission it needs, such as
+  publish on `$JS.API.STREAM.CREATE.*`. When the server won't say (an older
+  server, or a user without that permission), the page gives the reason.
+  Asked again after every reconnect, since a config reload can change
+  permissions.
+- **Permission refusals fail at once and name the subject.** When the server
+  refuses a JetStream call, a request, a subscription or a publish, the app
+  now says so within about a round trip, naming the refused subject (for
+  example `$JS.API.STREAM.CREATE.ORDERS`), instead of waiting for a timeout
+  and showing a generic error. A refusal that fails nothing else, such as a
+  denied create beside a list, no longer affects the other call. Refusals no
+  call was waiting for (one ack inside "Ack all") appear as a notice.
+  Interactive publishes wait 300 ms for a refusal before reporting success,
+  since core NATS never acknowledges a publish. See ADR-0023.
+- **Inbox prefix** in the connection profile, for users who may only
+  subscribe under a team prefix such as `_INBOX_team`. Without it no reply
+  can reach such a user; the app now says exactly that instead of timing out.
+- **Reconnects show in the connection status** (`Reconnecting`, then
+  `Connected` with refreshed server info). A connection whose credentials
+  stop working while reconnecting turns `Failed` with the reason.
+- **Secured cluster for demos and as a deployment template.** The 3-node
+  cluster now refuses anyone without credentials the admin issued.
+  `deploy/nats/access/access.sh` adds users (password or NKey) with a role
+  (`admin`, `developer`, `readonly`, `system`, defined in `roles.conf`),
+  changes passwords and revokes users. Each change is checked by
+  `nats-server` and applied by a reload, without a restart. Passwords are
+  stored as bcrypt hashes, NKeys as public keys, and the secrets stay out of
+  git. Nodes need a password to join the cluster. Monitoring ports and the
+  open dev broker now listen on this machine only. Runbook, demo and
+  production checklist: `deploy/nats/access/README.md`.
+- Dev broker fixture users for access control: `readonly`, `nouserinfo`,
+  `teaminbox`, `denylist`, `responder`, and a `PARTNER` account whose
+  exports `APP` imports (`deploy/nats/accounts.conf`).
+- **Overview shows the JetStream account and what the server supports.**
+  Storage, memory, stream and consumer usage against the account's limits,
+  the JetStream API level and domain, and API error count, from
+  `$JS.API.INFO`. A "Newer server features" list shows which 2.11+ features
+  (message tracing, consumer pause, priority groups, per-message TTL,
+  counters, schedules, consumer reset, …) this server supports, and the
+  version needed for the rest. New features check the same capabilities
+  before offering a control, since servers from 2.12 on reject request
+  fields they don't know.
+- **Dev broker upgraded to NATS 2.15** with a system account, `app` /
+  `limited` / `sys` users and an optional 3-node cluster
+  (`--profile cluster`). Linux setup steps added to CONTRIBUTING.
+- **Edit streams and consumers.** An Edit button on each stream and durable
+  consumer opens the form prefilled with the current settings. Settings
+  the server never lets change (stream name and storage, retention to or
+  from work queue; consumer ack and deliver policy, start point, pull or
+  push) are locked with the reason shown. Before saving you see each
+  changed field and its consequences, such as how many messages a lowered
+  limit deletes right away. Edits keep settings Studio doesn't show yet
+  (sources, mirror, deny-delete, TTLs, compression, metadata, backoff),
+  and an edit never creates a consumer by mistake.
+- **Subject suggestions in Live Tail.** As you type, the subject box
+  suggests subjects that actually hold messages in your streams (with
+  message counts), stream subject filters, push consumers' deliver
+  subjects and your recent subjects. Typing `orders.` offers each branch
+  one level down (`orders.eu.>`, `orders.us.>`) with the messages under
+  it; typing a wildcard lists what it would receive. Keyboard: arrows,
+  Enter/Tab to pick, Escape to close.
+- Consumers: set **max ack pending** when creating or editing, and the
+  Config tab and JSON export now include max deliver, ack wait, max ack
+  pending, queue group and the exact start point.
+
+### Fixed
+
+- **The app no longer zooms like a web page.** Ctrl/⌘ with + - 0,
+  Ctrl+scroll and touchpad or touch-screen pinch used to zoom the whole window
+  (on Linux, WebKitGTK did it before the page could stop it). The app now
+  stays at 100%.
+- **Publisher no longer calls valid JSON invalid.** Any template with a
+  `{{placeholder}}` was reported as invalid JSON. The check now reads the
+  template with placeholders as values, gives the line and column of a real
+  mistake (click it to jump there), and catches a placeholder outside quotes
+  that won't fill in as a JSON value, such as a bare `{{uuid}}`.
+- **Publisher fills in placeholders in header values**, so
+  `Nats-Msg-Id: {{uuid}}` sends a new id per message instead of the literal
+  text. A name has one value per message, so a `{{uuid}}` in a header and in
+  the body match. Prettify no longer rounds big numbers.
+- **Publisher templates remember their body format.** A MessagePack,
+  Protobuf or hex template loads back in its format, and Saved Requests
+  sends it encoded as the Publisher would.
+- **Publisher says what it ignores**: placeholders that aren't defined
+  (with a one-click "Add it as a variable"), and header lines without a
+  colon.
+- **Metrics no longer shows another server's numbers as this one's.** When
+  the assumed monitoring URL (host plus port 8222) answers as a different
+  server, its numbers are hidden and the page offers to set the URL; a URL
+  set on purpose is shown with the server it really is.
+- **Overview no longer shows another server's numbers.** The monitoring URL
+  is guessed from the server's host with port 8222, so a profile on the
+  secured cluster (`127.0.0.1:4223`) showed the dev broker's traffic and
+  clients under "Monitoring ✓". The Overview now checks that the endpoint
+  answers as the connected server; when it doesn't, Health says which
+  server it found and offers "Set monitoring URL", and the numbers stay
+  hidden.
+- **Revoked credentials no longer retry forever.** When the server rejected
+  a reconnect (a removed user, a changed password), the client tried again
+  every few seconds until the app quit. It could even land on another server
+  it had heard of. The connection now turns `Failed` ("the server rejected
+  the credentials") and stops.
+- **Disconnecting no longer hangs while the server is unreachable.** It
+  waited for the server to come back; it now gives up after 2 seconds.
+- **Connect errors say what failed.** A wrong password showed as "Timed out
+  reaching the server" and was offered for retry; so did an unreachable host
+  and a failed TLS handshake. They are now `AUTH_FAILED` (not retried),
+  `IO` and `TLS_ERROR`, each with its own explanation.
+- **Message Browser showed nothing for streams with deleted ranges.** It
+  fetched one sequence at a time, so a work-queue stream whose middle had
+  been consumed (or a limits stream with many deletes) took one request per
+  missing sequence: 10,000 for a 10,000-message gap, minutes over a
+  network. It now asks the server for the next existing message, so a page
+  is at most 50 requests, and real errors are shown instead of an empty
+  list. Empty work-queue and interest streams now say why they're empty.
+- **Consumer Lab fetched nothing with no explanation** once a pull
+  consumer's unacked messages reached its max ack pending, even with
+  messages still queued. It now says delivery is paused, how many are
+  waiting for an ack, and what to do.
+- **Push consumers with a queue group showed no messages in Live Tail.**
+  The server only delivers to that group; "Watch in Live Tail" now
+  subscribes with it.
+- **Message and byte rates on Metrics and Overview were too low when clients
+  connect and disconnect.** They were summed over the connections open at
+  each poll, so traffic from short-lived connections was lost: with 1,000
+  msg/s from one long-lived client plus 2,000 msg/s from short-lived ones,
+  Metrics showed about 1,000 msg/s. Rates now come from the server's own
+  client-only counters (`/varz` `in_client_*` / `out_client_*`) and are
+  timed by the server clock (`now`), so the same load shows 2,990 to 3,000 msg/s.
+  The "Msgs in/out" and "Bytes in/out" totals had the same problem (8,271
+  shown when the server had received 129,925) and now show the server totals
+  since start.
+- A server restart, or returning to the view after a pause, now starts the
+  chart over. Before, it showed a rate of 0 or a long-window average as if
+  it were current.
+- Rates below 1 msg/s are shown with a decimal (`0.3 msg/s`) instead of
+  being rounded to `0`.
+- Chart axes now have round-number gridlines (KiB/MiB steps for byte
+  charts). An idle chart no longer shows labels like `2, 1, 1, 0`.
+- Overview's client count uses the server's total, not just the first
+  page of `/connz` (1,024 connections).
+
+### Changed
+- **Connections redesigned.** Saved connections are one list showing each
+  one's status, address, login and TLS; the selected one opens beside it
+  with the action its state calls for (Connect, Make active, Open overview,
+  Try again, Disconnect). A failed connection says what went wrong and what
+  fixes it: a rejected login points at the profile, since retrying won't
+  help; an unreachable server points at the host, port and firewall. The
+  detail also shows the session (server, cluster, version, client ID,
+  largest message size, the logged-in user), the saved settings, and a
+  `nats context save …` command to copy for the same connection in the
+  CLI. Profiles can be duplicated (another user on the same server), take
+  several server addresses, check each address as you type, and offer
+  "Save and connect". Deleting a profile closes its open connections.
+- **Overview redesigned around the session.** A strip of facts (address,
+  server, cluster, version, client ID, round trip) heads the page, then
+  who you are, health, JetStream (account usage and the largest streams,
+  which open in Streams), server activity and server features. The client
+  table marks this app's own connection and shows the round trip the server
+  measures. The "Round-trip" chart is gone: it timed a local flush, not a
+  trip to the server. A failed or reconnecting connection is explained on
+  the page instead of "No active connection".
+- **Traffic charts plot against real time.** The axis is labelled
+  `-1m … now`, so a chart no longer stretches while it fills up, and a
+  missed poll shows as a gap instead of a straight line across it. Hovering
+  shows a crosshair with each line's value at that moment. Curves no longer
+  overshoot (a spike can't dip below zero). Axis labels have their own
+  margin instead of sitting on the line, and the second line ("out") is
+  dashed, so both stay visible when they're equal.
+- **Consumer Lab message list is compact, with a large pane for the
+  selected message.** Fetched messages are two-line rows (sequence, subject,
+  delivery count, decision, payload preview); the selected one shows its
+  full payload and headers beside them, with Ack / Nak / Term on top.
+  After a decision the next undecided message is selected; ↑/↓, A and N
+  work from the list.
+- Consumer Lab redesign: a consumer card with queued, awaiting-ack (against
+  max ack pending), redelivered and ack-wait figures; a labeled batch
+  control; **Ack all**; and a plain-language note whenever a fetch returns
+  fewer messages than asked for.
+- **Metrics page redesigned.** Rates are the main numbers and each tile
+  shows its unit. Totals since server start appear below each rate. New
+  server tiles: CPU (as % of one core and as a share of all cores), memory
+  (RSS, MiB), connections against `max_connections`, and slow-consumer
+  events (marked as cumulative). JetStream file and memory usage is shown
+  against the server limits, with API request and error counts. Every
+  metric has an (i) tooltip that says what it measures and which endpoint
+  field it comes from.
+- Overview's "Data processed / sec" (in+out added together) is now "Client
+  traffic" with separate in and out lines. Adding them double-counted
+  fan-out. "Subscriptions" now says how many the clients hold and how many
+  are the server's own: an idle server reports about 100 subscriptions and
+  all of them are internal.
+
 ## [0.4.0] - 2026-12-08
 
 ### Added
