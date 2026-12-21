@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { IdentitySource, type SessionIdentityDto } from "@bindings";
-import { covers, predict, suggestTrySubject, trySubjectError, verdict, type TryResult } from "./accessTry";
+import { covers, predict, suggestTrySubject, trySubjectError, verdict, type TryResult } from "./accessTryModel";
 
 const alice = {
   source: IdentitySource.Server,

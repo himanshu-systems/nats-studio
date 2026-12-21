@@ -4,7 +4,7 @@ import { Button, cx } from "../../components/ui";
 import { Icon } from "../../components/Icon";
 import { SubjectInput } from "../../components/SubjectInput";
 import { explainError } from "../messaging/message";
-import { predict, suggestTrySubject, trySubjectError, TRY_HEADER, verdict, type TryOp, type TryResult } from "./accessTry";
+import { predict, suggestTrySubject, trySubjectError, TRY_HEADER, verdict, type TryOp, type TryResult } from "./accessTryModel";
 
 /** How long the server gets to refuse before a try counts as accepted. */
 const REFUSAL_WINDOW_MS = 750;
