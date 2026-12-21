@@ -16,9 +16,10 @@ use tauri::Manager;
 
 fn main() {
     // reqwest 0.13 / rustls 0.23 require a process-wide crypto provider to be
-    // installed before any TLS client is built (ADR-0004 mandates ring). Do this
-    // first — the HTTP monitor client (ns-monitor) otherwise panics on startup.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    // installed before any TLS client is built. Use the same provider as every
+    // NATS TLS config (ns-security owns the choice: ring). Do this first — the
+    // HTTP monitor client (ns-monitor) otherwise panics on startup.
+    let _ = ns_security::crypto_provider().install_default();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
