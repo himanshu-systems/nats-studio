@@ -27,6 +27,25 @@ use rustls::{ClientConfig, DigitallySignedStruct, RootCertStore, SignatureScheme
 
 use crate::error::SecurityError;
 
+/// The rustls [`CryptoProvider`] NATS Studio uses everywhere: the **`ring`**
+/// provider. This is the single place that choice is made — [`client_config`]
+/// builds every NATS TLS config from it, and the desktop app installs it as the
+/// process-wide default at startup (for reqwest).
+///
+/// rustls 0.23.48 deprecated `ring::default_provider()` because *ring* has no
+/// post-quantum key exchange (the `aws-lc-rs` provider offers X25519MLKEM768).
+/// It remains a supported, fully functional provider. We keep it on purpose
+/// (see the module docs: `aws-lc-rs` needs a C/asm build toolchain this project
+/// does not carry), so the deprecation is acknowledged here, and only here.
+/// Moving to post-quantum key exchange means switching this function to
+/// `rustls::crypto::aws_lc_rs::default_provider()` and the `rustls` feature in
+/// the workspace `Cargo.toml` from `ring` to `aws_lc_rs`.
+#[must_use]
+pub fn crypto_provider() -> CryptoProvider {
+    #[allow(deprecated)]
+    ring::default_provider()
+}
+
 /// Build a [`rustls::ClientConfig`] from `tls` using the `ring` provider.
 ///
 /// # Errors
@@ -34,7 +53,7 @@ use crate::error::SecurityError;
 /// rustls configuration failure, and [`SecurityError::InvalidArgument`] if a
 /// client certificate is supplied without its key (or vice versa).
 pub fn client_config(tls: &ResolvedTls) -> Result<ClientConfig, SecurityError> {
-    let provider = Arc::new(ring::default_provider());
+    let provider = Arc::new(crypto_provider());
 
     let builder = ClientConfig::builder_with_provider(Arc::clone(&provider))
         .with_safe_default_protocol_versions()
