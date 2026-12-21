@@ -19,4 +19,4 @@ mod tls;
 pub use creds::Creds;
 pub use error::SecurityError;
 pub use secret_store::KeyringSecretStore;
-pub use tls::client_config;
+pub use tls::{client_config, crypto_provider};
