@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>NATS Studio — the desktop GUI for NATS</title>
 <meta name="description" content="A fast, native, cross-platform desktop GUI for NATS. Connect, publish/subscribe, and manage JetStream, Key-Value, and Object Store in one open-source app for Windows, macOS, and Linux." />
-<meta name="theme-color" content="#fafaff" />
-<link rel="icon" type="image/png" href="favicon.png" />
+<link rel="icon" type="image/svg+xml" href="/assets/brand/mark.svg" />
+<link rel="alternate icon" type="image/png" href="/favicon.png" />
 <link rel="canonical" href="https://nats.studio/" />
 <link rel="alternate" type="text/markdown" href="/index.md" />
 
@@ -18,10 +18,12 @@
 <meta property="og:url" content="https://nats.studio/" />
 <meta name="twitter:card" content="summary_large_image" />
 
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-
+<meta name="theme-color" content="#f6f7fa" />
+<script>(function(){var t;try{t=localStorage.getItem('theme')}catch(e){}document.documentElement.dataset.theme=t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')})()</script>
+<link rel="preload" href="/assets/fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="preload" href="/assets/fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="stylesheet" href="/shared.css" />
+<link rel="stylesheet" href="/home.css" />
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -45,14 +47,29 @@
       "screenshot": "https://nats.studio/app-overview.png",
       "image": "https://nats.studio/app-overview.png",
       "featureList": [
-        "Live Tail: subscribe to subjects and inspect messages in real time",
-        "Multi-format payload viewer: JSON, Protobuf, MessagePack, text, hex, base64",
-        "Publisher and Request-Reply with reusable templates and variables",
-        "JetStream stream and consumer management, pull and push",
-        "Replay JetStream history from a sequence number or timestamp",
-        "Key-Value bucket browsing and editing",
-        "Object Store streaming upload and download",
-        "TLS and mTLS connection profiles with OS keychain credential storage"
+        "Saved connections: User and password, token, NKey or a .creds file. Secrets stay in your system keychain.",
+        "TLS and mTLS: A CA certificate and client certificate per profile.",
+        "Failures explained: Tells a rejected login from an unreachable server, and shows when a connection is reconnecting.",
+        "Your permissions: The subjects you may publish and subscribe to, with a live test against the server.",
+        "Server health: Version, JetStream usage and limits, largest streams and slow consumers.",
+        "Access per connection: Set a profile to read-only or write-only to guard against mistakes.",
+        "Streams: Create, edit and delete. Purge everything, one subject, up to a sequence, or keep the last few.",
+        "Consumers: Durable pull and push consumers, replay from a sequence or time, pending and ack state.",
+        "Key-Value: Create buckets; put, get and delete keys, with revision numbers.",
+        "Object Store: Create buckets; upload, download and delete files.",
+        "Live Tail: Wildcard subscriptions, queue groups, filtering, pause, export, and replying to a request by hand.",
+        "Publisher: Templates, variables, headers, bursts, and confirmation that a stream stored the message.",
+        "Request–Reply: Send a request, read the reply and its timing, with a timeout you choose.",
+        "Saved Requests: Keep the messages you send often and fire them again.",
+        "Message Browser: Page through stored messages, jump to a sequence number, remove a bad one.",
+        "Consumer Lab: Fetch messages and ack, nak or term them.",
+        "Dead Letters: Messages consumers gave up on, listed as the server reports them.",
+        "Sessions: Record a subject to a file and replay it at up to 5× speed.",
+        "Payload viewer: JSON, text, hex, Base64, MessagePack, and Protobuf without a schema.",
+        "Metrics: Message and byte rates for the server and each client, CPU, memory and connections.",
+        "Services: Discover NATS micro services, their endpoints and request counts.",
+        "Page guides: “What is this?” on each page explains the NATS terms for newcomers.",
+        "Themes and updates: Light and dark, with signed updates from inside the app."
       ],
       "offers": {
         "@type": "Offer",
@@ -60,8 +77,12 @@
         "priceCurrency": "USD",
         "availability": "https://schema.org/InStock"
       },
-      "author": { "@id": "https://nats.studio/#person" },
-      "publisher": { "@id": "https://nats.studio/#org" }
+      "author": {
+        "@id": "https://nats.studio/#person"
+      },
+      "publisher": {
+        "@id": "https://nats.studio/#org"
+      }
     },
     {
       "@type": "Organization",
@@ -70,21 +91,27 @@
       "url": "https://nats.studio/",
       "logo": "https://nats.studio/logo.png",
       "description": "Independent open-source project building NATS Studio, a free desktop GUI for the NATS messaging system.",
-      "founder": { "@id": "https://nats.studio/#person" },
+      "founder": {
+        "@id": "https://nats.studio/#person"
+      },
       "contactPoint": [
         {
           "@type": "ContactPoint",
           "contactType": "technical support",
           "email": "himanshu.tech.profile@gmail.com",
           "url": "https://github.com/himanshu-systems/nats-studio/issues",
-          "availableLanguage": ["English"]
+          "availableLanguage": [
+            "English"
+          ]
         },
         {
           "@type": "ContactPoint",
           "contactType": "security",
           "email": "himanshu.tech.profile@gmail.com",
           "url": "https://github.com/himanshu-systems/nats-studio/security/advisories/new",
-          "availableLanguage": ["English"]
+          "availableLanguage": [
+            "English"
+          ]
         }
       ],
       "sameAs": [
@@ -112,353 +139,201 @@
       "name": "NATS Studio",
       "description": "The desktop GUI for NATS — connect, message, and manage JetStream in one native app.",
       "inLanguage": "en",
-      "publisher": { "@id": "https://nats.studio/#org" }
+      "publisher": {
+        "@id": "https://nats.studio/#org"
+      }
     }
   ]
 }
 </script>
-
-<style>
-  :root{
-    --bg:#fafaff;
-    --surface:rgba(255,255,255,.6);
-    --surface-strong:rgba(255,255,255,.85);
-    --text:#0f0f14;
-    --muted:#5a5a68;
-    --faint:#8b8b98;
-    --border:rgba(255,255,255,.5);
-    --border-alt:rgba(15,15,20,.08);
-    --accent:#8b5cf6;
-    --accent-soft:#c4b5fd;
-    --accent-2:#6d9eff;
-    --shadow:0 8px 32px rgba(15,15,20,.08);
-    --shadow-lg:0 30px 80px -24px rgba(15,15,20,.24);
-    --hi:inset 0 1px 0 rgba(255,255,255,.6);
-    --blur:blur(20px) saturate(160%);
-    --maxw:1200px;
-  }
-  *{box-sizing:border-box}
-  html{scroll-behavior:smooth; -webkit-text-size-adjust:100%}
-  body{
-    margin:0; color:var(--text); background:var(--bg);
-    font-family:"Manrope",system-ui,-apple-system,sans-serif; font-weight:400; font-size:16px;
-    line-height:1.6; letter-spacing:-.006em; -webkit-font-smoothing:antialiased; overflow-x:hidden;
-  }
-  /* fixed pastel gradient field */
-  body::before{
-    content:""; position:fixed; inset:0; z-index:-1; pointer-events:none;
-    background:
-      radial-gradient(at 20% 0%, #ffe0f0 0%, transparent 50%),
-      radial-gradient(at 80% 30%, #d4e4ff 0%, transparent 50%),
-      radial-gradient(at 50% 100%, #e0d4ff 0%, transparent 50%);
-  }
-  a{color:inherit; text-decoration:none}
-  h1,h2,h3{margin:0; font-weight:500; letter-spacing:-.02em; line-height:1.08}
-  .wrap{max-width:var(--maxw); margin:0 auto; padding:0 32px}
-
-  /* glass primitive */
-  .glass{background:var(--surface); border:1px solid var(--border); box-shadow:var(--shadow),var(--hi); -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur)}
-  @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
-    .glass,.nav,.btn-2{background:rgba(255,255,255,.9)}
-  }
-
-  /* buttons */
-  .btn{display:inline-flex; align-items:center; gap:8px; font-weight:500; font-size:15px; padding:11px 20px; border-radius:12px; border:1px solid transparent; cursor:pointer; transition:.18s ease; white-space:nowrap}
-  .btn svg{width:17px;height:17px}
-  .btn-1{background:var(--accent); color:#fff; box-shadow:0 6px 18px -4px rgba(139,92,246,.5), inset 0 1px 0 rgba(255,255,255,.28)}
-  .btn-1:hover{background:#7c4ef4; transform:translateY(-2px); box-shadow:0 12px 26px -6px rgba(139,92,246,.55), inset 0 1px 0 rgba(255,255,255,.3)}
-  .btn-2{color:var(--text); border-color:var(--border); background:var(--surface); box-shadow:var(--hi); -webkit-backdrop-filter:blur(12px); backdrop-filter:blur(12px)}
-  .btn-2:hover{transform:translateY(-2px); border-color:rgba(139,92,246,.4)}
-
-  /* floating pill nav */
-  .nav{position:fixed; z-index:50; top:18px; left:50%; transform:translateX(-50%); width:calc(100% - 40px); max-width:960px;
-    display:flex; align-items:center; justify-content:space-between; padding:9px 9px 9px 18px; border-radius:999px;
-    background:var(--surface-strong); border:1px solid var(--border); box-shadow:0 4px 16px rgba(15,15,20,.08),var(--hi); -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur)}
-  .brand{display:flex; align-items:center; gap:9px; font-weight:600; font-size:16px; letter-spacing:-.02em}
-  .brand img{width:26px;height:26px;border-radius:7px}
-  .nlinks{display:flex; align-items:center; gap:26px}
-  .nlinks a.lk{color:var(--muted); font-size:14.5px; font-weight:500; transition:.2s}
-  .nlinks a.lk:hover{color:var(--text)}
-  .nav .btn{padding:9px 18px; font-size:14px}
-
-  /* hero */
-  .hero{text-align:center; padding:150px 0 0}
-  .pill{display:inline-flex; align-items:center; gap:9px; font-size:13px; font-weight:500; color:var(--muted); padding:7px 15px 7px 9px; border-radius:999px; margin-bottom:28px}
-  .pill b{display:inline-flex; align-items:center; gap:6px; color:var(--accent); font-weight:600}
-  .pill .dot{width:6px;height:6px;border-radius:50%;background:var(--accent); box-shadow:0 0 0 4px rgba(139,92,246,.16)}
-  h1.title{font-size:clamp(44px,7vw,72px); font-weight:500; letter-spacing:-.035em}
-  h1.title .g{background:linear-gradient(100deg,var(--accent),var(--accent-2)); -webkit-background-clip:text; background-clip:text; color:transparent}
-  .sub{color:var(--muted); font-size:clamp(17px,2.1vw,20px); max-width:568px; margin:26px auto 36px}
-  .cta{display:flex; gap:13px; justify-content:center; flex-wrap:wrap}
-  .meta{margin-top:22px; color:var(--faint); font-size:13px}
-  .meta b{color:var(--muted); font-weight:500}
-
-  /* hero screenshot: one contained shot, sized to the screen */
-  .shot{position:relative; margin:56px auto 0; width:min(88vw,1080px); padding:0 16px}
-  .shot .halo{position:absolute; inset:-6% 8% auto 8%; height:70%; z-index:-1; filter:blur(46px); opacity:.7;
-    background:radial-gradient(60% 100% at 30% 0%, #ffd6ec, transparent 70%), radial-gradient(60% 100% at 75% 20%, #c9dcff, transparent 70%)}
-  .frame{position:relative; aspect-ratio:1296/808; border-radius:20px; overflow:hidden; border:1px solid var(--border); box-shadow:var(--shadow-lg),var(--hi); background:var(--surface-strong); -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur); padding:8px;
-    transition:transform .15s ease-out; transform:perspective(900px) rotateX(0) rotateY(0) scale3d(1,1,1); will-change:transform}
-  .frame img{position:absolute; inset:8px; width:calc(100% - 16px); height:calc(100% - 16px); object-fit:cover; border-radius:13px; border:1px solid var(--border-alt);
-    opacity:0; transition:opacity 1s ease}
-  .frame img.active{opacity:1}
-
-  /* sections */
-  section.s{padding:130px 0}
-  .lab{color:var(--accent); font-weight:600; font-size:13px; letter-spacing:.14em; text-transform:uppercase}
-  .h2{font-size:clamp(30px,4.4vw,52px); font-weight:500; margin-top:14px; max-width:640px; letter-spacing:-.03em}
-  .p{color:var(--muted); font-size:18px; max-width:560px; margin-top:16px}
-  .shead{margin-bottom:56px}
-
-  /* bento features */
-  .bento{display:grid; grid-template-columns:repeat(12,1fr); gap:18px}
-  .tile{border-radius:20px; padding:28px; transition:transform .25s, box-shadow .25s}
-  .tile:hover{transform:translateY(-4px); box-shadow:var(--shadow-lg),var(--hi)}
-  .tile h3{font-size:20px; font-weight:500; margin-bottom:9px; letter-spacing:-.02em}
-  .tile p{color:var(--muted); font-size:15px; margin:0}
-  .ico{width:44px;height:44px;border-radius:13px; display:grid; place-items:center; margin-bottom:18px;
-    background:linear-gradient(150deg, rgba(139,92,246,.16), rgba(109,158,255,.14)); border:1px solid rgba(139,92,246,.2); box-shadow:var(--hi)}
-  .ico svg{width:21px;height:21px;stroke:var(--accent);fill:none;stroke-width:1.8}
-  .t7{grid-column:span 7} .t5{grid-column:span 5} .t4{grid-column:span 4}
-
-  .stream{margin-top:20px; padding-top:16px; border-top:1px solid var(--border-alt); display:flex; flex-direction:column; gap:9px}
-  .stream .r{display:flex; align-items:center; gap:10px; font-family:ui-monospace,"SFMono-Regular",Menlo,monospace; font-size:12.5px; color:var(--muted)}
-  .stream .r .s{color:var(--accent)}
-  .stream .r .b{margin-left:auto; font-size:10px; font-weight:600; padding:2px 8px; border-radius:6px}
-  .b-json{background:rgba(109,158,255,.16); color:#3f6fd6}
-  .b-pb{background:rgba(139,92,246,.16); color:#7c4ef4}
-  .b-mp{background:rgba(236,72,153,.14); color:#d1348a}
-  .fmt{display:flex; flex-wrap:wrap; gap:9px; margin-top:20px}
-  .fmt span{font-size:13px; font-family:ui-monospace,Menlo,monospace; padding:7px 12px; border-radius:10px; border:1px solid var(--border-alt); color:var(--muted); background:rgba(255,255,255,.4)}
-  .fmt span.hot{border-color:transparent; background:rgba(139,92,246,.14); color:#6d3fd4}
-  .kv{margin-top:18px; display:flex; flex-direction:column; gap:9px}
-  .kv .r{display:flex; justify-content:space-between; font-family:ui-monospace,Menlo,monospace; font-size:12.5px; padding:8px 12px; border-radius:10px; border:1px solid var(--border-alt); background:rgba(255,255,255,.4)}
-  .kv .r b{color:var(--accent); font-weight:500}
-
-  /* download */
-  .dl{display:grid; grid-template-columns:repeat(3,1fr); gap:18px}
-  .os{border-radius:20px; padding:30px 26px; transition:transform .25s, box-shadow .25s; display:block}
-  .os:hover{transform:translateY(-4px); box-shadow:var(--shadow-lg),var(--hi)}
-  .os .osi{width:40px;height:40px;stroke:var(--text);fill:none;stroke-width:1.4;opacity:.85}
-  .os h3{font-size:19px; margin:16px 0 4px; font-weight:500}
-  .os .sm{color:var(--muted); font-size:14px}
-  .os .fl{margin-top:16px; padding-top:15px; border-top:1px solid var(--border-alt); font-family:ui-monospace,Menlo,monospace; font-size:12px; color:var(--faint)}
-  .os .go{margin-top:14px; display:inline-flex; align-items:center; gap:6px; font-size:14px; font-weight:500; color:var(--accent)}
-  .fine{color:var(--faint); font-size:13.5px; margin-top:28px; text-align:center; max-width:660px; margin-left:auto; margin-right:auto}
-  .fine code{background:rgba(15,15,20,.06); padding:2px 6px; border-radius:6px; font-size:12.5px}
-
-  /* cta */
-  .band{border-radius:26px; text-align:center; padding:72px 32px; position:relative; overflow:hidden}
-  .band::before{content:""; position:absolute; inset:0; z-index:0; background:radial-gradient(80% 120% at 50% -10%, rgba(139,92,246,.18), transparent 60%)}
-  .band>*{position:relative; z-index:1}
-  .band h2{font-size:clamp(28px,3.8vw,44px); margin:0 auto; max-width:560px; font-weight:500; letter-spacing:-.03em}
-  .band p{color:var(--muted); margin:16px auto 30px; max-width:460px; font-size:17px}
-  .band .cta{justify-content:center}
-
-  /* footer */
-  footer{margin-top:40px; border-top:1px solid var(--border-alt)}
-  .foot{display:grid; grid-template-columns:1.5fr 1fr 1fr 1fr; gap:30px; padding:60px 0 30px}
-  .foot .brand{margin-bottom:14px}
-  .foot .desc{color:var(--muted); font-size:14.5px; max-width:300px}
-  .fc{display:flex; flex-direction:column; gap:12px}
-  .fc strong{font-size:12px; text-transform:uppercase; letter-spacing:.12em; color:var(--faint); font-weight:600; margin-bottom:2px}
-  .fc a{color:var(--muted); font-size:14.5px; width:fit-content; transition:.2s}
-  .fc a:hover{color:var(--accent)}
-  .legal{border-top:1px solid var(--border-alt); padding:22px 0; text-align:center; color:var(--faint); font-size:12.5px}
-
-  .reveal{opacity:0; transform:translateY(18px); transition:opacity .7s cubic-bezier(.2,.7,.2,1), transform .7s cubic-bezier(.2,.7,.2,1)}
-  .reveal.in{opacity:1; transform:none}
-
-  @media (max-width:768px){
-    body::before{background:radial-gradient(at 15% 0%, #ffe0f0 0%, transparent 55%), radial-gradient(at 85% 60%, #e0d4ff 0%, transparent 55%)}
-    :root{--blur:blur(8px) saturate(150%)}
-    .hero{padding:120px 0 0}
-    .t7,.t5,.t4{grid-column:span 12}
-    .dl{grid-template-columns:1fr}
-    .foot{grid-template-columns:1fr 1fr}
-    /* nav collapses to a bottom bar */
-    .nav{top:auto; bottom:16px; max-width:calc(100% - 24px)}
-    .nlinks a.lk{display:none}
-  }
-</style>
 </head>
 <body>
-
-<nav class="nav">
-  <a class="brand" href="#top"><img src="logo.png" alt="" /> NATS&nbsp;Studio</a>
-  <div class="nlinks">
-    <a class="lk" href="#features">Features</a>
-    <a class="lk" href="#download">Download</a>
-    <a class="lk" href="/docs/">Docs</a>
-    <a class="lk" href="https://github.com/himanshu-systems/nats-studio">GitHub</a>
-    <a class="btn btn-1" href="https://github.com/himanshu-systems/nats-studio/releases/latest">Download</a>
-  </div>
-</nav>
-
-<a id="top"></a>
-<section class="hero">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
   <div class="wrap">
-    <div class="pill glass"><b><span class="dot"></span>v0.3</b> Open source &amp; free forever</div>
-    <h1 class="title">The desktop client<br/><span class="g">NATS deserves.</span></h1>
-    <p class="sub">Connect, publish, subscribe, and manage JetStream, Key-Value &amp; Object Store — in one fast, native app. No CLI juggling, no browser tab.</p>
-    <div class="cta">
-      <a class="btn btn-1" href="https://github.com/himanshu-systems/nats-studio/releases/latest">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 21h16"/></svg> Download free
-      </a>
-      <a class="btn btn-2" href="https://github.com/himanshu-systems/nats-studio">
-        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.58 2 12.25c0 4.53 2.87 8.37 6.84 9.73.5.09.68-.22.68-.49v-1.7c-2.78.62-3.37-1.22-3.37-1.22-.45-1.18-1.11-1.49-1.11-1.49-.91-.64.07-.62.07-.62 1 .07 1.53 1.05 1.53 1.05.9 1.57 2.36 1.12 2.94.85.09-.66.35-1.12.63-1.37-2.22-.26-4.56-1.14-4.56-5.06 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05a9.3 9.3 0 015 0c1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.63 1.03 2.75 0 3.93-2.34 4.8-4.57 5.05.36.32.68.94.68 1.9v2.82c0 .27.18.59.69.49A10.27 10.27 0 0022 12.25C22 6.58 17.52 2 12 2z"/></svg> Star on GitHub
-      </a>
+    <a class="brand" href="/"><img src="/assets/brand/mark.svg" width="32" height="32" alt="" /><span>NATS <span>Studio</span></span></a>
+    <nav class="links" aria-label="Main">
+      <a href="#tour">Tour</a>
+      <a href="#features">Features</a>
+      <a href="#download">Download</a>
+      <a href="/docs/">Docs</a>
+      <a href="https://github.com/himanshu-systems/nats-studio">GitHub</a>
+    </nav>
+    <div class="top-actions">
+      <button id="theme" class="icon-btn" type="button" aria-label="Switch theme">
+        <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/></svg>
+        <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M18.7 5.3l-1.4 1.4M6.7 17.3l-1.4 1.4"/></svg>
+      </button>
+      <a class="btn btn-primary btn-small" href="#download">Download</a>
     </div>
-    <p class="meta"><b>Windows · macOS · Linux</b> &nbsp;·&nbsp; Rust + Tauri &nbsp;·&nbsp; Zero telemetry</p>
   </div>
+</header>
 
-  <div class="shot reveal in">
-    <div class="halo"></div>
-    <div class="frame">
-      <img class="active" src="app-overview.png" alt="NATS Studio — Overview dashboard with server health, live throughput and round-trip charts" />
-      <img src="app-streams.png" alt="NATS Studio — JetStream streams, browsable and manageable without the CLI" />
-      <img src="app-consumers.png" alt="NATS Studio — JetStream consumers, created and monitored visually" />
-      <img src="app-messages.png" alt="NATS Studio — live message tail with a multi-format payload viewer" />
+<main id="main">
+<section class="hero" aria-labelledby="title">
+  <div class="wrap">
+    <div>
+      <h1 id="title">See what your NATS server is doing</h1>
+      <p class="lede">NATS Studio is a free desktop app for NATS and JetStream. Tail subjects, browse streams, step through consumers and manage key-value and object stores, without memorising CLI flags.</p>
+      <div class="hero-cta">
+        <a class="btn btn-primary" data-download href="#download">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg>
+          <span data-label>Download free</span>
+        </a>
+        <a class="btn" href="#tour">Look around the app</a>
+      </div>
+      <p class="hero-note" id="hero-note">Free and open source, for Windows, macOS and Linux.</p>
+    </div>
+
+    <div class="demo">
+      <div class="demo-head">
+        <label for="subject">Try a subscription on some sample traffic</label>
+        <div class="demo-row"><input id="subject" value="orders.*" spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="demo-status" /></div>
+        <div class="presets" role="group" aria-label="Example subjects">
+          <button type="button">orders.*</button><button type="button">orders.&gt;</button><button type="button">*.created</button><button type="button">orders.eu.*</button><button type="button">&gt;</button>
+        </div>
+        <p class="demo-status" id="demo-status" aria-live="polite">* takes exactly one word, so longer and shorter subjects are left out.</p>
+      </div>
+      <ul class="feed" id="feed" aria-label="Sample messages"></ul>
+      <pre id="payload" aria-label="Selected message"></pre>
+      <div class="demo-foot"><span id="count"></span><button type="button" class="btn btn-small" id="pause">Pause</button></div>
     </div>
   </div>
 </section>
 
-<section class="s" id="features">
+<section id="tour" aria-labelledby="tour-h">
   <div class="wrap">
-    <div class="shead">
-      <div class="lab reveal">Everything, one window</div>
-      <h2 class="h2 reveal">Built for how you actually work with NATS.</h2>
-    </div>
-    <div class="bento">
-      <div class="tile glass t7 reveal">
-        <div class="ico"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h12M4 17h8"/></svg></div>
-        <h3>Live Tail, with real filtering</h3>
-        <p>Subscribe to any subject and watch messages stream in — each subscription filtered on its own tab, with instant search and a multi-format payload viewer.</p>
-        <div class="stream">
-          <div class="r"><span class="s">orders.created</span> {"id":"a91f"…} <span class="b b-json">JSON</span></div>
-          <div class="r"><span class="s">metrics.cpu</span> \x9f\x01… <span class="b b-pb">Protobuf</span></div>
-          <div class="r"><span class="s">cache.set</span> \x82\xa3id… <span class="b b-mp">MsgPack</span></div>
+    <h2 id="tour-h">The app, connected to a live server</h2>
+    <p class="intro">These are real screens from version 0.5.0 running against a NATS 2.15 server with sample order data. Pick a page; click the picture to enlarge it.</p>
+    <div class="tour">
+      <div class="tour-nav" role="tablist" aria-label="App pages" aria-orientation="vertical">
+        <div class="group" role="presentation">Workspace</div><button type="button" role="tab" id="tab-overview" aria-controls="panel-overview" aria-selected="true" tabindex="0">Overview</button><button type="button" role="tab" id="tab-connections" aria-controls="panel-connections" aria-selected="false" tabindex="-1">Connections</button><div class="group" role="presentation">JetStream</div><button type="button" role="tab" id="tab-streams" aria-controls="panel-streams" aria-selected="false" tabindex="-1">Streams</button><button type="button" role="tab" id="tab-kv" aria-controls="panel-kv" aria-selected="false" tabindex="-1">Key-Value</button><div class="group" role="presentation">Messages</div><button type="button" role="tab" id="tab-livetail" aria-controls="panel-livetail" aria-selected="false" tabindex="-1">Live Tail</button><button type="button" role="tab" id="tab-publisher" aria-controls="panel-publisher" aria-selected="false" tabindex="-1">Publisher</button><button type="button" role="tab" id="tab-consumerlab" aria-controls="panel-consumerlab" aria-selected="false" tabindex="-1">Consumer Lab</button><div class="group" role="presentation">Monitoring</div><button type="button" role="tab" id="tab-metrics" aria-controls="panel-metrics" aria-selected="false" tabindex="-1">Metrics</button>
+      </div>
+      <div>
+        <div class="panel" role="tabpanel" id="panel-overview" aria-labelledby="tab-overview">
+          <button type="button" class="shot" aria-label="Enlarge the Overview screenshot"><img class="on-dark" src="/assets/shots/overview-dark-1360.webp" srcset="/assets/shots/overview-dark-1360.webp 1360w, /assets/shots/overview-dark-2720.webp 2720w" sizes="(max-width: 860px) 94vw, 900px" width="1360" height="850" loading="lazy" decoding="async" alt="Overview page: the logged-in user, what they may publish and subscribe to, and server health" /><img class="on-light" src="/assets/shots/overview-light-1360.webp" srcset="/assets/shots/overview-light-1360.webp 1360w, /assets/shots/overview-light-2720.webp 2720w" sizes="(max-width: 860px) 94vw, 900px" width="1360" height="850" loading="lazy" decoding="async" alt="Overview page: the logged-in user, what they may publish and subscribe to, and server health" /></button>
+          <p><strong>Know your access before you hit a refusal.</strong> See who you are on the server, what you may do, and try a subject against it for real.</p>
+        </div><div class="panel" role="tabpanel" id="panel-connections" aria-labelledby="tab-connections" hidden>
+          <button type="button" class="shot" aria-label="Enlarge the Connections screenshot"><img class="on-dark" src="/assets/shots/connections-dark-1360.webp" srcset="/assets/shots/connections-dark-1360.webp 1360w, /assets/shots/connections-dark-2720.webp 2720w" sizes="(max-width: 860px) 94vw, 900px" width="1360" height="850" loading="lazy" decoding="async" alt="Connections page: saved profiles with the active session's details" /><img class="on-light" src="/assets/shots/connections-light-1360.webp" srcset="/assets/shots/connections-light-1360.webp 1360w, /assets/shots/connections-light-2720.webp 2720w" sizes="(max-width: 860px) 94vw, 900px" width="1360" height="850" loading="lazy" decoding="async" alt="Connections page: saved profiles with the active session's details" /></button>
+          <p><strong>Keep every server one click away.</strong> A failed connection says whether the login or the network is at fault, and copies over to the <code>nats</code> CLI when you want it.</p>
+        </div><div class="panel" role="tabpanel" id="panel-streams" aria-labelledby="tab-streams" hidden>
+          <button type="button" class="shot" aria-label="Enlarge the Streams screenshot"><img class="on-dark" src="/assets/shots/streams-dark-1360.webp" srcset="/assets/shots/streams-dark-1360.webp 1360w, /assets/shots/streams-dark-2720.webp 2720w" sizes="(max-width: 860px) 94vw, 900px" width="1360" height="850" loading="lazy" decoding="async" alt="Streams page: stream list with subjects, message counts and the ORDERS stream's state" /><img class="on-light" src="/assets/shots/streams-light-1360.webp" srcset="/assets/shots/streams-light-1360.webp 1360w, /assets/shots/streams-light-2720.webp 2720w" sizes="(max-width: 860px) 94vw, 900px" width="1360" height="850" loading="lazy" decoding="async" alt="Streams page: stream list with subjects, message counts and the ORDERS stream's state" /></button>
+          <p><strong>Read a stream at a glance.</strong> Subjects, size and consumers in one table. Edit, purge or delete from the side panel, or copy its config as JSON or a CLI command.</p>
+        </div><div class="panel" role="tabpanel" id="panel-kv" aria-labelledby="tab-kv" hidden>
+          <button type="button" class="shot" aria-label="Enlarge the Key-Value screenshot"><img class="on-dark" src="/assets/shots/kv-dark-1360.webp" srcset="/assets/shots/kv-dark-1360.webp 1360w, /assets/shots/kv-dark-2720.webp 2720w" sizes="(max-width: 860px) 94vw, 900px" width="1360" height="850" loading="lazy" decoding="async" alt="Key-Value page: keys in the app-config bucket and the value of one key" /><img class="on-light" src="/assets/shots/kv-light-1360.webp" srcset="/assets/shots/kv-light-1360.webp 1360w, /assets/shots/kv-light-2720.webp 2720w" sizes="(max-width: 860px) 94vw, 900px" width="1360" height="850" loading="lazy" decoding="async" alt="Key-Value page: keys in the app-config bucket and the value of one key" /></button>
+          <p><strong>Change configuration without a script.</strong> Pick a bucket, read a key, save a new value and watch its revision go up.</p>
+        </div><div class="panel" role="tabpanel" id="panel-livetail" aria-labelledby="tab-livetail" hidden>
+          <button type="button" class="shot" aria-label="Enlarge the Live Tail screenshot"><img class="on-dark" src="/assets/shots/livetail-dark-1360.webp" srcset="/assets/shots/livetail-dark-1360.webp 1360w, /assets/shots/livetail-dark-2720.webp 2720w" sizes="(max-width: 860px) 94vw, 900px" width="1360" height="850" loading="lazy" decoding="async" alt="Live Tail page: messages arriving on orders.> with one decoded as JSON" /><img class="on-light" src="/assets/shots/livetail-light-1360.webp" srcset="/assets/shots/livetail-light-1360.webp 1360w, /assets/shots/livetail-light-2720.webp 2720w" sizes="(max-width: 860px) 94vw, 900px" width="1360" height="850" loading="lazy" decoding="async" alt="Live Tail page: messages arriving on orders.> with one decoded as JSON" /></button>
+          <p><strong>Watch a subject as it happens.</strong> Wildcard subscriptions, a decoded view of each payload, and export to JSON or CSV.</p>
+        </div><div class="panel" role="tabpanel" id="panel-publisher" aria-labelledby="tab-publisher" hidden>
+          <button type="button" class="shot" aria-label="Enlarge the Publisher screenshot"><img class="on-dark" src="/assets/shots/publisher-dark-1360.webp" srcset="/assets/shots/publisher-dark-1360.webp 1360w, /assets/shots/publisher-dark-2720.webp 2720w" sizes="(max-width: 860px) 94vw, 900px" width="1360" height="850" loading="lazy" decoding="async" alt="Publisher page: a JSON message with placeholders next to the exact message that was sent" /><img class="on-light" src="/assets/shots/publisher-light-1360.webp" srcset="/assets/shots/publisher-light-1360.webp 1360w, /assets/shots/publisher-light-2720.webp 2720w" sizes="(max-width: 860px) 94vw, 900px" width="1360" height="850" loading="lazy" decoding="async" alt="Publisher page: a JSON message with placeholders next to the exact message that was sent" /></button>
+          <p><strong>See exactly what goes out.</strong> Fill placeholders such as <code>{{uuid}}</code>, check which stream will store it, and send one or many.</p>
+        </div><div class="panel" role="tabpanel" id="panel-consumerlab" aria-labelledby="tab-consumerlab" hidden>
+          <button type="button" class="shot" aria-label="Enlarge the Consumer Lab screenshot"><img class="on-dark" src="/assets/shots/consumerlab-dark-1360.webp" srcset="/assets/shots/consumerlab-dark-1360.webp 1360w, /assets/shots/consumerlab-dark-2720.webp 2720w" sizes="(max-width: 860px) 94vw, 900px" width="1360" height="850" loading="lazy" decoding="async" alt="Consumer Lab page: ten fetched messages with Ack, Nak and Term buttons" /><img class="on-light" src="/assets/shots/consumerlab-light-1360.webp" srcset="/assets/shots/consumerlab-light-1360.webp 1360w, /assets/shots/consumerlab-light-2720.webp 2720w" sizes="(max-width: 860px) 94vw, 900px" width="1360" height="850" loading="lazy" decoding="async" alt="Consumer Lab page: ten fetched messages with Ack, Nak and Term buttons" /></button>
+          <p><strong>Debug redelivery by hand.</strong> Fetch a batch, then ack, nak or term each message and see what the server does next.</p>
+        </div><div class="panel" role="tabpanel" id="panel-metrics" aria-labelledby="tab-metrics" hidden>
+          <button type="button" class="shot" aria-label="Enlarge the Metrics screenshot"><img class="on-dark" src="/assets/shots/metrics-dark-1360.webp" srcset="/assets/shots/metrics-dark-1360.webp 1360w, /assets/shots/metrics-dark-2720.webp 2720w" sizes="(max-width: 860px) 94vw, 900px" width="1360" height="850" loading="lazy" decoding="async" alt="Metrics page: live message and byte rates, clients and server resource use" /><img class="on-light" src="/assets/shots/metrics-light-1360.webp" srcset="/assets/shots/metrics-light-1360.webp 1360w, /assets/shots/metrics-light-2720.webp 2720w" sizes="(max-width: 860px) 94vw, 900px" width="1360" height="850" loading="lazy" decoding="async" alt="Metrics page: live message and byte rates, clients and server resource use" /></button>
+          <p><strong>Find the noisy client.</strong> Live rates for the server and each connection, with CPU, memory and slow consumers from the monitoring port.</p>
         </div>
       </div>
-      <div class="tile glass t5 reveal">
-        <div class="ico"><svg viewBox="0 0 24 24"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg></div>
-        <h3>Publish any format</h3>
-        <p>Compose and send in the format your services speak — with templates, variables, and burst mode.</p>
-        <div class="fmt"><span class="hot">JSON</span><span class="hot">Protobuf</span><span class="hot">MessagePack</span><span>Text</span><span>Hex</span><span>Base64</span></div>
-      </div>
-      <div class="tile glass t4 reveal">
-        <div class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="1.5"/><rect x="3" y="12" width="18" height="8" rx="1.5"/></svg></div>
-        <h3>JetStream, visually</h3>
-        <p>Create streams &amp; consumers, browse stored messages, purge and redeliver — no CLI.</p>
-      </div>
-      <div class="tile glass t4 reveal">
-        <div class="ico"><svg viewBox="0 0 24 24"><path d="M4 7l8-4 8 4-8 4-8-4zM4 12l8 4 8-4M4 17l8 4 8-4"/></svg></div>
-        <h3>KV &amp; Object Store</h3>
-        <p>Read and write buckets; stream large objects to and from disk with live progress.</p>
-        <div class="kv"><div class="r"><span>config.region</span><b>eu-west-1</b></div><div class="r"><span>flags.beta</span><b>true</b></div></div>
-      </div>
-      <div class="tile glass t4 reveal">
-        <div class="ico"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 018 0v3"/></svg></div>
-        <h3>Secure by default</h3>
-        <p>TLS &amp; mTLS profiles, credentials in the OS keychain, and zero telemetry. Your data stays yours.</p>
-      </div>
     </div>
   </div>
 </section>
 
-<section class="s" id="download" style="padding-top:0">
+<section id="features" aria-labelledby="features-h">
   <div class="wrap">
-    <div class="shead">
-      <div class="lab reveal">Get it now</div>
-      <h2 class="h2 reveal">Download for your platform.</h2>
-      <p class="p reveal">Free, open source, and one native binary per OS.</p>
-    </div>
-    <div class="dl">
-      <a class="os glass reveal" href="https://github.com/himanshu-systems/nats-studio/releases/latest">
-        <svg class="osi" viewBox="0 0 24 24"><path d="M3 5.5l8-1.2v7.2H3zM11 4.1l10-1.5v9.1H11zM3 12.5h8v7.2l-8-1.2zM11 12.5h10v9.1l-10-1.5z"/></svg>
-        <h3>Windows</h3><div class="sm">Windows 10 / 11</div>
-        <div class="fl">.msi · .exe setup</div><span class="go">Download →</span>
-      </a>
-      <a class="os glass reveal" href="https://github.com/himanshu-systems/nats-studio/releases/latest">
-        <svg class="osi" viewBox="0 0 24 24"><path d="M16 3c-.5 1.6-1.8 2.9-3.3 3 .2-1.6 1.6-3 3.3-3z"/><path d="M19 16c-.6 1.9-2 4-3.6 4-1 0-1.5-.6-2.7-.6s-1.8.6-2.7.6C7.8 20.1 5 15.9 5 12.3 5 9 7.2 7.3 9.2 7.3c1.1 0 2 .7 2.8.7.7 0 1.9-.8 3.1-.7 1.4.1 2.5.7 3.2 1.8-2.8 1.7-2.3 5.6.7 6.6z"/></svg>
-        <h3>macOS</h3><div class="sm">Apple Silicon &amp; Intel</div>
-        <div class="fl">.dmg (arm64 · x64)</div><span class="go">Download →</span>
-      </a>
-      <a class="os glass reveal" href="https://github.com/himanshu-systems/nats-studio/releases/latest">
-        <svg class="osi" viewBox="0 0 24 24"><path d="M9 4c-1 1-1 3-1 4 0 2-2 4-2 7 0 3 2 4 6 4s6-1 6-4c0-3-2-5-2-7 0-1 0-3-1-4-1.2-1.3-4.8-1.3-6 0z"/><path d="M10 9h.01M14 9h.01"/></svg>
-        <h3>Linux</h3><div class="sm">Most distributions</div>
-        <div class="fl">.AppImage · .deb · .rpm</div><span class="go">Download →</span>
-      </a>
-    </div>
-    <p class="fine">Builds aren't code-signed yet — Windows SmartScreen / macOS Gatekeeper may warn on first launch (one-time). You'll need a NATS server to connect to; <code>nats-server -js</code> runs one locally.</p>
-  </div>
-</section>
-
-<section class="s" style="padding-top:0">
-  <div class="wrap">
-    <div class="band glass reveal">
-      <h2>Give NATS the client it deserves.</h2>
-      <p>Open source, MIT licensed, shaped by the people who use it. Try it, star it, tell us what to build next.</p>
-      <div class="cta">
-        <a class="btn btn-1" href="https://github.com/himanshu-systems/nats-studio/releases/latest">Download free</a>
-        <a class="btn btn-2" href="https://github.com/himanshu-systems/nats-studio">View source</a>
-      </div>
+    <h2 id="features-h">Everything in it</h2>
+    <p class="intro">Grouped the way the app's sidebar groups them.</p>
+    <div class="features">
+        <div class="fgroup">
+          <h3>Connections and overview</h3>
+          <dl><div><dt>Saved connections</dt><dd>User and password, token, NKey or a <code>.creds</code> file. Secrets stay in your system keychain.</dd></div><div><dt>TLS and mTLS</dt><dd>A CA certificate and client certificate per profile.</dd></div><div><dt>Failures explained</dt><dd>Tells a rejected login from an unreachable server, and shows when a connection is reconnecting.</dd></div><div><dt>Your permissions</dt><dd>The subjects you may publish and subscribe to, with a live test against the server.</dd></div><div><dt>Server health</dt><dd>Version, JetStream usage and limits, largest streams and slow consumers.</dd></div><div><dt>Access per connection</dt><dd>Set a profile to read-only or write-only to guard against mistakes.</dd></div></dl>
+        </div><div class="fgroup">
+          <h3>JetStream</h3>
+          <dl><div><dt>Streams</dt><dd>Create, edit and delete. Purge everything, one subject, up to a sequence, or keep the last few.</dd></div><div><dt>Consumers</dt><dd>Durable pull and push consumers, replay from a sequence or time, pending and ack state.</dd></div><div><dt>Key-Value</dt><dd>Create buckets; put, get and delete keys, with revision numbers.</dd></div><div><dt>Object Store</dt><dd>Create buckets; upload, download and delete files.</dd></div></dl>
+        </div><div class="fgroup">
+          <h3>Messages</h3>
+          <dl><div><dt>Live Tail</dt><dd>Wildcard subscriptions, queue groups, filtering, pause, export, and replying to a request by hand.</dd></div><div><dt>Publisher</dt><dd>Templates, variables, headers, bursts, and confirmation that a stream stored the message.</dd></div><div><dt>Request–Reply</dt><dd>Send a request, read the reply and its timing, with a timeout you choose.</dd></div><div><dt>Saved Requests</dt><dd>Keep the messages you send often and fire them again.</dd></div><div><dt>Message Browser</dt><dd>Page through stored messages, jump to a sequence number, remove a bad one.</dd></div><div><dt>Consumer Lab</dt><dd>Fetch messages and ack, nak or term them.</dd></div><div><dt>Dead Letters</dt><dd>Messages consumers gave up on, listed as the server reports them.</dd></div><div><dt>Sessions</dt><dd>Record a subject to a file and replay it at up to 5× speed.</dd></div><div><dt>Payload viewer</dt><dd>JSON, text, hex, Base64, MessagePack, and Protobuf without a schema.</dd></div></dl>
+        </div><div class="fgroup">
+          <h3>Monitoring and help</h3>
+          <dl><div><dt>Metrics</dt><dd>Message and byte rates for the server and each client, CPU, memory and connections.</dd></div><div><dt>Services</dt><dd>Discover NATS micro services, their endpoints and request counts.</dd></div><div><dt>Page guides</dt><dd>“What is this?” on each page explains the NATS terms for newcomers.</dd></div><div><dt>Themes and updates</dt><dd>Light and dark, with signed updates from inside the app.</dd></div></dl>
+        </div>
     </div>
   </div>
 </section>
 
-<footer>
+<section id="safety" aria-labelledby="safety-h">
+  <div class="wrap split">
+    <div>
+      <h2 id="safety-h">Guard rails for production</h2>
+      <ul>
+        <li><strong>Read-only connections</strong>Publishing, acks, edits, deletes and purges are switched off and the buttons say why. It guards against slips; your server's permissions are still the real limit.</li>
+        <li><strong>Secrets in your keychain</strong>Passwords, tokens and seeds are stored by the operating system, never in the profile file.</li>
+        <li><strong>No telemetry</strong>No analytics, crash reporting or account. The source is MIT licensed, so you can check.</li>
+      </ul>
+    </div>
+    <button type="button" class="shot" aria-label="Enlarge the read-only screenshot"><img class="on-dark" src="/assets/shots/readonly-publisher-dark-1360.webp" srcset="/assets/shots/readonly-publisher-dark-1360.webp 1360w, /assets/shots/readonly-publisher-dark-2720.webp 2720w" sizes="(max-width: 860px) 94vw, 900px" width="1360" height="850" loading="lazy" decoding="async" alt="Publisher on a connection marked Read-only, with the Publish button disabled" /><img class="on-light" src="/assets/shots/readonly-publisher-light-1360.webp" srcset="/assets/shots/readonly-publisher-light-1360.webp 1360w, /assets/shots/readonly-publisher-light-2720.webp 2720w" sizes="(max-width: 860px) 94vw, 900px" width="1360" height="850" loading="lazy" decoding="async" alt="Publisher on a connection marked Read-only, with the Publish button disabled" /></button>
+  </div>
+</section>
+
+<section id="download" aria-labelledby="download-h">
   <div class="wrap">
-    <div class="foot">
+    <h2 id="download-h">Download</h2>
+    <p class="intro"><span data-version>The latest release</span> for your computer. Free, with no sign-up.</p>
+    <div class="pick">
       <div>
-        <a class="brand" href="#top"><img src="logo.png" alt="" /> NATS&nbsp;Studio</a>
-        <p class="desc">The definitive desktop GUI for NATS — connect, message, and manage JetStream in one native app.</p>
+        <img class="pick-logo" src="/assets/brand/logo.svg" width="84" height="84" alt="NATS Studio app icon" />
+        <h3 id="pick-title">Choose your download</h3>
+        <p class="why" id="pick-why">Installers for Windows, macOS and Linux are on the releases page.</p>
+        <div class="pick-btns" id="pick-btns"><a class="btn btn-primary" href="https://github.com/himanshu-systems/nats-studio/releases/latest">Open the latest release</a></div>
       </div>
-      <div class="fc"><strong>Product</strong><a href="#features">Features</a><a href="#download">Download</a><a href="/docs/">Docs</a><a href="https://github.com/himanshu-systems/nats-studio/releases">Releases</a></div>
-      <div class="fc"><strong>Project</strong><a href="https://github.com/himanshu-systems/nats-studio">GitHub</a><a href="https://github.com/himanshu-systems/nats-studio/issues">Issues</a><a href="/about/">About</a><a href="/contact/">Contact</a><a href="/privacy/">Privacy</a><a href="https://github.com/himanshu-systems/nats-studio/blob/main/LICENSE">License</a></div>
-      <div class="fc"><strong>Author</strong><a href="https://www.linkedin.com/in/himanshuchavda/">Himanshu Chavda</a><a href="https://github.com/himanshu-systems">GitHub</a><a href="mailto:himanshu.tech.profile@gmail.com">Email</a></div>
+      <div class="first-run">
+        <h4>After downloading</h4>
+        <ol id="first-run"><li>Run the installer for your system.</li><li>The builds aren't code-signed yet, so Windows and macOS warn on first launch.</li></ol>
+      </div>
     </div>
-    <div class="legal">© <span id="yr">2026</span> Himanshu Chavda · Built with Rust + Tauri · Not affiliated with Synadia or the NATS project. NATS is a trademark of its respective owner.</div>
+    <div class="builds-scroll" id="builds">
+      <table class="builds">
+        <caption>All builds</caption>
+        <thead><tr><th scope="col">System</th><th scope="col">Processor</th><th scope="col">Package</th><th scope="col" class="size">Size</th><th scope="col"><span class="sr-only">Download</span></th></tr></thead>
+        <tbody><tr data-build="win-exe"><th scope="row">Windows</th><td>64-bit (x64)</td><td>Setup .exe</td><td class="size"></td><td><a href="https://github.com/himanshu-systems/nats-studio/releases/latest" aria-label="Get the Setup .exe for Windows, 64-bit (x64)">Get</a></td></tr><tr data-build="win-msi"><th scope="row">Windows</th><td>64-bit (x64)</td><td>.msi installer</td><td class="size"></td><td><a href="https://github.com/himanshu-systems/nats-studio/releases/latest" aria-label="Get the .msi installer for Windows, 64-bit (x64)">Get</a></td></tr><tr data-build="mac-arm"><th scope="row">macOS</th><td>Apple Silicon</td><td>.dmg</td><td class="size"></td><td><a href="https://github.com/himanshu-systems/nats-studio/releases/latest" aria-label="Get the .dmg for macOS, Apple Silicon">Get</a></td></tr><tr data-build="mac-intel"><th scope="row">macOS</th><td>Intel</td><td>.dmg</td><td class="size"></td><td><a href="https://github.com/himanshu-systems/nats-studio/releases/latest" aria-label="Get the .dmg for macOS, Intel">Get</a></td></tr><tr data-build="linux-appimage"><th scope="row">Linux</th><td>x64</td><td>.AppImage</td><td class="size"></td><td><a href="https://github.com/himanshu-systems/nats-studio/releases/latest" aria-label="Get the .AppImage for Linux, x64">Get</a></td></tr><tr data-build="linux-deb"><th scope="row">Linux (Debian, Ubuntu)</th><td>x64</td><td>.deb</td><td class="size"></td><td><a href="https://github.com/himanshu-systems/nats-studio/releases/latest" aria-label="Get the .deb for Linux (Debian, Ubuntu), x64">Get</a></td></tr><tr data-build="linux-rpm"><th scope="row">Linux (Fedora, openSUSE)</th><td>x64</td><td>.rpm</td><td class="size"></td><td><a href="https://github.com/himanshu-systems/nats-studio/releases/latest" aria-label="Get the .rpm for Linux (Fedora, openSUSE), x64">Get</a></td></tr></tbody>
+      </table>
+    </div>
+    <p class="fineprint">There's no ARM build for Windows or Linux yet. Older versions and signature files are on the <a href="https://github.com/himanshu-systems/nats-studio/releases">releases page</a>.</p>
+    <div class="server">
+      <h3>No NATS server yet?</h3>
+      <p>This starts one on your machine with JetStream and monitoring turned on. Then connect to <code>nats://127.0.0.1:4222</code>.</p>
+      <div class="cmd"><code>docker run --rm -p 4222:4222 -p 8222:8222 nats -js -m 8222</code><button type="button" class="btn btn-small" data-copy="docker run --rm -p 4222:4222 -p 8222:8222 nats -js -m 8222">Copy</button></div>
+    </div>
+  </div>
+</section>
+
+<section id="faq" aria-labelledby="faq-h">
+  <div class="wrap">
+    <h2 id="faq-h">Questions</h2>
+    <p class="intro">Something else? <a href="https://github.com/himanshu-systems/nats-studio/issues">Open an issue</a>.</p>
+    <div class="faq"><details><summary>Is this an official NATS product?</summary><p>No. It's an independent open-source project, not affiliated with Synadia or the NATS project.</p></details><details><summary>What does it cost?</summary><p>Nothing. It's MIT licensed, with no paid tier, account or license key.</p></details><details><summary>Does it send my data anywhere?</summary><p>No telemetry or analytics. The app talks to the NATS servers you add, and checks GitHub for new releases. Details are on the <a href="/privacy/">privacy page</a>.</p></details><details><summary>Why does my computer warn me on first launch?</summary><p>The installers aren't code-signed yet, so Windows and macOS can't confirm who built them. The download section shows how to open the app, and you can always build it from source.</p></details><details><summary>Can it break my production server?</summary><p>It can do what your login allows, including purging and deleting. Set a connection to read-only to block that inside the app. The server's permissions remain the real limit.</p></details></div>
+  </div>
+</section>
+</main>
+
+<dialog class="zoom" id="zoom" aria-label="Enlarged screenshot"><img alt="" /></dialog>
+
+<footer class="foot">
+  <div class="wrap">
+    <div class="foot-grid">
+      <div>
+        <a class="brand" href="/"><img src="/assets/brand/mark.svg" width="32" height="32" alt="" /><span>NATS <span>Studio</span></span></a>
+        <p>A desktop app for NATS and JetStream, on Windows, macOS and Linux.</p>
+      </div>
+      <div><h2>Product</h2><ul><li><a href="/#features">Features</a></li><li><a href="/#download">Download</a></li><li><a href="/docs/">Docs</a></li><li><a href="https://github.com/himanshu-systems/nats-studio/releases">Releases</a></li></ul></div>
+      <div><h2>Project</h2><ul><li><a href="https://github.com/himanshu-systems/nats-studio">Source code</a></li><li><a href="https://github.com/himanshu-systems/nats-studio/issues">Issues</a></li><li><a href="/about/">About</a></li><li><a href="/contact/">Contact</a></li><li><a href="/privacy/">Privacy</a></li><li><a href="https://github.com/himanshu-systems/nats-studio/blob/main/LICENSE">MIT license</a></li></ul></div>
+      <div><h2>Author</h2><ul><li><a href="https://www.linkedin.com/in/himanshuchavda/">Himanshu Chavda</a></li><li><a href="https://github.com/himanshu-systems">GitHub</a></li><li><a href="mailto:himanshu.tech.profile@gmail.com">Email</a></li></ul></div>
+    </div>
+    <p class="legal">© 2026 Himanshu Chavda. Not affiliated with Synadia or the NATS project. NATS is a trademark of its respective owner.</p>
   </div>
 </footer>
-
-<script>
-  const io = new IntersectionObserver((es)=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{threshold:.14});
-  document.querySelectorAll('.reveal:not(.in)').forEach(el=>io.observe(el));
-  document.getElementById('yr').textContent=new Date().getFullYear();
-
-  // Hero screenshot: subtle cursor-tracked 3D tilt.
-  const heroFrame = document.querySelector('.hero .frame');
-  if (heroFrame && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    const maxTilt = 7;
-    heroFrame.addEventListener('mousemove', (e) => {
-      const r = heroFrame.getBoundingClientRect();
-      const px = (e.clientX - r.left) / r.width;
-      const py = (e.clientY - r.top) / r.height;
-      const ry = (px - 0.5) * maxTilt * 2;
-      const rx = (0.5 - py) * maxTilt * 2;
-      heroFrame.style.transform = `perspective(900px) rotateX(${rx}deg) rotateY(${ry}deg) scale3d(1.015,1.015,1.015)`;
-    });
-    heroFrame.addEventListener('mouseleave', () => {
-      heroFrame.style.transform = 'perspective(900px) rotateX(0deg) rotateY(0deg) scale3d(1,1,1)';
-    });
-  }
-
-  // Hero screenshot: auto-rotate through the app's views, paused on hover.
-  const frameShots = document.querySelectorAll('.hero .frame img');
-  if (frameShots.length > 1 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    let shotIdx = 0;
-    let shotTimer = setInterval(nextShot, 4000);
-    function nextShot() {
-      frameShots[shotIdx].classList.remove('active');
-      shotIdx = (shotIdx + 1) % frameShots.length;
-      frameShots[shotIdx].classList.add('active');
-    }
-    if (heroFrame) {
-      heroFrame.addEventListener('mouseenter', () => clearInterval(shotTimer));
-      heroFrame.addEventListener('mouseleave', () => { shotTimer = setInterval(nextShot, 4000); });
-    }
-  }
-</script>
+<script src="/theme.js"></script>
+<script src="/home.js"></script>
 </body>
 </html>

@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Privacy Policy — NATS Studio</title>
 <meta name="description" content="NATS Studio collects no telemetry and no analytics. What the app stores locally, what leaves your machine, and how credentials are handled." />
-<meta name="theme-color" content="#fafaff" />
-<link rel="icon" type="image/png" href="/favicon.png" />
+<link rel="icon" type="image/svg+xml" href="/assets/brand/mark.svg" />
+<link rel="alternate icon" type="image/png" href="/favicon.png" />
 <link rel="canonical" href="https://nats.studio/privacy/" />
 <link rel="alternate" type="text/markdown" href="/privacy.md" />
 
@@ -17,42 +17,54 @@
 <meta property="og:url" content="https://nats.studio/privacy/" />
 <meta name="twitter:card" content="summary_large_image" />
 
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<meta name="theme-color" content="#f6f7fa" />
+<script>(function(){var t;try{t=localStorage.getItem('theme')}catch(e){}document.documentElement.dataset.theme=t||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')})()</script>
+<link rel="preload" href="/assets/fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="preload" href="/assets/fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin />
 <link rel="stylesheet" href="/shared.css" />
 </head>
 <body>
 
-<nav class="nav">
-  <a class="brand" href="/"><img src="/logo.png" alt="" /> NATS&nbsp;Studio</a>
-  <div class="nlinks">
-    <a class="lk" href="/#features">Features</a>
-    <a class="lk" href="/#download">Download</a>
-    <a class="lk" href="https://github.com/himanshu-systems/nats-studio">GitHub</a>
-    <a class="btn btn-1" href="https://github.com/himanshu-systems/nats-studio/releases/latest">Download</a>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/"><img src="/assets/brand/mark.svg" width="32" height="32" alt="" /><span>NATS <span>Studio</span></span></a>
+    <nav class="links" aria-label="Main">
+      <a href="/#tour">Tour</a>
+      <a href="/#features">Features</a>
+      <a href="/#download">Download</a>
+      <a href="/docs/">Docs</a>
+      <a href="https://github.com/himanshu-systems/nats-studio">GitHub</a>
+    </nav>
+    <div class="top-actions">
+      <button id="theme" class="icon-btn" type="button" aria-label="Switch theme">
+        <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/></svg>
+        <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M18.7 5.3l-1.4 1.4M6.7 17.3l-1.4 1.4"/></svg>
+      </button>
+      <a class="btn btn-primary btn-small" href="/#download">Download</a>
+    </div>
   </div>
-</nav>
+</header>
 
-<section class="page">
+<main class="page" id="main">
   <div class="wrap">
     <h1>Privacy Policy</h1>
     <p class="lede">Short version: NATS Studio collects nothing about you. There is no telemetry, no analytics, no crash reporting, and no account. This page explains exactly what that means.</p>
 
-    <div class="card glass">
+    <div class="card">
       <h2>What the application collects</h2>
       <p>Nothing. NATS Studio does not collect, transmit, or store any personal data, usage data, or diagnostic data about you or how you use it. There is no analytics SDK, no crash reporter, no telemetry endpoint, and no "anonymous usage statistics" toggle, because there is nothing to toggle.</p>
       <p>The application has no user accounts, no sign-in, and no license activation. You download it, run it, and it works. Nothing is registered anywhere.</p>
     </div>
 
-    <div class="card glass">
+    <div class="card">
       <h2>What is stored on your machine</h2>
       <p>NATS Studio stores its configuration locally, in your operating system's standard application-data directory. This includes your saved connection profiles (server URLs, TLS settings, and monitoring URLs), saved request and publish templates, and interface preferences such as your theme choice.</p>
       <p><strong>Connection credentials — passwords, tokens, and NKey seeds — are stored in your operating system's keychain</strong> (Keychain on macOS, Credential Manager on Windows, Secret Service on Linux), never in plaintext configuration files. Message sessions you record and save are written only to the file location you choose, when you choose to save them.</p>
       <p>All of this data stays on your computer. Deleting the application's data directory removes it.</p>
     </div>
 
-    <div class="card glass">
+    <div class="card">
       <h2>What leaves your machine</h2>
       <p>Two things, both of which you control:</p>
       <ul>
@@ -62,35 +74,34 @@
       <p>There are no other outbound connections. The application does not phone home.</p>
     </div>
 
-    <div class="card glass">
+    <div class="card">
       <h2>This website</h2>
-      <p>The nats.studio website is a set of static files hosted on GitHub Pages. It sets no cookies, runs no analytics, and embeds no tracking pixels or third-party advertising scripts. The only third-party request the page makes is to Google Fonts to load its typeface, which is subject to <a class="inline" href="https://policies.google.com/privacy">Google's privacy policy</a>.</p>
+      <p>The nats.studio website is a set of static files hosted on GitHub Pages. It sets no cookies, runs no analytics, and embeds no tracking pixels or third-party advertising scripts. Fonts and images are served by the site itself. The one third-party request is from the home page to GitHub’s API, to look up the latest release and its download links; it is covered by <a class="inline" href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub’s privacy statement</a>. Your browser also keeps two small values on your own device: the light or dark theme you chose, and that release lookup for the current tab. The home page reads your browser’s platform and processor details to suggest a download; they are not sent anywhere.</p>
       <p>As with any web host, GitHub processes standard server request logs (including IP addresses) to serve the site — see <a class="inline" href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub's privacy statement</a>. This project neither receives nor has access to those logs.</p>
     </div>
 
-    <div class="card glass">
+    <div class="card">
       <h2>Verifying any of this</h2>
       <p>NATS Studio is MIT-licensed open source. Every claim on this page can be checked against the source code at <a class="inline" href="https://github.com/himanshu-systems/nats-studio">github.com/himanshu-systems/nats-studio</a> — you do not have to take it on trust, and you can build the application from source yourself if you prefer.</p>
       <p>Questions about privacy, or corrections to this page, can go to <a class="inline" href="mailto:himanshu.tech.profile@gmail.com">himanshu.tech.profile@gmail.com</a>. If this policy ever changes materially, the change will be noted in the project changelog.</p>
     </div>
   </div>
-</section>
+</main>
 
-<footer>
+<footer class="foot">
   <div class="wrap">
-    <div class="foot">
+    <div class="foot-grid">
       <div>
-        <a class="brand" href="/"><img src="/logo.png" alt="" /> NATS&nbsp;Studio</a>
-        <p class="desc">The definitive desktop GUI for NATS — connect, message, and manage JetStream in one native app.</p>
+        <a class="brand" href="/"><img src="/assets/brand/mark.svg" width="32" height="32" alt="" /><span>NATS <span>Studio</span></span></a>
+        <p>A desktop app for NATS and JetStream, on Windows, macOS and Linux.</p>
       </div>
-      <div class="fc"><strong>Product</strong><a href="/#features">Features</a><a href="/#download">Download</a><a href="https://github.com/himanshu-systems/nats-studio/releases">Releases</a></div>
-      <div class="fc"><strong>Project</strong><a href="https://github.com/himanshu-systems/nats-studio">GitHub</a><a href="https://github.com/himanshu-systems/nats-studio/issues">Issues</a><a href="/about/">About</a><a href="/contact/">Contact</a><a href="/privacy/">Privacy</a></div>
-      <div class="fc"><strong>Author</strong><a href="https://www.linkedin.com/in/himanshuchavda/">Himanshu Chavda</a><a href="https://github.com/himanshu-systems">GitHub</a><a href="mailto:himanshu.tech.profile@gmail.com">Email</a></div>
+      <div><h2>Product</h2><ul><li><a href="/#features">Features</a></li><li><a href="/#download">Download</a></li><li><a href="/docs/">Docs</a></li><li><a href="https://github.com/himanshu-systems/nats-studio/releases">Releases</a></li></ul></div>
+      <div><h2>Project</h2><ul><li><a href="https://github.com/himanshu-systems/nats-studio">Source code</a></li><li><a href="https://github.com/himanshu-systems/nats-studio/issues">Issues</a></li><li><a href="/about/">About</a></li><li><a href="/contact/">Contact</a></li><li><a href="/privacy/">Privacy</a></li><li><a href="https://github.com/himanshu-systems/nats-studio/blob/main/LICENSE">MIT license</a></li></ul></div>
+      <div><h2>Author</h2><ul><li><a href="https://www.linkedin.com/in/himanshuchavda/">Himanshu Chavda</a></li><li><a href="https://github.com/himanshu-systems">GitHub</a></li><li><a href="mailto:himanshu.tech.profile@gmail.com">Email</a></li></ul></div>
     </div>
-    <div class="legal">© <span id="yr">2026</span> Himanshu Chavda · Built with Rust + Tauri · Not affiliated with Synadia or the NATS project. NATS is a trademark of its respective owner.</div>
+    <p class="legal">© 2026 Himanshu Chavda. Not affiliated with Synadia or the NATS project. NATS is a trademark of its respective owner.</p>
   </div>
 </footer>
-
-<script>document.getElementById('yr').textContent=new Date().getFullYear();</script>
+<script src="/theme.js"></script>
 </body>
 </html>

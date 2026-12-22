@@ -22,6 +22,9 @@ Create streams and consumers (pull or push), browse stored messages by sequence,
 ### Key-Value and Object Store
 Read and write buckets; stream large objects to and from disk with live progress.
 
+### Know your access, and guard against slips
+See who you are on the server and which subjects you may use, and test one for real. Mark a connection read-only or write-only to switch off what you don't want to do by accident.
+
 ### Secure by default
 TLS and mTLS profiles, credentials stored in the OS keychain, and zero telemetry. Your data stays yours.
 
@@ -35,7 +38,7 @@ Installers for every platform are on the [releases page](https://github.com/hima
 | macOS (Apple Silicon & Intel) | `.dmg` |
 | Linux | `.AppImage`, `.deb`, `.rpm` |
 
-Builds aren't code-signed yet, so Windows SmartScreen / macOS Gatekeeper may warn on first launch (one-time). You'll need a NATS server to connect to; `nats-server -js` runs one locally.
+Builds aren't code-signed yet, so Windows SmartScreen / macOS Gatekeeper may warn on first launch. There is no ARM build for Windows or Linux yet. You'll need a NATS server to connect to; `nats-server -js` runs one locally.
 
 ## More
 
