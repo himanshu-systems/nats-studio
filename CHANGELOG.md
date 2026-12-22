@@ -196,6 +196,8 @@ All notable changes to this project are documented here. Format follows
   page of `/connz` (1,024 connections).
 
 ### Changed
+- **New app icon.** The NATS lettering is solid instead of cut out of the
+  tile, so whatever is behind the icon no longer shows through it.
 - **Connections redesigned.** Saved connections are one list showing each
   one's status, address, login and TLS; the selected one opens beside it
   with the action its state calls for (Connect, Make active, Open overview,
