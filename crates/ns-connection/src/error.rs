@@ -14,6 +14,9 @@ pub enum ConnectionError {
     MissingSecret(String),
     #[error("invalid profile: {0}")]
     Invalid(String),
+    /// The profile's access level doesn't allow this (ADR-0020).
+    #[error("{0}")]
+    NotPermitted(&'static str),
     /// An error bubbled up from an injected port (repo/secret-store/factory).
     #[error(transparent)]
     Core(#[from] CoreError),
@@ -27,6 +30,7 @@ impl DomainError for ConnectionError {
             }
             ConnectionError::MissingSecret(_) => ErrorCode::AuthFailed,
             ConnectionError::Invalid(_) => ErrorCode::InvalidArgument,
+            ConnectionError::NotPermitted(_) => ErrorCode::PermissionDenied,
             ConnectionError::Core(inner) => inner.code(),
         }
     }

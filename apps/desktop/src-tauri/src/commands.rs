@@ -1,8 +1,9 @@
 //! The `#[tauri::command]` surface: thin handlers that delegate to the services
 //! and map domain errors to the wire `IpcError` via `ns_ipc::map_ipc`.
 
+use ns_connection::{publish_access, Access};
 use ns_core::{SavedRequestId, SavedRequestRepo, SettingsRepo, SubscriptionId};
-use ns_ipc::map_ipc;
+use ns_ipc::{map_ipc, to_ipc_error};
 use ns_types::{
     AppInfo, ConnectRequest, ConnectionProfile, ConnectionRef, ConnectionStatusDto,
     ConnectionSummary, ConnzDto, ConnzRequest, ConsumerInfoDto, CreateConsumerRequest,
@@ -10,16 +11,18 @@ use ns_types::{
     DeleteMessageRequest, DeleteObjectRequest, DeleteProfileRequest, DeleteSavedRequestRequest,
     DeleteStreamRequest, FetchMessagesRequest, FetchMessagesResponse, GetMessagesRequest,
     GetMessagesResponse, GetObjectRequest, GetObjectResponse, GetStreamRequest, HealthStatus,
-    IpcError, KvCreateBucketRequest, KvDeleteRequest, KvGetRequest, KvGetResponse, KvPutRequest,
-    KvPutResponse, ListBucketsRequest, ListBucketsResponse, ListConnectionsResponse,
-    ListConsumersRequest, ListConsumersResponse, ListKeysRequest, ListKeysResponse,
-    ListObjectBucketsRequest, ListObjectBucketsResponse, ListObjectsRequest, ListObjectsResponse,
-    ListProfilesResponse, ListSavedRequestsResponse, ListStreamsRequest, ListStreamsResponse,
-    LogRecordDto, MessageView, MonitorRequest, ObjectCreateBucketRequest, ObjectInfoDto,
-    ObjectProgress, ObjectPutRequest, ObjectStreamRequest, PublishRequest, PurgeStreamRequest,
-    PurgeStreamResponse, RequestRequest, SavedRequestDto, Settings, StreamInfoDto, SubStreamEvent,
-    SubscribeRequest, SubscriptionHandle, UnsubscribeRequest, UpdateProfileRequest,
-    UpdateSavedRequestRequest, UpdateSettingsRequest, VarzDto,
+    IpcError, JsAccountInfoDto, JsAccountInfoRequest, KvCreateBucketRequest, KvDeleteRequest,
+    KvGetRequest, KvGetResponse, KvPutRequest, KvPutResponse, ListBucketsRequest,
+    ListBucketsResponse, ListConnectionsResponse, ListConsumersRequest, ListConsumersResponse,
+    ListKeysRequest, ListKeysResponse, ListObjectBucketsRequest, ListObjectBucketsResponse,
+    ListObjectsRequest, ListObjectsResponse, ListProfilesResponse, ListSavedRequestsResponse,
+    ListStreamsRequest, ListStreamsResponse, LogRecordDto, MessageView, MonitorRequest,
+    ObjectCreateBucketRequest, ObjectInfoDto, ObjectProgress, ObjectPutRequest,
+    ObjectStreamRequest, PublishRequest, PurgeStreamRequest, PurgeStreamResponse, RequestRequest,
+    SavedRequestDto, SessionIdentityDto, Settings, StreamInfoDto, StreamSubjectsRequest,
+    StreamSubjectsResponse, SubStreamEvent, SubscribeRequest, SubscriptionHandle,
+    UnsubscribeRequest, UpdateConsumerRequest, UpdateProfileRequest, UpdateSavedRequestRequest,
+    UpdateSettingsRequest, UpdateStreamRequest, VarzDto,
 };
 use tauri::ipc::Channel;
 use tauri::State;
@@ -154,6 +157,8 @@ pub async fn pubsub_publish(
     req: PublishRequest,
     state: State<'_, AppState>,
 ) -> Result<(), IpcError> {
+    let access = publish_access(&req.subject, !req.payload.is_empty());
+    map_ipc(state.connections.require(&req.connection_id, access).await)?;
     map_ipc(state.pubsub.publish(req).await)
 }
 
@@ -162,6 +167,12 @@ pub async fn pubsub_request(
     req: RequestRequest,
     state: State<'_, AppState>,
 ) -> Result<MessageView, IpcError> {
+    map_ipc(
+        state
+            .connections
+            .require(&req.connection_id, Access::Write)
+            .await,
+    )?;
     map_ipc(state.pubsub.request(req).await)
 }
 
@@ -173,6 +184,22 @@ pub async fn pubsub_subscribe(
     on_event: Channel<SubStreamEvent>,
     state: State<'_, AppState>,
 ) -> Result<SubscriptionHandle, IpcError> {
+    map_ipc(
+        state
+            .connections
+            .require(&req.connection_id, Access::Read)
+            .await,
+    )?;
+    // A queue group takes messages away from the other members: that changes
+    // what the real workers receive, so it isn't just watching.
+    if req.queue_group.as_deref().is_some_and(|q| !q.is_empty()) {
+        map_ipc(
+            state
+                .connections
+                .require(&req.connection_id, Access::Write)
+                .await,
+        )?;
+    }
     let mut subscription = map_ipc(state.pubsub.open_subscription(&req).await)?;
     let subscription_id = SubscriptionId::new().to_string();
     let cancel = state.subscriptions.register(&subscription_id);
@@ -196,6 +223,10 @@ pub async fn pubsub_subscribe(
                         }
                     }
                     None => {
+                        // e.g. the server refused the subscription (ADR-0023 §2.3).
+                        if let Some(err) = subscription.take_error() {
+                            let _ = on_event.send(SubStreamEvent::Error(to_ipc_error(&err)));
+                        }
                         let _ = on_event.send(SubStreamEvent::Ended);
                         break;
                     }
@@ -240,7 +271,27 @@ pub async fn js_create_stream(
     req: CreateStreamRequest,
     state: State<'_, AppState>,
 ) -> Result<StreamInfoDto, IpcError> {
+    map_ipc(
+        state
+            .connections
+            .require(&req.connection_id, Access::Write)
+            .await,
+    )?;
     map_ipc(state.jetstream.create_stream(req).await)
+}
+
+#[tauri::command]
+pub async fn js_update_stream(
+    req: UpdateStreamRequest,
+    state: State<'_, AppState>,
+) -> Result<StreamInfoDto, IpcError> {
+    map_ipc(
+        state
+            .connections
+            .require(&req.connection_id, Access::Write)
+            .await,
+    )?;
+    map_ipc(state.jetstream.update_stream(req).await)
 }
 
 #[tauri::command]
@@ -248,6 +299,12 @@ pub async fn js_delete_stream(
     req: DeleteStreamRequest,
     state: State<'_, AppState>,
 ) -> Result<(), IpcError> {
+    map_ipc(
+        state
+            .connections
+            .require(&req.connection_id, Access::Write)
+            .await,
+    )?;
     map_ipc(state.jetstream.delete_stream(req).await)
 }
 
@@ -256,10 +313,24 @@ pub async fn js_purge_stream(
     req: PurgeStreamRequest,
     state: State<'_, AppState>,
 ) -> Result<PurgeStreamResponse, IpcError> {
+    map_ipc(
+        state
+            .connections
+            .require(&req.connection_id, Access::Write)
+            .await,
+    )?;
     map_ipc(state.jetstream.purge_stream(req).await)
 }
 
 // --- jetstream: consumers ----------------------------------------------------
+
+#[tauri::command]
+pub async fn js_stream_subjects(
+    req: StreamSubjectsRequest,
+    state: State<'_, AppState>,
+) -> Result<StreamSubjectsResponse, IpcError> {
+    map_ipc(state.jetstream.stream_subjects(req).await)
+}
 
 #[tauri::command]
 pub async fn js_list_consumers(
@@ -274,7 +345,27 @@ pub async fn js_create_consumer(
     req: CreateConsumerRequest,
     state: State<'_, AppState>,
 ) -> Result<ConsumerInfoDto, IpcError> {
+    map_ipc(
+        state
+            .connections
+            .require(&req.connection_id, Access::Write)
+            .await,
+    )?;
     map_ipc(state.jetstream.create_consumer(req).await)
+}
+
+#[tauri::command]
+pub async fn js_update_consumer(
+    req: UpdateConsumerRequest,
+    state: State<'_, AppState>,
+) -> Result<ConsumerInfoDto, IpcError> {
+    map_ipc(
+        state
+            .connections
+            .require(&req.connection_id, Access::Write)
+            .await,
+    )?;
+    map_ipc(state.jetstream.update_consumer(req).await)
 }
 
 #[tauri::command]
@@ -282,6 +373,12 @@ pub async fn js_delete_consumer(
     req: DeleteConsumerRequest,
     state: State<'_, AppState>,
 ) -> Result<(), IpcError> {
+    map_ipc(
+        state
+            .connections
+            .require(&req.connection_id, Access::Write)
+            .await,
+    )?;
     map_ipc(state.jetstream.delete_consumer(req).await)
 }
 
@@ -290,6 +387,12 @@ pub async fn js_fetch_messages(
     req: FetchMessagesRequest,
     state: State<'_, AppState>,
 ) -> Result<FetchMessagesResponse, IpcError> {
+    map_ipc(
+        state
+            .connections
+            .require(&req.connection_id, Access::Read)
+            .await,
+    )?;
     map_ipc(state.jetstream.fetch_messages(req).await)
 }
 
@@ -300,6 +403,9 @@ pub async fn monitor_varz(
     req: MonitorRequest,
     state: State<'_, AppState>,
 ) -> Result<VarzDto, IpcError> {
+    if let Some(id) = &req.connection_id {
+        map_ipc(state.connections.require(id, Access::Read).await)?;
+    }
     map_ipc(state.monitor.varz(&req.base_url).await)
 }
 
@@ -308,6 +414,9 @@ pub async fn monitor_connz(
     req: ConnzRequest,
     state: State<'_, AppState>,
 ) -> Result<ConnzDto, IpcError> {
+    if let Some(id) = &req.connection_id {
+        map_ipc(state.connections.require(id, Access::Read).await)?;
+    }
     map_ipc(
         state
             .monitor
@@ -339,6 +448,12 @@ pub async fn js_kv_get(
     req: KvGetRequest,
     state: State<'_, AppState>,
 ) -> Result<KvGetResponse, IpcError> {
+    map_ipc(
+        state
+            .connections
+            .require(&req.connection_id, Access::Read)
+            .await,
+    )?;
     map_ipc(state.jetstream.kv_get(req).await)
 }
 
@@ -347,6 +462,12 @@ pub async fn js_kv_put(
     req: KvPutRequest,
     state: State<'_, AppState>,
 ) -> Result<KvPutResponse, IpcError> {
+    map_ipc(
+        state
+            .connections
+            .require(&req.connection_id, Access::Write)
+            .await,
+    )?;
     map_ipc(state.jetstream.kv_put(req).await)
 }
 
@@ -355,6 +476,12 @@ pub async fn js_kv_delete(
     req: KvDeleteRequest,
     state: State<'_, AppState>,
 ) -> Result<(), IpcError> {
+    map_ipc(
+        state
+            .connections
+            .require(&req.connection_id, Access::Write)
+            .await,
+    )?;
     map_ipc(state.jetstream.kv_delete(req).await)
 }
 
@@ -363,6 +490,12 @@ pub async fn js_kv_create_bucket(
     req: KvCreateBucketRequest,
     state: State<'_, AppState>,
 ) -> Result<(), IpcError> {
+    map_ipc(
+        state
+            .connections
+            .require(&req.connection_id, Access::Write)
+            .await,
+    )?;
     map_ipc(state.jetstream.kv_create_bucket(req).await)
 }
 
@@ -376,6 +509,15 @@ pub async fn connection_ping(
     map_ipc(state.connections.ping(&req.connection_id).await)
 }
 
+/// Who the server says this connection is, and what it may do (ADR-0023 §2.1).
+#[tauri::command]
+pub async fn connection_identity(
+    req: ConnectionRef,
+    state: State<'_, AppState>,
+) -> Result<SessionIdentityDto, IpcError> {
+    map_ipc(state.connections.identity(&req.connection_id).await)
+}
+
 // --- jetstream: message browser ----------------------------------------------
 
 #[tauri::command]
@@ -383,7 +525,21 @@ pub async fn js_get_messages(
     req: GetMessagesRequest,
     state: State<'_, AppState>,
 ) -> Result<GetMessagesResponse, IpcError> {
+    map_ipc(
+        state
+            .connections
+            .require(&req.connection_id, Access::Read)
+            .await,
+    )?;
     map_ipc(state.jetstream.get_messages(req).await)
+}
+
+#[tauri::command]
+pub async fn js_account_info(
+    req: JsAccountInfoRequest,
+    state: State<'_, AppState>,
+) -> Result<JsAccountInfoDto, IpcError> {
+    map_ipc(state.jetstream.account_info(req).await)
 }
 
 #[tauri::command]
@@ -391,6 +547,12 @@ pub async fn js_delete_message(
     req: DeleteMessageRequest,
     state: State<'_, AppState>,
 ) -> Result<(), IpcError> {
+    map_ipc(
+        state
+            .connections
+            .require(&req.connection_id, Access::Write)
+            .await,
+    )?;
     map_ipc(state.jetstream.delete_message(req).await)
 }
 
@@ -417,6 +579,12 @@ pub async fn js_get_object(
     req: GetObjectRequest,
     state: State<'_, AppState>,
 ) -> Result<GetObjectResponse, IpcError> {
+    map_ipc(
+        state
+            .connections
+            .require(&req.connection_id, Access::Read)
+            .await,
+    )?;
     map_ipc(state.jetstream.get_object(req).await)
 }
 
@@ -425,6 +593,12 @@ pub async fn js_delete_object(
     req: DeleteObjectRequest,
     state: State<'_, AppState>,
 ) -> Result<(), IpcError> {
+    map_ipc(
+        state
+            .connections
+            .require(&req.connection_id, Access::Write)
+            .await,
+    )?;
     map_ipc(state.jetstream.delete_object(req).await)
 }
 
@@ -433,6 +607,12 @@ pub async fn js_object_create_bucket(
     req: ObjectCreateBucketRequest,
     state: State<'_, AppState>,
 ) -> Result<(), IpcError> {
+    map_ipc(
+        state
+            .connections
+            .require(&req.connection_id, Access::Write)
+            .await,
+    )?;
     map_ipc(state.jetstream.object_create_bucket(req).await)
 }
 
@@ -441,6 +621,12 @@ pub async fn js_object_put(
     req: ObjectPutRequest,
     state: State<'_, AppState>,
 ) -> Result<ObjectInfoDto, IpcError> {
+    map_ipc(
+        state
+            .connections
+            .require(&req.connection_id, Access::Write)
+            .await,
+    )?;
     map_ipc(state.jetstream.object_put(req).await)
 }
 
@@ -452,6 +638,12 @@ pub async fn js_object_put_file(
     on_progress: Channel<ObjectProgress>,
     state: State<'_, AppState>,
 ) -> Result<ObjectInfoDto, IpcError> {
+    map_ipc(
+        state
+            .connections
+            .require(&req.connection_id, Access::Write)
+            .await,
+    )?;
     let cb = move |bytes: u64, total: u64| {
         let _ = on_progress.send(ObjectProgress {
             bytes,
@@ -470,6 +662,12 @@ pub async fn js_object_get_file(
     on_progress: Channel<ObjectProgress>,
     state: State<'_, AppState>,
 ) -> Result<(), IpcError> {
+    map_ipc(
+        state
+            .connections
+            .require(&req.connection_id, Access::Read)
+            .await,
+    )?;
     let cb = move |bytes: u64, total: u64| {
         let _ = on_progress.send(ObjectProgress {
             bytes,
@@ -505,6 +703,7 @@ pub async fn saved_requests_create(
         encoding: input.encoding,
         headers: input.headers,
         timeout_ms: input.timeout_ms,
+        format: input.format,
     };
     map_ipc(state.saved_requests.upsert(&request).await)?;
     Ok(request)
