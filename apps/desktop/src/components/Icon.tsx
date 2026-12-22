@@ -187,6 +187,25 @@ const ICONS: Record<string, ReactNode> = {
       <path d="M5 15 H4 a1 1 0 0 1-1-1 V4 a1 1 0 0 1 1-1 h10 a1 1 0 0 1 1 1 v1" />
     </>
   ),
+  lock: (
+    <>
+      <rect x="5" y="11" width="14" height="10" rx="2" />
+      <path d="M8 11 V7.5 a4 4 0 0 1 8 0 V11" />
+    </>
+  ),
+  user: (
+    <>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21 a8 8 0 0 1 16 0" />
+    </>
+  ),
+  terminal: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M7 9 l3 3 -3 3" />
+      <path d="M13 15 h4" />
+    </>
+  ),
   "chevron-down": <path d="M6 9 L12 15 L18 9" />,
   "chevron-right": <path d="M9 6 L15 12 L9 18" />,
   dot: <circle cx="12" cy="12" r="3" fill="currentColor" stroke="none" />,

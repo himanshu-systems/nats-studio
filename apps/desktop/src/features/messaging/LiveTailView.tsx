@@ -2,12 +2,25 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { ipc, PayloadEncoding, type MessageView, type SubStreamEvent } from "@bindings";
 import { useUiStore } from "../../lib/uiStore";
+import { useAccess } from "../../lib/access";
 import { RequireConnection } from "../../components/RequireConnection";
 import { SplitPane } from "../../components/SplitPane";
 import { Button, Badge, Panel, SectionLabel, cx } from "../../components/ui";
 import { Icon } from "../../components/Icon";
 import { ErrorNote } from "../../components/ErrorNote";
-import { errorMessage, exportMessages, FlashBadge, fmtBytes, MessageMeta, parseHeaders, PayloadView, useFlash } from "./message";
+import { SubjectInput } from "../../components/SubjectInput";
+import { loadRecentSubjects, rememberSubject } from "../../lib/subjectSuggest";
+import {
+  errorMessage,
+  exportMessages,
+  FlashBadge,
+  fmtBytes,
+  MessageMeta,
+  parseHeaders,
+  PayloadView,
+  PUBLISH_CONFIRM_MS,
+  useFlash,
+} from "./message";
 
 const MAX_MESSAGES = 1000;
 
@@ -26,12 +39,14 @@ interface Tagged {
 }
 
 export function LiveTailView(): JSX.Element {
-  return <RequireConnection>{(connId) => <LiveTail connId={connId} />}</RequireConnection>;
+  return <RequireConnection needsRead>{(connId) => <LiveTail connId={connId} />}</RequireConnection>;
 }
 
 function LiveTail({ connId }: { connId: string }): JSX.Element {
+  const { writeBlocked } = useAccess(connId);
   const [subject, setSubject] = useState("demo.>");
   const [queueGroup, setQueueGroup] = useState("");
+  const [recent, setRecent] = useState<string[]>(() => loadRecentSubjects());
   const [subs, setSubs] = useState<ActiveSub[]>([]);
   const [messages, setMessages] = useState<Tagged[]>([]);
   const [selected, setSelected] = useState<MessageView | null>(null);
@@ -45,12 +60,17 @@ function LiveTail({ connId }: { connId: string }): JSX.Element {
   // Another view (e.g. a push consumer in Consumer Lab) asked us to watch a
   // specific subject — pre-fill the input and hand the request back.
   const tailSubject = useUiStore((s) => s.tailSubject);
+  const tailQueueGroup = useUiStore((s) => s.tailQueueGroup);
   const clearTailSubject = useUiStore((s) => s.clearTailSubject);
   useEffect(() => {
     if (tailSubject === null) return;
     setSubject(tailSubject);
+    // A push consumer with a deliver group sends nothing to plain subscribers.
+    setQueueGroup(tailQueueGroup ?? "");
     clearTailSubject();
-  }, [tailSubject, clearTailSubject]);
+  }, [tailSubject, tailQueueGroup, clearTailSubject]);
+
+  const groupBlocked = !!writeBlocked && queueGroup.trim() !== "";
 
   const pausedRef = useRef(false);
   pausedRef.current = paused;
@@ -97,6 +117,7 @@ function LiveTail({ connId }: { connId: string }): JSX.Element {
         makeOnEvent(cid),
       );
       setSubs((prev) => [...prev, { id: handle.subscriptionId, cid, subject: subj }]);
+      setRecent(rememberSubject(subj));
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -120,17 +141,30 @@ function LiveTail({ connId }: { connId: string }): JSX.Element {
         className="space-y-2 border-b border-border bg-surface px-4 py-3"
       >
         <div className="flex gap-2">
-          <input className="field" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="events.>" />
+          <SubjectInput
+            connId={connId}
+            value={subject}
+            onChange={setSubject}
+            recent={recent}
+            placeholder="events.>"
+            aria-label="Subject to subscribe to"
+          />
           <input
             className="field max-w-[160px]"
             value={queueGroup}
             onChange={(e) => setQueueGroup(e.target.value)}
             placeholder="queue group (opt.)"
           />
-          <Button type="submit" icon="signal" disabled={starting || subject.trim() === ""}>
+          <Button type="submit" icon="signal" disabled={starting || subject.trim() === "" || groupBlocked}>
             {starting ? "…" : "Subscribe"}
           </Button>
         </div>
+        {groupBlocked && (
+          <p className="text-xs text-muted">
+            Joining a queue group takes messages away from its other members, which a read-only connection may not do.
+            Clear the queue group to watch the subject.
+          </p>
+        )}
         {error && <p className="text-xs text-danger">{error}</p>}
         {subs.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
@@ -261,6 +295,7 @@ function ReplyPanel({ connId, replyTo }: { connId: string; replyTo: string }): J
   const [errorCode, setErrorCode] = useState("500");
   const [errorMsg, setErrorMsg] = useState("");
   const [sent, setSent] = useState(0);
+  const { writeBlocked } = useAccess(connId);
 
   const send = useMutation({
     mutationFn: () => {
@@ -275,6 +310,7 @@ function ReplyPanel({ connId, replyTo }: { connId: string; replyTo: string }): J
         payload,
         encoding: PayloadEncoding.Utf8,
         headers,
+        confirmMs: PUBLISH_CONFIRM_MS,
       });
     },
     onSuccess: () => setSent((n) => n + 1),
@@ -322,7 +358,7 @@ function ReplyPanel({ connId, replyTo }: { connId: string; replyTo: string }): J
         spellCheck={false}
       />
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" size="sm" icon="swap" onClick={() => send.mutate()} disabled={send.isPending}>
+        <Button type="button" size="sm" icon="swap" onClick={() => send.mutate()} disabled={send.isPending || !!writeBlocked} title={writeBlocked}>
           {send.isPending ? "Sending…" : "Send reply"}
         </Button>
         <span className="text-[11px] text-faint">

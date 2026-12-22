@@ -4,6 +4,7 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { ipc } from "@bindings";
 import type { ObjectInfoDto, ObjectProgress } from "@bindings";
 import { LIST_REFETCH_MS } from "../../lib/liveEvents";
+import { useAccess } from "../../lib/access";
 import { RequireConnection } from "../../components/RequireConnection";
 import { SplitPane } from "../../components/SplitPane";
 import { Badge, Button, EmptyState, Panel, SectionLabel, cx } from "../../components/ui";
@@ -91,6 +92,7 @@ export function ObjectStoreView(): JSX.Element {
 
 function ObjectStore({ connId }: { connId: string }): JSX.Element {
   const qc = useQueryClient();
+  const { writeBlocked } = useAccess(connId);
   const buckets = useQuery({
     queryKey: bucketsKey(connId),
     queryFn: () => ipc.jetstream.listObjectBuckets({ connectionId: connId }),
@@ -179,7 +181,8 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
             size="sm"
             icon="plus"
             onClick={() => fileRef.current?.click()}
-            disabled={bucket === null || upload.isPending}
+            disabled={bucket === null || upload.isPending || !!writeBlocked}
+            title={writeBlocked}
           >
             {upload.isPending ? "Uploading…" : "Upload"}
           </Button>
@@ -188,7 +191,8 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
             variant="outline"
             icon="send"
             onClick={() => void streamUpload()}
-            disabled={bucket === null || streamUp !== null}
+            disabled={bucket === null || streamUp !== null || !!writeBlocked}
+            title={writeBlocked}
           >
             {streamUp ? "Streaming…" : "Stream file"}
           </Button>
@@ -295,6 +299,7 @@ function CreateObjectBucketForm({
   onCreated: (bucket: string) => void;
 }): JSX.Element {
   const qc = useQueryClient();
+  const { writeBlocked } = useAccess(connId);
   const [bucket, setBucket] = useState("");
   const [ttlSec, setTtlSec] = useState("");
   const [storage, setStorage] = useState("file");
@@ -357,7 +362,8 @@ function CreateObjectBucketForm({
         icon="plus"
         className="w-full"
         onClick={() => create.mutate()}
-        disabled={!canSubmit}
+        disabled={!canSubmit || !!writeBlocked}
+        title={writeBlocked}
       >
         {create.isPending ? "Creating…" : "Create bucket"}
       </Button>
@@ -378,6 +384,7 @@ function ObjectDetail({
   onDeleted: () => void;
 }): JSX.Element {
   const qc = useQueryClient();
+  const { readBlocked, writeBlocked } = useAccess(connId);
   const confirm = useConfirm();
 
   const download = useMutation({
@@ -432,7 +439,8 @@ function ObjectDetail({
             size="sm"
             icon="check"
             onClick={() => download.mutate()}
-            disabled={download.isPending}
+            disabled={download.isPending || !!readBlocked}
+            title={readBlocked}
           >
             {download.isPending ? "Fetching…" : "Download"}
           </Button>
@@ -441,7 +449,8 @@ function ObjectDetail({
             variant="outline"
             icon="inbox"
             onClick={() => void streamDownload()}
-            disabled={streaming}
+            disabled={streaming || !!readBlocked}
+            title={readBlocked}
           >
             {streaming ? "Streaming…" : "Stream to file"}
           </Button>
@@ -449,6 +458,8 @@ function ObjectDetail({
             size="sm"
             variant="danger"
             icon="trash"
+            disabled={!!writeBlocked}
+            title={writeBlocked}
             onClick={() => {
               void confirm({
                 title: `Delete object "${object.name}"?`,

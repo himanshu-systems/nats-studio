@@ -6,8 +6,11 @@
 //! See docs/architecture/sub-connection-manager.md.
 #![forbid(unsafe_code)]
 
+mod access;
 mod error;
+mod identity;
 mod service;
 
+pub use access::{publish_access, Access};
 pub use error::ConnectionError;
 pub use service::ConnectionService;
