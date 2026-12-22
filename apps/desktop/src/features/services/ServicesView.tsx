@@ -106,7 +106,7 @@ interface MergedService {
 type SvcAccum = MergedService & { epMap: Map<string, EndpointRow> };
 
 export function ServicesView(): JSX.Element {
-  return <RequireConnection>{(connId) => <Services connId={connId} />}</RequireConnection>;
+  return <RequireConnection needsRead>{(connId) => <Services connId={connId} />}</RequireConnection>;
 }
 
 function decodeJson<T>(payloadBase64: string): T | null {
@@ -253,7 +253,7 @@ function Services({ connId }: { connId: string }): JSX.Element {
   // scan, and keyed on the URL so it refetches once the profile has loaded.
   const connz = useQuery({
     queryKey: ["services", "connz", connId, monitor.url, scanId],
-    queryFn: () => ipc.monitor.connz({ baseUrl: monitor.url, details: true }),
+    queryFn: () => ipc.monitor.connz({ connectionId: connId, baseUrl: monitor.url, details: true }),
     enabled: scanId > 0,
     retry: false,
     staleTime: Infinity,

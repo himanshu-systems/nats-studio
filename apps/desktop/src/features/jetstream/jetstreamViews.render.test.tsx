@@ -20,6 +20,11 @@ vi.mock("@bindings", async (orig) => {
   const real = await orig<typeof import("@bindings")>();
   return { ...real, ipc: { ...real.ipc, jetstream: { ...real.ipc.jetstream, ...api } } };
 });
+/** The connection's access level, changed per test. */
+const level = vi.hoisted(() => ({ authority: "READ_WRITE" }));
+vi.mock("../../lib/activeConnection", () => ({
+  useActiveConnection: () => ({ connections: [{ connectionId: "conn-1", authority: level.authority }] }),
+}));
 vi.mock("../../components/RequireConnection", () => ({
   RequireConnection: ({ children }: { children: (id: string) => ReactNode }) => <>{children("conn-1")}</>,
 }));
@@ -76,6 +81,7 @@ function renderView(view: JSX.Element): void {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  level.authority = "READ_WRITE";
   window.innerWidth = 1400;
   useUiStore.setState({ view: "streams", jsTarget: null, tailSubject: null, tailQueueGroup: null });
   api.listStreams.mockResolvedValue({ streams: [stream("ORDERS", { messages: 1_204_511 }), stream("AUDIT", { messages: 9 })] });
@@ -345,5 +351,42 @@ describe("Consumer Lab", () => {
     expect(await screen.findByText(/delivers only to the queue group/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Watch “audit.tap” in Live Tail/ }));
     expect(useUiStore.getState()).toMatchObject({ view: "livetail", tailSubject: "audit.tap", tailQueueGroup: "workers" });
+  });
+});
+
+describe("Access level (ADR-0020)", () => {
+  it("turns off creating, editing, purging and deleting streams on a read-only connection", async () => {
+    level.authority = "READ";
+    renderView(<StreamsView />);
+    await screen.findByRole("heading", { name: "AUDIT" });
+    for (const name of ["New stream", "Edit", "Purge", "Delete"]) {
+      const button = screen.getByRole("button", { name });
+      expect(button).toBeDisabled();
+      expect(button.title).toMatch(/read-only/);
+    }
+    expect(screen.getByRole("button", { name: "Browse messages" })).toBeEnabled();
+  });
+
+  it("keeps streams listed and editable on a write-only connection", async () => {
+    level.authority = "WRITE";
+    renderView(<StreamsView />);
+    await screen.findByRole("heading", { name: "AUDIT" });
+    expect(screen.getByRole("button", { name: "Purge" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "New stream" })).toBeEnabled();
+  });
+
+  it("lets a read-only connection fetch in Consumer Lab but not ack", async () => {
+    level.authority = "READ";
+    api.fetchMessages.mockResolvedValue({
+      messages: [{ subject: "orders.new", streamSeq: 1, consumerSeq: 1, numDelivered: 1, payloadBase64: "aGk=", size: 2, headers: [], ackSubject: "$JS.ACK.1" }],
+    });
+    const user = userEvent.setup();
+    renderView(<ConsumerLabView />);
+    const fetch = await screen.findByRole("button", { name: "Fetch" });
+    await waitFor(() => expect(fetch).toBeEnabled());
+    await user.click(fetch);
+    for (const name of ["Ack", "Nak", "Term", /Ack all/]) {
+      expect(await screen.findByRole("button", { name })).toBeDisabled();
+    }
   });
 });

@@ -90,6 +90,22 @@ pub struct ConnectionOptions {
     pub inbox_prefix: Option<String>,
 }
 
+/// What NATS Studio itself will do on a connection (ADR-0020). It narrows what
+/// the server allows and never widens it. A guardrail against accidents, not a
+/// security boundary: the NATS server's permissions are that.
+#[typeshare]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum UserAuthority {
+    /// Look at everything, change nothing.
+    Read,
+    /// Publish and change things; see names and settings, but not data.
+    Write,
+    /// Everything the server allows.
+    #[default]
+    ReadWrite,
+}
+
 /// A stored connection profile (has an `id`).
 #[typeshare]
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -104,6 +120,9 @@ pub struct ConnectionProfile {
     /// derives one from the first server's host on the conventional port 8222.
     pub monitor_url: Option<String>,
     pub options: ConnectionOptions,
+    /// Absent means [`UserAuthority::ReadWrite`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authority: Option<UserAuthority>,
 }
 
 /// A profile being created (no `id` yet).
@@ -117,6 +136,9 @@ pub struct ConnectionProfileInput {
     pub tls: Option<TlsConfig>,
     pub monitor_url: Option<String>,
     pub options: ConnectionOptions,
+    /// Absent means [`UserAuthority::ReadWrite`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authority: Option<UserAuthority>,
 }
 
 /// The lifecycle state of a live connection.
@@ -176,6 +198,8 @@ pub struct ConnectionSummary {
     pub server_info: Option<ServerInfoDto>,
     pub rtt_ms: Option<U64>,
     pub last_error: Option<String>,
+    /// The access level this connection is held to, from its profile.
+    pub authority: UserAuthority,
 }
 
 /// Who the server says a connection is, and what its permissions allow

@@ -9,6 +9,8 @@
 // default). It does not occur under the MSVC target used for release bundles.
 #![allow(linker_messages)]
 
+#[cfg(test)]
+mod access_table;
 mod commands;
 mod state;
 

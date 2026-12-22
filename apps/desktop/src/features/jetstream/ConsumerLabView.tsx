@@ -4,6 +4,7 @@ import { ipc, NatsStudioError, PayloadEncoding } from "@bindings";
 import type { FetchedMessageDto, MessageView } from "@bindings";
 import { LIST_REFETCH_MS } from "../../lib/liveEvents";
 import { useJsTarget, useUiStore } from "../../lib/uiStore";
+import { useAccess } from "../../lib/access";
 import { RequireConnection } from "../../components/RequireConnection";
 import { Badge, Button, EmptyState, Panel, SectionLabel, cx } from "../../components/ui";
 import { Select } from "../../components/Select";
@@ -51,7 +52,7 @@ function toView(msg: FetchedMessageDto): MessageView {
 }
 
 export function ConsumerLabView(): JSX.Element {
-  return <RequireConnection>{(connId) => <ConsumerLab connId={connId} />}</RequireConnection>;
+  return <RequireConnection needsRead>{(connId) => <ConsumerLab connId={connId} />}</RequireConnection>;
 }
 
 function ConsumerLab({ connId }: { connId: string }): JSX.Element {
@@ -63,6 +64,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
     refetchInterval: LIST_REFETCH_MS,
   });
   const streamNames = (streams.data?.streams ?? []).map((s) => s.config.name);
+  const { writeBlocked } = useAccess(connId);
 
   const [pickedStream, setPickedStream] = useState<string | null>(null);
   const stream = pickedStream ?? streamNames[0] ?? null;
@@ -314,7 +316,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
             {fetch.isPending ? "Fetching…" : "Fetch"}
           </Button>
           {unacted.length > 0 && (
-            <Button size="sm" variant="outline" icon="check" onClick={() => void ackAll()} disabled={ackingAll}>
+            <Button size="sm" variant="outline" icon="check" onClick={() => void ackAll()} disabled={ackingAll || !!writeBlocked} title={writeBlocked}>
               {ackingAll ? "Acking…" : `Ack all (${unacted.length})`}
             </Button>
           )}
@@ -376,12 +378,13 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
             selected={selected}
             onSelect={setSelected}
             onAct={(m, action) => {
-              if (!acted[m.streamSeq] && m.ackSubject && !ackingAll && actingSeq === null) act(m, action);
+              if (!writeBlocked && !acted[m.streamSeq] && m.ackSubject && !ackingAll && actingSeq === null) act(m, action);
             }}
           />
           {messages[selected] && (
             <MessageDetail
               key={`${messages[selected]!.streamSeq}-${selected}`}
+              writeBlocked={writeBlocked}
               msg={messages[selected]!}
               acted={acted[messages[selected]!.streamSeq]}
               acting={actingSeq === messages[selected]!.streamSeq || ackingAll}
@@ -513,12 +516,14 @@ function MessageDetail({
   msg,
   acted,
   acting,
+  writeBlocked,
   error,
   onAct,
 }: {
   msg: FetchedMessageDto;
   acted: AckAction | undefined;
   acting?: boolean;
+  writeBlocked?: string;
   error: unknown;
   onAct: (msg: FetchedMessageDto, action: AckAction) => void;
 }): JSX.Element {
@@ -539,17 +544,18 @@ function MessageDetail({
           <Badge tone="neutral">Ack not required</Badge>
         ) : (
           <div className="flex shrink-0 items-center gap-1.5">
-            <Button size="sm" icon="check" onClick={() => onAct(msg, "ack")} disabled={acting}>
+            <Button size="sm" icon="check" onClick={() => onAct(msg, "ack")} disabled={acting || !!writeBlocked} title={writeBlocked}>
               Ack
             </Button>
-            <Button size="sm" variant="outline" icon="alert" onClick={() => onAct(msg, "nak")} disabled={acting}>
+            <Button size="sm" variant="outline" icon="alert" onClick={() => onAct(msg, "nak")} disabled={acting || !!writeBlocked} title={writeBlocked}>
               Nak
             </Button>
             <Button
               size="sm"
               variant="danger"
               icon="x"
-              disabled={acting}
+              disabled={acting || !!writeBlocked}
+              title={writeBlocked}
               onClick={() => {
                 void confirm({
                   title: `Terminate message #${msg.streamSeq}?`,

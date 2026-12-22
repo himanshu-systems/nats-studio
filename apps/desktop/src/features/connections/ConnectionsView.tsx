@@ -1,19 +1,8 @@
+import { AUTHORITY_LABEL } from "../../lib/access";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { open } from "@tauri-apps/plugin-dialog";
-import {
-  ConnectionStatus,
-  IdentitySource,
-  NatsStudioError,
-  ipc,
-  type ConnectionAuth,
-  type ConnectionProfile,
-  type ConnectionProfileInput,
-  type ConnectionSummary,
-  type ListProfilesResponse,
-  type SessionIdentityDto,
-  type TlsConfig,
-} from "@bindings";
+import { ConnectionStatus, IdentitySource, NatsStudioError, ipc, type ConnectionAuth, type ConnectionProfile, type ConnectionProfileInput, type ConnectionSummary, type ListProfilesResponse, type SessionIdentityDto, type TlsConfig, UserAuthority } from "@bindings";
 import { CONNECTIONS_KEY, PROFILES_KEY } from "../../lib/liveEvents";
 import { SplitPane } from "../../components/SplitPane";
 import { useActiveConnection } from "../../lib/activeConnection";
@@ -178,6 +167,8 @@ export function ConnectionsView(): JSX.Element {
       ipc.connection.updateProfile(profile),
     onSuccess: (profile, { connectAfter }) => {
       setProfiles((list) => list.map((p) => (p.id === profile.id ? profile : p)));
+      // The access level of open connections changes with the profile.
+      void qc.invalidateQueries({ queryKey: CONNECTIONS_KEY });
       // The last connect error was about the old settings.
       setConnectErrors((all) => ({ ...all, [profile.id]: undefined }));
       setMode({ kind: "view" });
@@ -529,6 +520,9 @@ function ProfileDetail(props: {
       {connected && conn?.serverInfo && (
         <Section title="Session">
           <Facts>
+            {conn.authority !== UserAuthority.ReadWrite && (
+              <Fact label="Access here">{AUTHORITY_LABEL[conn.authority]}</Fact>
+            )}
             <Fact label="Logged in as">
               <IdentityLine identity={identity.data} loading={identity.isLoading} error={identity.error} />
             </Fact>
@@ -776,6 +770,13 @@ function QuickStart(): JSX.Element {
 
 // --- form ---------------------------------------------------------------------
 
+const AUTHORITY_HINT: Record<UserAuthority, string> = {
+  [UserAuthority.ReadWrite]: "",
+  [UserAuthority.Read]: "Publishing, request-reply, acks, and every create, edit, delete and purge are turned off.",
+  [UserAuthority.Write]:
+    "Stream, consumer, bucket and key names stay listed, so you can act on them. Message contents, values, files, Live Tail and monitoring are turned off.",
+};
+
 /** Compare addresses loosely: `nats://Host:4222/` and `host:4222` are the same server. */
 function normalizeServerUrl(s: string): string {
   let url = s.trim();
@@ -815,6 +816,7 @@ export function ProfileForm(props: {
   const [serverTouched, setServerTouched] = useState(false);
   const [monitorUrl, setMonitorUrl] = useState(init?.monitorUrl ?? "");
   const [inboxPrefix, setInboxPrefix] = useState(init?.options.inboxPrefix ?? "");
+  const [authority, setAuthority] = useState(init?.authority ?? UserAuthority.ReadWrite);
   const [authKind, setAuthKind] = useState<AuthKind>(initAuthKind);
   const [username, setUsername] = useState(init?.auth.kind === "userPassword" ? init.auth.data.username : "");
   const [password, setPassword] = useState("");
@@ -888,6 +890,8 @@ export function ProfileForm(props: {
     auth: buildAuth(),
     tls: buildTls(),
     monitorUrl: monitorUrl.trim() || undefined,
+    // Read and write is the default, stored as absent.
+    authority: authority === UserAuthority.ReadWrite ? undefined : authority,
     options: {
       ...(init?.options ?? { reconnectDelayMs: 2000, connectTimeoutMs: 5000, pingIntervalMs: 30000, noEcho: false }),
       inboxPrefix: inboxPrefix.trim() || undefined,
@@ -1038,6 +1042,21 @@ export function ProfileForm(props: {
             />
           </div>
         )}
+      </FormSection>
+
+      <FormSection
+        title="Access"
+        note="What NATS Studio itself will do on this connection, to guard against mistakes. It can only narrow what the server allows, and doesn't change the user's permissions."
+      >
+        <Select
+          value={authority}
+          onChange={(v) => setAuthority(v as UserAuthority)}
+          options={[UserAuthority.ReadWrite, UserAuthority.Read, UserAuthority.Write].map((value) => ({
+            value,
+            label: AUTHORITY_LABEL[value],
+          }))}
+        />
+        {authority !== UserAuthority.ReadWrite && <p className="text-xs text-muted">{AUTHORITY_HINT[authority]}</p>}
       </FormSection>
 
       <FormSection title="TLS">

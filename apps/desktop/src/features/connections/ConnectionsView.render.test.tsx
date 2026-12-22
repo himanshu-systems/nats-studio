@@ -12,9 +12,9 @@ const PROFILES: ConnectionProfile[] = [
 ];
 const info = { serverId: "S", serverName: "n1", version: "2.15.3", proto: 1, host: "0.0.0.0", port: 4222, maxPayload: 1048576, jetstream: true, authRequired: true, tlsRequired: false, clientId: 12, cluster: "studio-cluster" };
 const CONNECTIONS: ConnectionSummary[] = [
-  { connectionId: "c1", profileId: "p1", name: "Local dev", status: "connected" as ConnectionSummary["status"], serverInfo: { ...info, serverName: "dev", cluster: undefined } },
-  { connectionId: "c2", profileId: "p2", name: "Secured cluster - alice", status: "connected" as ConnectionSummary["status"], serverInfo: info },
-  { connectionId: "c4", profileId: "p4", name: "Staging", status: "failed" as ConnectionSummary["status"], lastError: "the server rejected the credentials: authorization violation" },
+  { authority: "READ_WRITE" as ConnectionSummary["authority"], connectionId: "c1", profileId: "p1", name: "Local dev", status: "connected" as ConnectionSummary["status"], serverInfo: { ...info, serverName: "dev", cluster: undefined } },
+  { authority: "READ_WRITE" as ConnectionSummary["authority"], connectionId: "c2", profileId: "p2", name: "Secured cluster - alice", status: "connected" as ConnectionSummary["status"], serverInfo: info },
+  { authority: "READ_WRITE" as ConnectionSummary["authority"], connectionId: "c4", profileId: "p4", name: "Staging", status: "failed" as ConnectionSummary["status"], lastError: "the server rejected the credentials: authorization violation" },
 ];
 
 const api = vi.hoisted(() => ({

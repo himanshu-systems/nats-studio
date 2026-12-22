@@ -160,6 +160,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: EmbarkStudios/cargo-deny-action@v2
-        with:
-          command: check
+      # Not EmbarkStudios/cargo-deny-action: it builds a Docker image on every
+      # run and pipes an unchecked `curl` into `tar`, so one bad response from
+      # GitHub fails the job. This retries, and checks what it downloaded.
+      - name: Install cargo-deny (pinned)
+        env:
+          VERSION: 0.22.2
+          SHA256: 9f831cfb5d03a5093c0810091a7bd3b5e4724a1288cbe5718d8ce8cef2590adf
+        run: |
+          file="cargo-deny-$VERSION-x86_64-unknown-linux-musl.tar.gz"
+          curl -sSfL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/$file" \
+            "https://github.com/EmbarkStudios/cargo-deny/releases/download/$VERSION/$file"
+          echo "$SHA256  $RUNNER_TEMP/$file" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$file" -C "$HOME/.cargo/bin" --strip-components=1
+      - run: cargo deny --all-features check

@@ -65,7 +65,17 @@ mod tests {
                 no_echo: false,
                 inbox_prefix: None,
             },
+            authority: None,
         }
+    }
+
+    #[test]
+    fn a_profile_saved_without_an_access_level_still_loads() {
+        let mut json = serde_json::to_value(sample_profile("a", "old")).expect("serialize");
+        assert!(json.get("authority").is_none(), "absent, not null");
+        json.as_object_mut().expect("object").remove("authority");
+        let loaded: ConnectionProfile = serde_json::from_value(json).expect("loads");
+        assert_eq!(loaded.authority, None);
     }
 
     fn sample_saved_request(id: &str, name: &str) -> SavedRequestDto {

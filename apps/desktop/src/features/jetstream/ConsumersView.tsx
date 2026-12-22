@@ -4,6 +4,7 @@ import { ipc, StreamRetention } from "@bindings";
 import type { ConsumerConfigDto, ConsumerInfoDto, StreamInfoDto } from "@bindings";
 import { LIST_REFETCH_MS } from "../../lib/liveEvents";
 import { useJsTarget, useUiStore } from "../../lib/uiStore";
+import { useAccess } from "../../lib/access";
 import { RequireConnection } from "../../components/RequireConnection";
 import { SplitPane } from "../../components/SplitPane";
 import { Badge, Button, EmptyState, IconButton, SearchInput, SectionLabel, cx } from "../../components/ui";
@@ -60,6 +61,7 @@ export function ConsumersView(): JSX.Element {
 function Consumers({ connId }: { connId: string }): JSX.Element {
   const qc = useQueryClient();
   const confirm = useConfirm();
+  const { writeBlocked } = useAccess(connId);
   const streams = useQuery({
     queryKey: streamsKey(connId),
     queryFn: () => ipc.jetstream.listStreams({ connectionId: connId }),
@@ -201,7 +203,7 @@ function Consumers({ connId }: { connId: string }): JSX.Element {
             onClick={refetchAll}
             disabled={fetching}
           />
-          <Button size="sm" icon="plus" onClick={() => setCreating(true)} disabled={streamNames.length === 0}>
+          <Button size="sm" icon="plus" onClick={() => setCreating(true)} disabled={streamNames.length === 0 || !!writeBlocked} title={writeBlocked}>
             New consumer
           </Button>
         </div>
@@ -220,7 +222,7 @@ function Consumers({ connId }: { connId: string }): JSX.Element {
           icon="users"
           title="No consumers"
           action={
-            <Button icon="plus" onClick={() => setCreating(true)}>
+            <Button icon="plus" onClick={() => setCreating(true)} disabled={!!writeBlocked} title={writeBlocked}>
               New consumer
             </Button>
           }
@@ -297,6 +299,7 @@ function Consumers({ connId }: { connId: string }): JSX.Element {
 
           {current ? (
             <ConsumerDetail
+              writeBlocked={writeBlocked}
               key={current.key}
               row={current}
               streamInfo={streamOf(current.stream)}
@@ -358,7 +361,7 @@ const HEALTH_BANNER: Record<HealthLevel, string> = {
   warn: "border-warning/30 bg-warning/10",
 };
 
-function ConsumerDetail(props: { row: Row; streamInfo?: StreamInfoDto; onEdit: () => void; onDelete: () => void }): JSX.Element {
+function ConsumerDetail(props: { row: Row; streamInfo?: StreamInfoDto; writeBlocked?: string; onEdit: () => void; onDelete: () => void }): JSX.Element {
   const { info, stream, health } = props.row;
   const openJetStream = useUiStore((s) => s.openJetStream);
   const openLiveTail = useUiStore((s) => s.openLiveTail);
@@ -410,11 +413,11 @@ function ConsumerDetail(props: { row: Row; streamInfo?: StreamInfoDto; onEdit: (
           </Button>
           <div className="ml-auto flex gap-1.5">
             {info.durableName && (
-              <Button size="sm" variant="outline" icon="pencil" onClick={props.onEdit}>
+              <Button size="sm" variant="outline" icon="pencil" onClick={props.onEdit} disabled={!!props.writeBlocked} title={props.writeBlocked}>
                 Edit
               </Button>
             )}
-            <Button size="sm" variant="danger" icon="x" onClick={props.onDelete}>
+            <Button size="sm" variant="danger" icon="x" onClick={props.onDelete} disabled={!!props.writeBlocked} title={props.writeBlocked}>
               Delete
             </Button>
           </div>

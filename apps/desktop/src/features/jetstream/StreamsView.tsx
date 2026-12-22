@@ -4,6 +4,7 @@ import { ipc, StreamDiscard, StreamRetention, StreamStorage } from "@bindings";
 import type { StreamConfigDto, StreamInfoDto } from "@bindings";
 import { LIST_REFETCH_MS } from "../../lib/liveEvents";
 import { useJsTarget, useUiStore } from "../../lib/uiStore";
+import { useAccess } from "../../lib/access";
 import { RequireConnection } from "../../components/RequireConnection";
 import { SplitPane } from "../../components/SplitPane";
 import { Badge, Button, EmptyState, IconButton, Panel, SearchInput, SectionLabel, cx } from "../../components/ui";
@@ -65,6 +66,7 @@ export function StreamsView(): JSX.Element {
 function Streams({ connId }: { connId: string }): JSX.Element {
   const qc = useQueryClient();
   const confirm = useConfirm();
+  const { writeBlocked } = useAccess(connId);
   const streams = useQuery({
     queryKey: streamsKey(connId),
     queryFn: () => ipc.jetstream.listStreams({ connectionId: connId }),
@@ -146,7 +148,7 @@ function Streams({ connId }: { connId: string }): JSX.Element {
             onClick={() => void streams.refetch()}
             disabled={streams.isFetching}
           />
-          <Button size="sm" icon="plus" onClick={() => setCreating(true)}>
+          <Button size="sm" icon="plus" onClick={() => setCreating(true)} disabled={!!writeBlocked} title={writeBlocked}>
             New stream
           </Button>
         </div>
@@ -163,7 +165,7 @@ function Streams({ connId }: { connId: string }): JSX.Element {
           icon="database"
           title="No streams"
           action={
-            <Button icon="plus" onClick={() => setCreating(true)}>
+            <Button icon="plus" onClick={() => setCreating(true)} disabled={!!writeBlocked} title={writeBlocked}>
               New stream
             </Button>
           }
@@ -253,6 +255,7 @@ function Streams({ connId }: { connId: string }): JSX.Element {
 
           {current ? (
             <StreamDetail
+          writeBlocked={writeBlocked}
               key={current.config.name}
               info={current}
               onEdit={() => setEditing(current)}
@@ -303,7 +306,7 @@ function Streams({ connId }: { connId: string }): JSX.Element {
   );
 }
 
-function StreamDetail(props: { info: StreamInfoDto; onEdit: () => void; onPurge: () => void; onDelete: () => void }): JSX.Element {
+function StreamDetail(props: { info: StreamInfoDto; writeBlocked?: string; onEdit: () => void; onPurge: () => void; onDelete: () => void }): JSX.Element {
   const { config, state } = props.info;
   const openJetStream = useUiStore((s) => s.openJetStream);
   const [tab, setTab] = useState<Tab>("Overview");
@@ -338,13 +341,13 @@ function StreamDetail(props: { info: StreamInfoDto; onEdit: () => void; onPurge:
             Consumers ({state.consumerCount ?? 0})
           </Button>
           <div className="ml-auto flex gap-1.5">
-            <Button size="sm" variant="outline" icon="pencil" onClick={props.onEdit}>
+            <Button size="sm" variant="outline" icon="pencil" onClick={props.onEdit} disabled={!!props.writeBlocked} title={props.writeBlocked}>
               Edit
             </Button>
-            <Button size="sm" variant="outline" icon="trash" onClick={props.onPurge}>
+            <Button size="sm" variant="outline" icon="trash" onClick={props.onPurge} disabled={!!props.writeBlocked} title={props.writeBlocked}>
               Purge
             </Button>
-            <Button size="sm" variant="danger" icon="x" onClick={props.onDelete}>
+            <Button size="sm" variant="danger" icon="x" onClick={props.onDelete} disabled={!!props.writeBlocked} title={props.writeBlocked}>
               Delete
             </Button>
           </div>

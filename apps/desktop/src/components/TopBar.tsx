@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
-import { ConnectionStatus } from "@bindings";
+import { ConnectionStatus, UserAuthority } from "@bindings";
+import { AUTHORITY_LABEL } from "../lib/access";
 import { useUiStore } from "../lib/uiStore";
 import { useActiveConnection } from "../lib/activeConnection";
 import { useTheme } from "../lib/theme";
@@ -8,7 +9,7 @@ import { findNavItem } from "../nav";
 import { Icon } from "./Icon";
 import { PageGuidePanel } from "./PageGuide";
 import { PAGE_GUIDES } from "../lib/pageGuides";
-import { cx, IconButton, StatusDot, statusMeta } from "./ui";
+import { Badge, cx, IconButton, StatusDot, statusMeta } from "./ui";
 
 /**
  * Top bar: sidebar toggle, view title, connection switcher, theme toggle.
@@ -106,6 +107,7 @@ function ConnectionSwitcher(): JSX.Element {
           <>
             <StatusDot status={active.status} />
             <span className="max-w-[160px] truncate font-medium text-content">{active.name}</span>
+            {active.authority !== UserAuthority.ReadWrite && <Badge tone="warning">{AUTHORITY_LABEL[active.authority]}</Badge>}
           </>
         ) : (
           <span className="text-muted">No connection</span>

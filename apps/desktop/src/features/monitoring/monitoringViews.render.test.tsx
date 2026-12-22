@@ -12,7 +12,11 @@ const api = vi.hoisted(() => ({
   identity: vi.fn(),
 }));
 /** The active connection's state, changed per test. */
-const activeState = vi.hoisted(() => ({ status: "connected", lastError: undefined as string | undefined }));
+const activeState = vi.hoisted(() => ({
+  status: "connected",
+  lastError: undefined as string | undefined,
+  authority: "READ_WRITE",
+}));
 
 vi.mock("@bindings", async (orig) => {
   const real = await orig<typeof import("@bindings")>();
@@ -118,6 +122,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   activeState.status = "connected";
   activeState.lastError = undefined;
+  activeState.authority = "READ_WRITE";
   monitorState.isCustom = true;
   api.connz.mockResolvedValue(connz());
   api.listStreams.mockResolvedValue({ streams: [] });
@@ -350,6 +355,28 @@ describe("OverviewView", () => {
     renderView(<OverviewView />);
     expect(screen.getByText("The server rejected the login.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open Connections" })).toBeInTheDocument();
+    expect(api.varz).not.toHaveBeenCalled();
+  });
+});
+
+describe("Monitoring on a write-only connection (ADR-0020)", () => {
+  beforeEach(() => {
+    activeState.authority = "WRITE";
+    api.varz.mockResolvedValue(varz());
+  });
+
+  it("never asks the server for figures on the Metrics view", () => {
+    useUiStore.setState({ view: "metrics" });
+    renderView(<MetricsView />);
+    expect(screen.getByText("Write-only connection")).toBeInTheDocument();
+    expect(api.varz).not.toHaveBeenCalled();
+    expect(api.connz).not.toHaveBeenCalled();
+  });
+
+  it("says monitoring is off on the Overview", async () => {
+    useUiStore.setState({ view: "overview" });
+    renderView(<OverviewView />);
+    expect(await screen.findByText("Monitoring is off")).toBeInTheDocument();
     expect(api.varz).not.toHaveBeenCalled();
   });
 });

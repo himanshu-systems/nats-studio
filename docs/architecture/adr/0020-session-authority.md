@@ -1,219 +1,98 @@
-# ADR-0020 — Per-connection session authority (Read / Write / Read+Write)
+# ADR-0020 — Per-connection access level (Read / Write / Read+Write)
 
-- **Status:** PROPOSED (amended 2026-12-09: narrowed to the session guardrail)
-- **Date:** 2026-12-07
+- **Status:** PROPOSED, implemented
+- **Date:** 2026-12-07, rewritten 2026-12-22 to describe what was built
 - **Issue:** [#40](https://github.com/himanshu-systems/nats-studio/issues/40)
 - **Amended by:** [ADR-0023](./0023-identity-capability-discovery.md)
 
-> **Amendment (2026-12-09).** [ADR-0023](./0023-identity-capability-discovery.md)
-> now decides where a session's permissions come from: `$SYS.REQ.USER.INFO`
-> first (verified on NATS 2.15.3 to answer for password, token and NKey users
-> too), then the JWT claims, then "unknown". It supersedes §3.2 (JWT-only
-> resolution) and §3.3 (probe subjects). This ADR keeps only the
-> **guardrail**: the per-profile authority (`READ` / `WRITE` / `READ_WRITE`)
-> can narrow what the server allows but never widen it, enforced by the
-> `require(state, conn, OpClass)` check in `ns-ipc` (§3.4) over the command
-> classification in §4. The body below still reads as originally proposed
-> and will be rewritten when the guardrail is implemented.
-- **Touches frozen crates:** `ns-types` (new enum + DTO fields), `ns-core` (new port) — requires `APP_SCHEMA_VERSION` bump on merge of the implementation.
-
 ## 1. Context
 
-Every NATS Studio user can do everything: publish, create/delete/purge
-streams, delete KV keys and objects, ack/nak/term, and so on. Teams want a
-**view-only** mode for observers and auditors, and a clear signal in the UI
-of what the current credentials are allowed to do, instead of a cryptic
-broker error after the fact.
+Teams want a view-only connection for observers, and protection against
+purging a production stream while "just looking". Issue #40 asks for three
+levels, `READ`, `WRITE` and `READ_WRITE`, enforced in the backend and the UI.
 
-Issue #40 proposes three authorities — `READ`, `WRITE`, `READ_WRITE` —
-resolved per connection from the user JWT or a profile override, enforced in
-both the Rust command layer and the React UI.
+What the server allows a user to do is a separate question, answered by
+ADR-0023 (ask the server, `$SYS.REQ.USER.INFO`). This ADR is only about what
+the app itself is willing to do.
 
-### 1.1 Facts about the current code that shape this decision
+## 2. What this is, and what it is not
 
-| Assumption in the issue | Reality (as of `main` @ 0.3.0) | Consequence |
-|---|---|---|
-| Profiles need a storage migration for an `authority` column | `connection_profile` stores the profile as a JSON `data` column (`ns-storage/src/db.rs`) | A new `Option` field with `#[serde(default)]` is backward-compatible; **no migration**. |
-| `AuditAction` exists and gets two new variants | There is no audit log yet (no `AuditAction`/`AuditSink` in any crate) | Audit is **out of scope** here; this ADR only reserves the event shapes (§5.6). |
-| "Generate NKeys", "issue JWTs", "reveal secrets", "Dead Letters", "Certs" have commands to gate | None of these commands exist; the IPC surface is the 49 commands in `apps/desktop/src-tauri/src/commands.rs` | The command classification (§4) covers exactly the commands that exist; new commands must declare a class when added (§5.4). |
-| `ErrorCode::PermissionDenied` | Already exists in `ns-types/src/error.rs` | Reuse it; no new error code. |
-| JWT inspection lives in `ns-security` | `ns-security::creds` already parses `.creds` into JWT + seed; no claim decoding yet | Add claim decoding (base64url + JSON, **no** signature verification) to `ns-security`. |
-| Subject wildcard matching is available | `ns-subject` is an empty stub | Implement `*` / `>` matching in `ns-subject` (needed to evaluate JWT allow/deny lists). |
-
-## 2. Threat model — what this is, and what it is not
-
-NATS Studio is a **single-user desktop app**. The person at the keyboard
-owns the SQLite database, the keychain entries and the binary. Therefore:
-
-1. **App-side authority is a UX and safety guardrail, not a security
-   boundary.** It prevents accidents (purging a production stream while
-   "just looking") and explains capability up front. The **security
-   boundary remains the NATS server**, which enforces the JWT / account
-   permissions regardless of what the app does.
-2. Consequently, a profile override may only **narrow** what the
-   credentials allow, never widen it. Letting a locally editable field
-   *grant* `WRITE` over a JWT that denies it would be meaningless at best
-   (the server rejects the publish) and misleading at worst.
-3. Nothing here protects against a malicious local user; that is an
-   explicit non-goal (consistent with `xc-security-model.md` §1.4).
+NATS Studio is a single-user desktop app: the person at the keyboard can edit
+their own profile. So the access level is a **guardrail against mistakes, not
+a security boundary**. The security boundary is the NATS server's
+permissions. A level can therefore only **narrow** what the server allows,
+never widen it.
 
 ## 3. Decision
 
-### 3.1 Authority model
+### 3.1 The level
 
-Add to `ns-types`:
+`UserAuthority` in `ns-types`, stored as an optional `authority` on the
+connection profile. Absent means `ReadWrite`, so existing profiles behave as
+before and need no migration (the profile is a JSON column). The additions
+are backward compatible, so `APP_SCHEMA_VERSION` is unchanged.
 
-```rust
-#[typeshare]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum UserAuthority { Read, Write, ReadWrite }
-```
+A live connection reports its level on `ConnectionSummary`. Editing the
+profile changes its open connections at once.
 
-and an **optional** `authority: Option<UserAuthority>` on
-`ConnectionProfile` / `ConnectionProfileInput` (absent = "derive"). The
-**effective** authority of a live connection is exposed on
-`ConnectionSummary` / `ConnectionStatusDto` as
-`authority: UserAuthority` plus `authority_source: AuthoritySource`
-(`Jwt | ProfileOverride | Default`) so the UI can explain *why*.
+The level is **not** derived from JWT claims. The server already enforces
+those, and ADR-0023 shows them to the user.
 
-Authority is **per connection session**, not per app user. There is no
-in-app login screen: "logging in under an account" *is* connecting with that
-account's credentials (`.creds`, JWT + seed, NKey, user/password, token —
-`.creds`/JWT/NKey landed with #38).
+### 3.2 What each level may do
 
-### 3.2 Resolution (on every successful connect / reconnect)
+Operations need `Read`, `Write` or neither:
 
-```
-derived  = from_jwt_claims(jwt)        if auth is Creds or Jwt
-         = ReadWrite                   otherwise (no claims to inspect)
-override = profile.authority           (optional)
-effective = override.map(|o| min(o, derived)).unwrap_or(derived)
-```
-
-where `min` is the lattice meet: `ReadWrite ≥ {Read, Write}`, and
-`min(Read, Write)` is undefined → **reject the profile on save** with
-`InvalidArgument` ("override WRITE is not permitted by these credentials").
-
-For user/password, token and NKey-only auth there are no claims, so
-`derived = ReadWrite` and the override is the only input. This is honest:
-the app genuinely does not know, and the server still enforces.
-
-### 3.3 Deriving authority from JWT claims — per *operation class*, not raw pub/sub
-
-The issue's heuristic ("publish denied ⇒ READ, subscribe denied ⇒ WRITE")
-**does not work for NATS**, because nearly every read in this app is itself
-a *publish*: listing streams, fetching messages, reading a KV key or
-fetching from a consumer are all requests to `$JS.API.…` / `$KV.…`
-subjects. A view-only JWT must allow those publishes.
-
-Instead, decode `nats.pub` / `nats.sub` allow/deny lists from the user
-JWT and evaluate them (with `ns-subject` wildcard matching, deny wins) against
-a **fixed set of probe subjects per operation class**:
-
-| Class | Representative probe subjects (publish unless noted) |
+| Needs | Operations |
 |---|---|
-| **read** | `$JS.API.INFO`, `$JS.API.STREAM.LIST`, `$JS.API.STREAM.INFO.*`, `$JS.API.CONSUMER.INFO.*.*`, `$JS.API.DIRECT.GET.*`; subscribe `_INBOX.>` |
-| **write** | `$JS.API.STREAM.CREATE.*`, `$JS.API.STREAM.DELETE.*`, `$JS.API.STREAM.PURGE.*`, `$JS.API.CONSUMER.CREATE.*`, `$KV.*.>` (put), plus "can publish to some non-`$` subject" |
+| neither | app settings, profiles, saved-request templates, connecting; listing **names and settings**: streams, stored subjects, consumers, buckets, keys, objects, JetStream account info; who you are |
+| **Read** (data) | subscribe (Live Tail, recording, dead letters, discovery), message browser, pull-fetch, KV values, object downloads, `/varz` and `/connz` |
+| **Write** | publish, request-reply, ack / nak / term, joining a queue group, every create, edit, put, delete and purge |
 
-`read` allowed ∧ `write` allowed → `ReadWrite`; only read → `Read`; only
-write → `Write`; neither → `Read` with a warning banner (the connection is
-almost unusable; the server will tell the truth on each call).
+A `Read` connection has Read, a `Write` connection has Write, `ReadWrite` has
+both.
 
-Probes are a **best-effort classification** of what the UI should offer,
-not a proof. Account-level limits, imports/exports and server-side
-`allow_responses` can still make individual calls fail; those failures
-surface as they do today.
+Decisions behind the table:
 
-### 3.4 Enforcement — two layers, one source of truth
+- **A write-only connection still sees names.** The issue says "no viewing",
+  but also that Write may delete and purge streams, which needs a list to
+  pick from. Data is what it can't see.
+- **Pull-fetch is a read**, as the issue asks. It does hold the fetched
+  messages until the ack wait passes, so workers see them later.
+- **Joining a queue group is a write**: it takes messages from the group's
+  other members.
+- **Service discovery is a read.** A publish to `$SRV.PING|INFO|STATS` with
+  an empty body changes nothing, and is how the Services view reads them.
+- **Templates and profiles are app-level.** The issue blocks their editing
+  for `READ`, but the level belongs to a connection and these exist outside
+  one. An app-wide lock would need its own design.
+- **Metrics without a connection** is not limited: there is no profile.
 
-**Backend (authoritative within the app).** A single guard in the command
-layer, not scattered checks:
+### 3.3 Enforcement
 
-```rust
-// ns-ipc
-pub async fn require(state: &AppState, conn: &str, class: OpClass) -> Result<(), IpcError>
-```
+`ConnectionService::require(connection_id, Access)` (`ns-connection`), called
+by each command that needs `Read` or `Write` before it does anything. A
+refusal is `ErrorCode::PermissionDenied`, not retriable, with a message that
+names the profile setting, and is logged.
 
-returns `ErrorCode::PermissionDenied` with a human message
-(`"This connection is READ-only (from its JWT). Purging a stream needs WRITE."`).
-Every connection-scoped command calls it first.
+`apps/desktop/src-tauri/src/access_table.rs` lists every command with its
+class. `cargo test` fails if a command registered in `generate_handler!` is
+missing from the list, or its body doesn't make the check its class says.
 
-**Frontend (presentation only).** `useAuthority(connectionId)` reads the
-effective authority from the existing connection summary query (no new
-IPC call). Write controls render **disabled with a tooltip** explaining the
-source, rather than hidden, so users understand why. Read-only panels are
-**not hidden** for `WRITE` sessions in v1 — see §6, open question 1.
+The UI reads the level from the connection summary (`lib/access.ts`).
+Controls are disabled with the reason as a tooltip, not hidden. Views that
+are only data show an explanation on a write-only connection.
 
-## 4. Command classification (all 49 existing commands)
+## 4. Not done
 
-| Class | Commands |
-|---|---|
-| **none** (app-level, not connection-scoped) | `app_info`, `app_health`, `settings_get`, `settings_update`, `log_query`, `connection_list_profiles`, `connection_create_profile`, `connection_update_profile`, `connection_delete_profile`, `connection_connect`, `connection_disconnect`, `connection_list`, `connection_get_status`, `connection_ping`, `saved_requests_list`, `saved_requests_create`, `saved_requests_update`, `saved_requests_delete` |
-| **read** | `pubsub_subscribe`, `pubsub_unsubscribe`, `js_list_streams`, `js_get_stream`, `js_list_consumers`, `js_fetch_messages`¹, `js_get_messages`, `monitor_varz`, `monitor_connz`, `js_list_buckets`, `js_kv_keys`, `js_kv_get`, `js_list_object_buckets`, `js_list_objects`, `js_get_object`, `js_object_get_file` |
-| **write** | `pubsub_publish`, `pubsub_request`², `js_create_stream`, `js_delete_stream`, `js_purge_stream`, `js_create_consumer`, `js_delete_consumer`, `js_delete_message`, `js_kv_put`, `js_kv_delete`, `js_kv_create_bucket`, `js_delete_object`, `js_object_create_bucket`, `js_object_put`, `js_object_put_file` |
+- Deriving a level from `.creds` / JWT claims (see §3.1).
+- Audit events: there is no audit log yet. Refusals are in the app log.
+- Subscriptions already running when a profile is changed to write-only are
+  not stopped by the backend; the UI's views close theirs.
 
-¹ Pull-fetch is classified **read**; the Ack/Nak/Term actions that follow
-are publishes to the reply subject and therefore require **write** — they
-need a dedicated check where the ack is sent.
-² Request/Reply publishes a request, so it is **write**.
+## 5. Alternatives considered
 
-Profile and saved-request management are **app-level** (class none): they
-happen before any session exists, so a session authority cannot gate them.
-Locking down profile editing for shared installs would need an *app-level*
-lock (e.g. an OS-protected setting) and is deferred (§6, open question 2).
-
-## 5. Implementation plan (incremental, each step shippable)
-
-1. `ns-subject`: subject wildcard matcher (`*`, `>`), fuzz/property tests.
-2. `ns-security`: `decode_user_claims(jwt) -> UserPermissions` (base64url
-   payload, serde JSON; **no** signature verification — the server already
-   verified it), and `derive_authority(&UserPermissions) -> UserAuthority`
-   using §3.3 probes. Unit tests with fixture JWTs from `nsc`.
-3. `ns-types`: `UserAuthority`, `AuthoritySource`, `OpClass`; optional
-   `authority` on the profile DTOs; `authority` + `authority_source` on
-   connection summary/status. Run `cargo xtask gen-types`; bump
-   `APP_SCHEMA_VERSION`.
-4. `ns-connection`: resolve on connect/reconnect (§3.2); validate override
-   on profile save; store effective authority in the `ConnectionHandle`.
-5. Commands: add the `require` guard; a test asserts **every** command in
-   `generate_handler!` has an explicit class (so new commands can't forget).
-6. Frontend: `useAuthority`, disabled-with-tooltip write controls, an
-   authority badge on the connection chip, override selector in the
-   profile form (only offers values ≤ derived).
-7. Audit (later, once an audit log exists): `AuthorityResolved` on connect,
-   `AuthorityDenied` on each guard rejection.
-
-Integration tests use `ns-testkit`'s embedded `nats-server` in operator mode
-with three users (read-only, write-only, full) and assert both the derived
-authority and that the guard rejects before the broker is contacted.
-
-## 6. Open questions (need a maintainer decision before step 3)
-
-1. **Should `WRITE`-only sessions hide read panels?** The issue says yes.
-   Proposed: no for v1 — a write-only user still benefits from seeing stream
-   names to target, and hiding panels makes the app look broken. Revisit
-   with real write-only users.
-2. **App-level lock for profile editing on shared installs?** Out of scope
-   here; needs its own ADR (where the lock lives and who can unlock it).
-3. **Default for non-JWT auth** (`user/password`, `token`, `NKey`):
-   proposed `ReadWrite` (current behaviour, no surprise on upgrade) — or
-   should new profiles default to `Read` until the user opts in?
-
-## 7. Alternatives considered
-
-- **Server-side permissions only** — already the real boundary, but gives
-  poor UX (errors after the click) and no up-front explanation.
-- **Full RBAC with custom roles** — over-engineered for a desktop client;
-  the three-level lattice can be extended later without breaking the wire
-  format (new enum variants).
-- **Raw pub/sub heuristic from the issue** — rejected, see §3.3: it would
-  classify every read-only JetStream user as unable to read.
-- **Letting the profile override widen authority** — rejected, see §2.
-
-## 8. Consequences
-
-- Positive: clear, explainable capability per connection; accidental
-  destructive actions blocked for observers; one guard and one
-  classification table, testable for completeness.
-- Negative: claim-based derivation is heuristic (§3.3); every new command
-  must be classified; the frozen `ns-types` changes require a schema bump.
+- **Server permissions only.** Already the real boundary, but errors arrive
+  after the click, and one login shared for reading and writing can't be
+  narrowed.
+- **Hiding controls.** Makes the app look broken and hides why.
+- **Letting the profile widen access.** Meaningless: the server refuses.
