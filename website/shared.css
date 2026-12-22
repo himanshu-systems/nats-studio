@@ -1,7 +1,8 @@
 /* Theme and page chrome for every page on nats.studio.
  * Colours are the app's own design tokens (apps/desktop/src/index.css). */
 
-@font-face { font-family: "Inter"; src: url("/assets/fonts/inter.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Bricolage Grotesque"; src: url("/assets/fonts/bricolage.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
+@font-face { font-family: "Instrument Sans"; src: url("/assets/fonts/instrument-sans.woff2") format("woff2"); font-weight: 400 700; font-display: swap; }
 @font-face { font-family: "JetBrains Mono"; src: url("/assets/fonts/jetbrains-mono.woff2") format("woff2"); font-weight: 100 800; font-display: swap; }
 
 :root {
@@ -46,12 +47,13 @@
 html { scroll-behavior: smooth; scroll-padding-top: 76px; -webkit-text-size-adjust: 100%; }
 body {
   margin: 0; background: var(--canvas); color: var(--text);
-  font: 400 1.0625rem/1.65 "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
-  font-optical-sizing: auto; font-feature-settings: "cv02", "cv03", "cv04";
+  font: 400 1.0625rem/1.65 "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-optical-sizing: auto;
   -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
 }
 a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 3px; }
-h1, h2, h3 { line-height: 1.1; letter-spacing: -.025em; font-weight: 650; margin: 0; text-wrap: balance; }
+h1, h2, h3, .brand { font-family: "Bricolage Grotesque", "Instrument Sans", system-ui, sans-serif; }
+h1, h2, h3 { line-height: 1.1; letter-spacing: -.018em; font-weight: 700; margin: 0; text-wrap: balance; }
 h2 { font-size: clamp(1.75rem, 3.4vw, 2.625rem); }
 h3 { font-size: 1.1875rem; letter-spacing: -.012em; }
 p { margin: 0; text-wrap: pretty; }
@@ -82,7 +84,8 @@ img { max-width: 100%; height: auto; }
 .top { position: sticky; top: 0; z-index: 40; background: color-mix(in srgb, var(--canvas) 88%, transparent); border-bottom: 1px solid var(--border); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
 .top .wrap { display: flex; align-items: center; gap: 26px; height: 62px; }
 .brand { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-weight: 650; letter-spacing: -.02em; white-space: nowrap; }
-.brand svg { width: 28px; height: 28px; flex: none; }
+.brand img { width: 32px; height: 32px; flex: none; }
+.brand { font-size: 1.1875rem; }
 .brand span span { background: linear-gradient(120deg, #2e8de8, #14a883); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .links { display: flex; gap: 4px; margin-right: auto; }
 .links a { color: var(--muted); text-decoration: none; font-size: .9375rem; font-weight: 500; padding: 7px 11px; border-radius: 7px; }

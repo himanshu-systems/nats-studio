@@ -7,7 +7,7 @@ section { padding-top: clamp(72px, 9vw, 124px); }
 /* hero */
 .hero { padding-top: clamp(40px, 6vw, 84px); }
 .hero .wrap { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: clamp(32px, 5vw, 64px); align-items: center; }
-.hero h1 { font-size: clamp(2.5rem, 5.4vw, 4.25rem); letter-spacing: -.042em; line-height: 1.02; }
+.hero h1 { font-size: clamp(2.5rem, 5.4vw, 4.25rem); letter-spacing: -.028em; line-height: 1.02; font-weight: 750; }
 .hero .lede { font-size: 1.1875rem; color: var(--muted); margin-top: 22px; max-width: 46ch; }
 .hero-cta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 30px; }
 .hero-cta .btn { min-height: 50px; padding: 0 22px; font-size: 1rem; }
@@ -86,6 +86,7 @@ dialog.zoom img { display: block; width: 100%; height: auto; cursor: zoom-out; }
 .pick { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; padding: clamp(22px, 3vw, 34px); border: 1px solid var(--border); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); position: relative; overflow: hidden; }
 .pick::before { content: ""; position: absolute; inset: 0 0 auto; height: 3px; background: linear-gradient(90deg, #2e8de8, #27c6a0); }
 .pick h3 { font-size: 1.5rem; }
+.pick-logo { display: block; width: 84px; height: 84px; margin-bottom: 16px; }
 .pick .why { color: var(--muted); font-size: .9375rem; margin-top: 8px; }
 .pick-btns { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 20px; }
 .pick-btns .btn { min-height: 48px; }
