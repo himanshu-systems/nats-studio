@@ -85,8 +85,8 @@ importers:
   packages/ns-bindings:
     dependencies:
       '@tauri-apps/api':
-        specifier: ^2.1.1
-        version: 2.11.1
+        specifier: ^2.13.0
+        version: 2.13.0
 
 packages:
 
@@ -578,9 +578,6 @@ packages:
     peerDependenciesMeta:
       '@types/react':
         optional: true
-
-  '@tauri-apps/api@2.11.1':
-    resolution: {integrity: sha512-M2FPuYND2m+wh5hfW9ZpSdxMPdEJovPBWwoHJmwUpysTYNHaOkVFN419m/K0LIgjb/7KU2vBgsUepJWugQCvAA==}
 
   '@tauri-apps/api@2.13.0':
     resolution: {integrity: sha512-O0uLpOZcFxbHMtkSv8sE6WNTuoUu4pOHtKQn0R6GPAFNJaOgaFa+LrR3emw1jRWA9ebVC8PZUS3Q2p881yFNrA==}
@@ -1929,8 +1926,6 @@ snapshots:
       react: 18.3.1
     optionalDependencies:
       '@types/react': 18.3.31
-
-  '@tauri-apps/api@2.11.1': {}
 
   '@tauri-apps/api@2.13.0': {}
 
