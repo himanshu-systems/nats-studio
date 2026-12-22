@@ -46,7 +46,7 @@ section { padding-top: clamp(72px, 9vw, 124px); }
 .tour-nav { display: grid; gap: 2px; position: sticky; top: 84px; }
 .tour-nav .group { font-size: .8125rem; font-weight: 600; color: var(--muted); padding: 14px 12px 4px; }
 .tour-nav .group:first-child { padding-top: 0; }
-.tour-nav button { text-align: left; border: 0; background: transparent; color: var(--muted); border-radius: 8px; padding: 7px 12px; font: 500 .9375rem inherit; font-family: inherit; cursor: pointer; }
+.tour-nav button { text-align: left; border: 0; background: transparent; color: var(--muted); border-radius: 8px; padding: 7px 12px; font-family: inherit; font-size: .9375rem; font-weight: 500; cursor: pointer; }
 .tour-nav button:hover { color: var(--text); background: var(--surface-2); }
 .tour-nav button[aria-selected="true"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 13%, transparent); }
 .panel[hidden] { display: none; }

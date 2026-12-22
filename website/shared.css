@@ -71,7 +71,7 @@ img { max-width: 100%; height: auto; }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 44px; padding: 0 18px;
   border: 1px solid var(--border-strong); border-radius: 9px; background: var(--surface); color: var(--text);
-  font: 550 .9375rem/1.2 inherit; font-family: inherit; text-decoration: none; cursor: pointer;
+  font-family: inherit; font-size: .9375rem; font-weight: 550; line-height: 1.2; text-decoration: none; cursor: pointer;
   transition: background-color .15s, border-color .15s, color .15s;
 }
 .btn:hover { border-color: var(--accent); }
