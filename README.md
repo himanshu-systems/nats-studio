@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="apps/desktop/src-tauri/icons/128x128.png" width="96" alt="NATS Studio" />
+<img src="website/assets/brand/logo.svg" width="128" alt="NATS Studio logo" />
 
 # NATS Studio
 
@@ -11,13 +11,9 @@
 ![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-informational)
 ![Built with Tauri](https://img.shields.io/badge/built%20with-Tauri%20v2%20%2B%20Rust%20%2B%20React-24C8A0)
 
-### [🌐 Website](https://himanshu-systems.github.io/nats-studio/) · [⬇️ Download](https://github.com/himanshu-systems/nats-studio/releases/latest)
+### [🌐 Website](https://nats.studio) · [⬇️ Download](https://github.com/himanshu-systems/nats-studio/releases/latest) · [🎬 Video (MP4)](docs/media/demo.mp4)
 
-<a href="https://www.youtube.com/watch?v=GK0JdRYYx60" title="Watch the NATS Studio demo">
-  <img src="https://img.youtube.com/vi/GK0JdRYYx60/maxresdefault.jpg" width="820" alt="Watch the NATS Studio demo on YouTube" />
-</a>
-
-<sub>▶︎ Watch the demo</sub>
+<img src="docs/media/demo.webp" width="900" alt="Tour of NATS Studio: live server metrics, permissions, streams, tailing subjects, publishing, consumers, key-value, a read-only connection and the light theme" />
 
 </div>
 
@@ -31,49 +27,66 @@ It’s built with **Rust + Tauri v2** (small, secure, no Electron) and **React +
 
 ## Features
 
-**Connections**
-- Manage multiple connection profiles, including user/password and token. Credentials are stored in the OS keychain.
-- Each connection is isolated. Every workspace is linked to the active connection, and the state is saved as you switch tabs.
-
-**Overview**
-- The dashboard features server identity, JetStream status, live round-trip latency, health checks, graphs of stored/processed data, a streams↔subjects map, and a table of connected clients.
+**Connections and overview**
+- Saved connection profiles with user/password, token, NKey or a `.creds` file, with TLS and mTLS. Secrets stay in the OS keychain.
+- Set a connection to **read-only** or **write-only** to guard against mistakes. Your server's permissions remain the real limit.
+- The overview shows who you are logged in as and what you may publish and subscribe to, with a live test against the server, plus server health and JetStream usage.
 
 **Messages**
-- **Live Tail** allows you to subscribe to subjects and watch messages stream in real-time, with filtering for each subscription.
-- **Publisher** offers templates with `{{uuid}}`, `{{seq}}`, and `{{timestamp}}` variables, JSON validation and formatting, hex/base64 bodies, headers, and burst mode.
-- **Request-Reply** console.
-- **Message Browser** lets you page through stored JetStream messages and inspect them.
-- **Consumer Lab** enables you to pull-fetch a batch and debug ack/nak/term interactively.
-- **Dead Letters** provides a live monitor for poison messages.
-- **Multi-format payload viewer** supports JSON (pretty), Text, Hex dump, **Protobuf** (schema-less field decode), **MessagePack**, and Base64.
+- **Live Tail** subscribes with wildcards and queue groups, with filtering, pause, export and manual replies to requests.
+- **Publisher** offers templates with `{{uuid}}`, `{{seq}}` and `{{timestamp}}` variables, JSON validation, headers and burst mode.
+- **Request-Reply** console and **Saved Requests** you can fire again.
+- **Message Browser** pages through stored JetStream messages.
+- **Consumer Lab** fetches a batch so you can ack, nak or term each message.
+- **Dead Letters** lists messages that consumers gave up on.
+- **Sessions** records live traffic to a file and replays it at up to 5× speed.
+- **Payload viewer** reads JSON, text, hex, Base64, MessagePack and Protobuf without a schema.
 
 **JetStream**
-- **Streams** lets you create, edit, delete, and purge streams (all, by subject, keep-N, up-to-seq) with inline help for every option.
-- **Consumers** allow you to create durable pull consumers and check their config, pending, and ack state.
-- **Key-Value** supports creating buckets and getting, putting, or deleting keys.
-- **Object Store** enables creating buckets and listing, downloading, uploading, or deleting objects.
+- **Streams**: create, edit, delete and purge (all, by subject, keep-N, up to a sequence).
+- **Consumers**: durable pull and push consumers, replay from a sequence or time, pending and ack state.
+- **Key-Value**: create buckets and get, put or delete keys.
+- **Object Store**: create buckets and upload, download or delete objects.
 
 **Monitoring**
-- **Metrics** gives you a live throughput dashboard (msgs & bytes/sec) from the server monitoring endpoint.
-- **Services** include NATS micro-service discovery via `$SRV.PING`.
+- **Metrics**: live message and byte rates, clients and server health from the monitoring endpoint.
+- **Services**: NATS micro-service discovery via `$SRV.PING`.
 
 **Polish**
-- Offers light and dark themes that match the NATS brand.
-- Features searchable dropdowns, tooltips, smooth charts, and keyboard-friendly controls.
+- Light and dark themes that match the NATS brand.
+- Searchable dropdowns, tooltips, smooth charts and keyboard-friendly controls.
 
-<!-- ## Screenshots — drop real PNGs into docs/media/, then uncomment:
+## Screenshots
 
-| Overview | Live Tail | JetStream Streams |
-| --- | --- | --- |
-| ![overview](docs/media/overview.png) | ![live-tail](docs/media/live-tail.png) | ![streams](docs/media/streams.png) |
--->
+| Overview | Live Tail |
+| --- | --- |
+| <a href="website/assets/shots/overview-dark-2720.webp"><img src="website/assets/shots/overview-dark-1360.webp" alt="Overview" /></a> | <a href="website/assets/shots/livetail-dark-2720.webp"><img src="website/assets/shots/livetail-dark-1360.webp" alt="Live Tail" /></a> |
+
+| Streams | Metrics |
+| --- | --- |
+| <a href="website/assets/shots/streams-dark-2720.webp"><img src="website/assets/shots/streams-dark-1360.webp" alt="Streams" /></a> | <a href="website/assets/shots/metrics-dark-2720.webp"><img src="website/assets/shots/metrics-dark-1360.webp" alt="Metrics" /></a> |
+
+| Publisher | Read-only connection |
+| --- | --- |
+| <a href="website/assets/shots/publisher-dark-2720.webp"><img src="website/assets/shots/publisher-dark-1360.webp" alt="Publisher" /></a> | <a href="website/assets/shots/readonly-publisher-dark-2720.webp"><img src="website/assets/shots/readonly-publisher-dark-1360.webp" alt="Read-only connection" /></a> |
 
 ## Install
 
 ### Download (recommended)
-Download the latest installer for your OS from the [**Releases**](https://github.com/himanshu-systems/nats-studio/releases) page.
+Get the latest installer from the [**Releases**](https://github.com/himanshu-systems/nats-studio/releases/latest) page, or let [nats.studio](https://nats.studio) suggest the right one for your computer.
 
-> Binaries are not yet code-signed, so Windows SmartScreen or macOS Gatekeeper might warn you on first launch. (More info → Run anyway or right-click → Open). Signing is planned for the future.
+| System | Processor | File |
+| --- | --- | --- |
+| Windows | x64 | `x64-setup.exe` or `.msi` |
+| macOS | Apple Silicon | `aarch64.dmg` |
+| macOS | Intel | `x64.dmg` |
+| Linux | x64 | `.AppImage`, `.deb` or `.rpm` |
+
+There is no ARM build for Windows or Linux yet.
+
+The builds are not code-signed yet, so your computer may warn you on first launch:
+- **Windows:** choose **More info**, then **Run anyway**.
+- **macOS:** open the app once, then go to **System Settings → Privacy & Security** and choose **Open Anyway**. If macOS says the app is damaged, run `xattr -cr "/Applications/NATS Studio.app"`.
 
 ### Build from source
 Prerequisites: [Rust](https://rustup.rs), [Node 20+](https://nodejs.org), [pnpm](https://pnpm.io), and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your OS (WebView2 for Windows, `webkit2gtk` for Linux).
@@ -100,6 +113,7 @@ This is a layered Rust workspace that inverts dependencies (18 crates): typed wi
 
 Recently shipped:
 
+- ✅ Read-only and write-only access per connection
 - ✅ Push & pull JetStream consumers, with replay from a specific sequence or timestamp
 - ✅ Manual reply panel in Live Tail — respond to requests by hand, including service-style error replies
 - ✅ Saved Requests: reusable Publish / Request-Reply templates with variables

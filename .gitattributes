@@ -17,6 +17,8 @@ Cargo.lock  text eol=lf
 
 # Binary assets (never normalize)
 *.png   binary
+*.webp  binary
+*.mp4   binary
 *.jpg   binary
 *.jpeg  binary
 *.gif   binary
