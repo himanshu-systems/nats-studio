@@ -8,6 +8,7 @@ import type {
   ConnectionStatusDto,
   ConnectionSummary,
   ConnzDto,
+  ConnzRequest,
   ConsumerInfoDto,
   CreateConsumerRequest,
   CreateStreamRequest,
@@ -24,6 +25,8 @@ import type {
   GetStreamRequest,
   HealthStatus,
   IpcError,
+  JsAccountInfoDto,
+  JsAccountInfoRequest,
   KvCreateBucketRequest,
   KvDeleteRequest,
   KvGetRequest,
@@ -46,7 +49,6 @@ import type {
   ListStreamsRequest,
   ListStreamsResponse,
   MessageView,
-  ConnzRequest,
   MonitorRequest,
   ObjectCreateBucketRequest,
   ObjectInfoDto,
@@ -59,11 +61,16 @@ import type {
   RequestRequest,
   SavedRequestDto,
   SavedRequestInput,
+  SessionIdentityDto,
   Settings,
   StreamInfoDto,
-  SubStreamEvent,
+  StreamSubjectsRequest,
+  StreamSubjectsResponse,
   SubscribeRequest,
   SubscriptionHandle,
+  SubStreamEvent,
+  UpdateConsumerRequest,
+  UpdateStreamRequest,
   VarzDto,
 } from "./generated/types";
 
@@ -137,6 +144,9 @@ export const ipc = {
     getStatus: (connectionId: string) =>
       call<ConnectionStatusDto | null>("connection_get_status", { connectionId }),
     ping: (connectionId: string) => call<number>("connection_ping", { connectionId }),
+    /** Who the server says this connection is, and what its permissions allow. */
+    identity: (connectionId: string) =>
+      call<SessionIdentityDto>("connection_identity", { connectionId }),
   },
   savedRequests: {
     list: () => call<ListSavedRequestsResponse>("saved_requests_list"),
@@ -175,6 +185,9 @@ export const ipc = {
       call<ListStreamsResponse>("js_list_streams", req),
     getStream: (req: GetStreamRequest) => call<StreamInfoDto>("js_get_stream", req),
     createStream: (req: CreateStreamRequest) => call<StreamInfoDto>("js_create_stream", req),
+    updateStream: (req: UpdateStreamRequest) => call<StreamInfoDto>("js_update_stream", req),
+    streamSubjects: (req: StreamSubjectsRequest) =>
+      call<StreamSubjectsResponse>("js_stream_subjects", req),
     deleteStream: (req: DeleteStreamRequest) => call<void>("js_delete_stream", req),
     purgeStream: (req: PurgeStreamRequest) =>
       call<PurgeStreamResponse>("js_purge_stream", req),
@@ -182,6 +195,8 @@ export const ipc = {
       call<ListConsumersResponse>("js_list_consumers", req),
     createConsumer: (req: CreateConsumerRequest) =>
       call<ConsumerInfoDto>("js_create_consumer", req),
+    updateConsumer: (req: UpdateConsumerRequest) =>
+      call<ConsumerInfoDto>("js_update_consumer", req),
     deleteConsumer: (req: DeleteConsumerRequest) => call<void>("js_delete_consumer", req),
     fetchMessages: (req: FetchMessagesRequest) =>
       call<FetchMessagesResponse>("js_fetch_messages", req),
@@ -195,6 +210,7 @@ export const ipc = {
     getMessages: (req: GetMessagesRequest) =>
       call<GetMessagesResponse>("js_get_messages", req),
     deleteMessage: (req: DeleteMessageRequest) => call<void>("js_delete_message", req),
+    accountInfo: (req: JsAccountInfoRequest) => call<JsAccountInfoDto>("js_account_info", req),
     listObjectBuckets: (req: ListObjectBucketsRequest) =>
       call<ListObjectBucketsResponse>("js_list_object_buckets", req),
     listObjects: (req: ListObjectsRequest) =>
