@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ipc } from "@bindings";
 import type { KvEntryDto } from "@bindings";
 import { LIST_REFETCH_MS } from "../../lib/liveEvents";
+import { useAccess } from "../../lib/access";
 import { RequireConnection } from "../../components/RequireConnection";
 import { SplitPane } from "../../components/SplitPane";
 import { Badge, Button, EmptyState, Panel, SectionLabel, cx } from "../../components/ui";
@@ -164,6 +165,7 @@ function CreateKvBucketForm({
   onCreated: (bucket: string) => void;
 }): JSX.Element {
   const qc = useQueryClient();
+  const { writeBlocked } = useAccess(connId);
   const [bucket, setBucket] = useState("");
   const [history, setHistory] = useState("1");
   const [ttlSec, setTtlSec] = useState("");
@@ -242,7 +244,8 @@ function CreateKvBucketForm({
         icon="plus"
         className="w-full"
         onClick={() => create.mutate()}
-        disabled={!canSubmit}
+        disabled={!canSubmit || !!writeBlocked}
+        title={writeBlocked}
       >
         {create.isPending ? "Creating…" : "Create bucket"}
       </Button>
@@ -264,12 +267,14 @@ function KeyDetail({
 }): JSX.Element {
   const qc = useQueryClient();
   const confirm = useConfirm();
+  const { readBlocked, writeBlocked } = useAccess(connId);
   const entry = useQuery({
+    enabled: !readBlocked,
     queryKey: entryKey(connId, bucket, keyName),
     queryFn: () => ipc.jetstream.kvGet({ connectionId: connId, bucket, key: keyName }),
   });
 
-  const dto: KvEntryDto | null = entry.data?.entry ?? null;
+  const dto: KvEntryDto | null = (!readBlocked && entry.data?.entry) || null;
 
   const [draft, setDraft] = useState("");
   // True when the stored value isn't UTF-8: we then edit/save base64 verbatim.
@@ -320,6 +325,8 @@ function KeyDetail({
           variant="danger"
           icon="trash"
           className="shrink-0"
+          disabled={!!writeBlocked}
+          title={writeBlocked}
           onClick={() => {
             void confirm({
               title: `Delete key "${keyName}"?`,
@@ -346,7 +353,8 @@ function KeyDetail({
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
         spellCheck={false}
-        placeholder="(empty)"
+        placeholder={readBlocked ? "Value hidden: this connection is write-only. Use “Put key” to write one." : "(empty)"}
+        readOnly={!!writeBlocked || !!readBlocked}
       />
       <p className="text-[11px] text-muted">
         {binary
@@ -359,7 +367,8 @@ function KeyDetail({
           size="sm"
           icon="check"
           onClick={() => save.mutate()}
-          disabled={save.isPending}
+          disabled={save.isPending || !!writeBlocked || !!readBlocked}
+          title={writeBlocked ?? readBlocked}
         >
           {save.isPending ? "Saving…" : "Save"}
         </Button>
@@ -369,7 +378,8 @@ function KeyDetail({
           icon="replay"
           iconClassName={entry.isFetching ? "animate-spin" : undefined}
           onClick={() => void entry.refetch()}
-          disabled={entry.isFetching}
+          disabled={entry.isFetching || !!readBlocked}
+          title={readBlocked}
         >
           {entry.isFetching ? "Reloading…" : "Reload"}
         </Button>
@@ -392,6 +402,7 @@ function NewKeyForm({
   const qc = useQueryClient();
   const [key, setKey] = useState("");
   const [value, setValue] = useState("");
+  const { writeBlocked } = useAccess(connId);
 
   const create = useMutation({
     mutationFn: () =>
@@ -437,7 +448,8 @@ function NewKeyForm({
         icon="plus"
         className="w-full"
         onClick={() => create.mutate()}
-        disabled={!canSubmit}
+        disabled={!canSubmit || !!writeBlocked}
+        title={writeBlocked}
       >
         {create.isPending ? "Saving…" : "Put key"}
       </Button>

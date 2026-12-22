@@ -36,6 +36,7 @@ pub enum EventPayload {
     LogEmitted(LogRecordDto),
     TaskProgress(TaskProgressDto),
     Notification(NotificationDto),
+    PermissionViolation(PermissionViolationDto),
 }
 
 #[typeshare]
@@ -131,4 +132,32 @@ pub struct NotificationDto {
     pub title: String,
     pub body: Option<String>,
     pub ts: String,
+}
+
+/// What the server refused, as named in its `Permissions Violation` error.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PermissionOperation {
+    /// `Publish to "<subject>"`.
+    Publish,
+    /// `Subscription to "<subject>"` (optionally `using queue "<q>"`).
+    Subscribe,
+    /// `Publish with Reply of "<subject>"`: a reserved reply subject.
+    PublishReply,
+}
+
+/// The server refused an operation on a live connection (ADR-0023 §2.3). The
+/// connection stays open; only this operation failed.
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PermissionViolationDto {
+    pub connection_id: String,
+    pub operation: PermissionOperation,
+    pub subject: String,
+    pub queue: Option<String>,
+    /// True when a running call was failed by this violation (its error already
+    /// names the subject); false when nothing in flight matched it.
+    pub attributed: bool,
 }

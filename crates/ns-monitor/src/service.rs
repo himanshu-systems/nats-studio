@@ -2,7 +2,7 @@
 //! endpoint. GETs `{base}/varz` and `{base}/connz` and maps the (snake_case)
 //! server JSON into the camelCase `ns-types` DTOs.
 
-use ns_types::{ConnInfoDto, ConnzDto, VarzDto};
+use ns_types::{ConnInfoDto, ConnzDto, VarzDto, VarzJetStreamDto};
 use serde::Deserialize;
 
 use crate::error::MonitorError;
@@ -66,33 +66,101 @@ impl MonitorService {
 struct VarzWire {
     server_name: String,
     version: String,
+    start: String,
+    now: String,
     connections: u32,
+    total_connections: u64,
+    max_connections: u64,
+    routes: u32,
+    leafnodes: u32,
     in_msgs: u64,
     out_msgs: u64,
     in_bytes: u64,
     out_bytes: u64,
+    // Option (no default value): absent on servers that predate them, and
+    // that must stay distinguishable from "zero client traffic".
+    in_client_msgs: Option<u64>,
+    out_client_msgs: Option<u64>,
+    in_client_bytes: Option<u64>,
+    out_client_bytes: Option<u64>,
     slow_consumers: u64,
     subscriptions: u64,
     uptime: String,
     cpu: f64,
     mem: u64,
+    cores: u32,
+    jetstream: Option<VarzJsWire>,
+}
+
+/// `/varz` → `jetstream`. With JetStream disabled the server sends `{}`
+/// (no `config`), which maps to `None`.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct VarzJsWire {
+    config: Option<VarzJsConfigWire>,
+    stats: VarzJsStatsWire,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct VarzJsConfigWire {
+    max_memory: i64,
+    max_storage: i64,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct VarzJsStatsWire {
+    memory: u64,
+    storage: u64,
+    api: VarzJsApiWire,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct VarzJsApiWire {
+    total: u64,
+    errors: u64,
 }
 
 impl From<VarzWire> for VarzDto {
     fn from(w: VarzWire) -> Self {
+        let jetstream = w.jetstream.and_then(|js| {
+            js.config.map(|cfg| VarzJetStreamDto {
+                memory: js.stats.memory,
+                storage: js.stats.storage,
+                // A negative limit means "unset"; report it as 0 (no limit).
+                max_memory: u64::try_from(cfg.max_memory).unwrap_or(0),
+                max_storage: u64::try_from(cfg.max_storage).unwrap_or(0),
+                api_total: js.stats.api.total,
+                api_errors: js.stats.api.errors,
+            })
+        });
         VarzDto {
             server_name: w.server_name,
             version: w.version,
+            start: w.start,
+            now: w.now,
             connections: w.connections,
+            total_connections: w.total_connections,
+            max_connections: w.max_connections,
+            routes: w.routes,
+            leafnodes: w.leafnodes,
             in_msgs: w.in_msgs,
             out_msgs: w.out_msgs,
             in_bytes: w.in_bytes,
             out_bytes: w.out_bytes,
+            in_client_msgs: w.in_client_msgs,
+            out_client_msgs: w.out_client_msgs,
+            in_client_bytes: w.in_client_bytes,
+            out_client_bytes: w.out_client_bytes,
             slow_consumers: w.slow_consumers,
             subscriptions: w.subscriptions,
             uptime: w.uptime,
             cpu: w.cpu,
             mem: w.mem,
+            cores: w.cores,
+            jetstream,
         }
     }
 }
@@ -100,6 +168,7 @@ impl From<VarzWire> for VarzDto {
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 struct ConnzWire {
+    now: String,
     num_connections: u32,
     total: u32,
     connections: Vec<ConnInfoWire>,
@@ -108,6 +177,7 @@ struct ConnzWire {
 impl From<ConnzWire> for ConnzDto {
     fn from(w: ConnzWire) -> Self {
         ConnzDto {
+            now: w.now,
             num_connections: w.num_connections,
             total: w.total,
             connections: w.connections.into_iter().map(Into::into).collect(),
@@ -208,8 +278,72 @@ mod tests {
     }
 
     #[test]
+    fn varz_rate_inputs_client_counters_and_jetstream_map_through() {
+        // Trimmed from a real nats-server 2.15.3 `/varz` (single node, JS on).
+        let json = r#"{
+            "server_name": "nats-studio-dev", "version": "2.15.3",
+            "jetstream": {
+                "config": {"max_memory": 268435456, "max_storage": 2147483648, "store_dir": "/data"},
+                "stats": {"memory": 0, "storage": 300476, "accounts": 1,
+                          "api": {"level": 5, "total": 885, "errors": 12}}
+            },
+            "start": "2026-12-09T15:42:02.573815798Z",
+            "now": "2026-12-09T16:42:15.79514225Z",
+            "uptime": "1h0m13s", "mem": 22458368, "cores": 12, "gomaxprocs": 12, "cpu": 14,
+            "connections": 5, "total_connections": 55, "max_connections": 1000,
+            "routes": 0, "leafnodes": 0,
+            "in_msgs": 20009, "in_bytes": 114926,
+            "in_client_msgs": 20009, "in_client_bytes": 114926,
+            "out_msgs": 23431, "out_bytes": 1388350,
+            "out_client_msgs": 23431, "out_client_bytes": 1388350,
+            "slow_consumers": 0, "subscriptions": 96
+        }"#;
+        let dto: VarzDto = serde_json::from_str::<VarzWire>(json).unwrap().into();
+        assert_eq!(dto.start, "2026-12-09T15:42:02.573815798Z");
+        assert_eq!(dto.now, "2026-12-09T16:42:15.79514225Z");
+        assert_eq!(dto.cores, 12);
+        assert!((dto.cpu - 14.0).abs() < f64::EPSILON);
+        assert_eq!(dto.mem, 22_458_368);
+        assert_eq!(dto.total_connections, 55);
+        assert_eq!(dto.max_connections, 1000);
+        assert_eq!(dto.in_client_msgs, Some(20009));
+        assert_eq!(dto.out_client_bytes, Some(1_388_350));
+        let js = dto.jetstream.expect("jetstream enabled");
+        assert_eq!(js.storage, 300_476);
+        assert_eq!(js.max_storage, 2_147_483_648);
+        assert_eq!(js.max_memory, 268_435_456);
+        assert_eq!(js.api_total, 885);
+        assert_eq!(js.api_errors, 12);
+    }
+
+    #[test]
+    fn varz_cluster_node_keeps_route_traffic_out_of_client_counters() {
+        // Real cluster node: `in_msgs` includes route traffic, `in_client_msgs`
+        // does not — the two must not be conflated.
+        let json = r#"{"server_name":"n1","routes":8,"connections":0,
+            "in_msgs":3084,"in_client_msgs":16,"out_msgs":3082,"out_client_msgs":16,
+            "jetstream":{}}"#;
+        let dto: VarzDto = serde_json::from_str::<VarzWire>(json).unwrap().into();
+        assert_eq!(dto.routes, 8);
+        assert_eq!(dto.in_msgs, 3084);
+        assert_eq!(dto.in_client_msgs, Some(16));
+        // `"jetstream": {}` (no config) means JetStream is off on this node.
+        assert!(dto.jetstream.is_none());
+    }
+
+    #[test]
+    fn varz_without_client_counters_reports_none_not_zero() {
+        let json = r#"{"in_msgs": 10, "out_msgs": 20}"#;
+        let dto: VarzDto = serde_json::from_str::<VarzWire>(json).unwrap().into();
+        assert_eq!(dto.in_client_msgs, None);
+        assert_eq!(dto.out_client_bytes, None);
+        assert!(dto.jetstream.is_none());
+    }
+
+    #[test]
     fn connz_json_maps_to_dto() {
         let json = r#"{
+            "now": "2026-12-09T16:42:15.802251309Z",
             "num_connections": 1,
             "total": 1,
             "connections": [
@@ -231,6 +365,7 @@ mod tests {
             ]
         }"#;
         let dto: ConnzDto = serde_json::from_str::<ConnzWire>(json).unwrap().into();
+        assert_eq!(dto.now, "2026-12-09T16:42:15.802251309Z");
         assert_eq!(dto.num_connections, 1);
         assert_eq!(dto.total, 1);
         assert_eq!(dto.connections.len(), 1);

@@ -29,3 +29,9 @@ graphify-out/
 
 # Local (machine-specific) dev launcher
 /dev.ps1
+
+# NATS cluster access (deploy/nats/access/access.sh): generated config, the
+# user list and the secrets themselves never go to git.
+/deploy/nats/access/users.conf
+/deploy/nats/access/users.tsv
+/deploy/access-secrets/
