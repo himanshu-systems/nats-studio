@@ -8,6 +8,7 @@
 //! docs/architecture/dependency-graph.md (the port-injection pattern).
 #![forbid(unsafe_code)]
 
+mod client_event;
 mod clock;
 mod config;
 mod error;
@@ -18,7 +19,9 @@ mod message;
 mod ports;
 mod redact;
 mod runtime;
+mod subject;
 
+pub use client_event::{ClientEvent, PermissionViolation};
 pub use clock::{Clock, SystemClock};
 pub use config::default_settings;
 pub use error::{CoreError, DomainError};
@@ -32,5 +35,6 @@ pub use ports::{
 };
 pub use redact::{Redacted, SecretString};
 pub use runtime::{CancellationRegistry, TaskRegistry};
+pub use subject::{subject_matches, SubjectPermission};
 
 pub use ns_types::ErrorCode;

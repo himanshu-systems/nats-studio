@@ -8,12 +8,14 @@ import {
   type SavedRequestDto,
   type SavedRequestInput,
 } from "@bindings";
+import { useAccess } from "../../lib/access";
 import { RequireConnection } from "../../components/RequireConnection";
 import { Badge, Button, EmptyState, Panel, SectionLabel } from "../../components/ui";
 import { Select } from "../../components/Select";
 import { ErrorNote } from "../../components/ErrorNote";
 import { useConfirm } from "../../components/ConfirmDialog";
-import { errorMessage, headersToRaw, MessageMeta, parseHeaders, PayloadView } from "./message";
+import { errorMessage, headersToRaw, MessageMeta, parseHeaders, PayloadView, PUBLISH_CONFIRM_MS } from "./message";
+import { buildMessage, DEFAULT_DRAFT, messageValues } from "./publishDraft";
 
 const SAVED_REQUESTS_KEY = ["savedRequests"] as const;
 
@@ -24,6 +26,7 @@ export function SavedRequestsView(): JSX.Element {
 function SavedRequests({ connId }: { connId: string }): JSX.Element {
   const qc = useQueryClient();
   const confirm = useConfirm();
+  const { writeBlocked } = useAccess(connId);
   const list = useQuery({ queryKey: SAVED_REQUESTS_KEY, queryFn: () => ipc.savedRequests.list() });
   const [creating, setCreating] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -71,6 +74,21 @@ function SavedRequests({ connId }: { connId: string }): JSX.Element {
           timeoutMs: r.timeoutMs,
         });
         setReplies((prev) => ({ ...prev, [r.id]: view }));
+      } else if (r.format) {
+        // Saved from the Publisher: send what it would send as message 1,
+        // placeholders filled in and the body encoded in its format.
+        const m = buildMessage(
+          { ...DEFAULT_DRAFT, subject: r.subject, body: r.payload, headers: headersToRaw(r.headers), format: r.format },
+          messageValues([], 1),
+        );
+        await ipc.pubsub.publish({
+          connectionId: connId,
+          subject: m.subject,
+          payload: m.payload,
+          encoding: m.encoding,
+          headers: m.headers,
+          confirmMs: PUBLISH_CONFIRM_MS,
+        });
       } else {
         await ipc.pubsub.publish({
           connectionId: connId,
@@ -78,6 +96,7 @@ function SavedRequests({ connId }: { connId: string }): JSX.Element {
           payload: r.payload,
           encoding: r.encoding,
           headers: r.headers,
+          confirmMs: PUBLISH_CONFIRM_MS,
         });
       }
     } catch (e) {
@@ -150,6 +169,7 @@ function SavedRequests({ connId }: { connId: string }): JSX.Element {
                 key={r.id}
                 request={r}
                 firing={firingId === r.id}
+                writeBlocked={writeBlocked}
                 reply={replies[r.id] ?? null}
                 fireError={fireErrors[r.id]}
                 onFire={() => void fire(r)}
@@ -177,6 +197,7 @@ function SavedRequests({ connId }: { connId: string }): JSX.Element {
 function SavedRequestCard({
   request,
   firing,
+  writeBlocked,
   reply,
   fireError,
   onFire,
@@ -185,6 +206,7 @@ function SavedRequestCard({
 }: {
   request: SavedRequestDto;
   firing: boolean;
+  writeBlocked?: string;
   reply: MessageView | null;
   fireError: unknown;
   onFire: () => void;
@@ -204,7 +226,7 @@ function SavedRequestCard({
             <div className="truncate font-mono text-xs text-muted">{request.subject}</div>
           </div>
           <div className="flex shrink-0 gap-1.5">
-            <Button size="sm" icon={isRequest ? "swap" : "send"} onClick={onFire} disabled={firing}>
+            <Button size="sm" icon={isRequest ? "swap" : "send"} onClick={onFire} disabled={firing || !!writeBlocked} title={writeBlocked}>
               {firing ? "Firing…" : "Fire"}
             </Button>
             <Button size="sm" variant="ghost" icon="pencil" onClick={onEdit} aria-label="Edit template" />

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ipc, PayloadEncoding, type MessageView } from "@bindings";
+import { useAccess } from "../../lib/access";
 import { RequireConnection } from "../../components/RequireConnection";
 import { SplitPane } from "../../components/SplitPane";
 import { Button, Badge, EmptyState, cx } from "../../components/ui";
@@ -53,6 +54,7 @@ export function SessionRecorderView(): JSX.Element {
 
 function SessionRecorder({ connId }: { connId: string }): JSX.Element {
   const confirm = useConfirm();
+  const { readBlocked, writeBlocked } = useAccess(connId);
 
   // --- recording -----------------------------------------------------------
   const [subject, setSubject] = useState("events.>");
@@ -307,7 +309,7 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
             disabled={recording}
           />
           {!recording ? (
-            <Button type="submit" icon="signal" disabled={subject.trim() === "" || starting || justStopped}>
+            <Button type="submit" icon="signal" disabled={subject.trim() === "" || starting || justStopped || !!readBlocked} title={readBlocked}>
               {starting ? "Starting…" : "Start recording"}
             </Button>
           ) : (
@@ -376,7 +378,8 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
                   size="sm"
                   icon="signal"
                   onClick={() => void play()}
-                  disabled={filtered.length === 0 || recording}
+                  disabled={filtered.length === 0 || recording || !!writeBlocked}
+                  title={writeBlocked}
                 >
                   Play
                 </Button>
@@ -443,7 +446,8 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
                       size="sm"
                       icon="replay"
                       onClick={() => republishOne(current.message)}
-                      disabled={recording}
+                      disabled={recording || !!writeBlocked}
+                      title={writeBlocked}
                     >
                       Republish
                     </Button>

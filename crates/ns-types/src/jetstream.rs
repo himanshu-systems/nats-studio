@@ -119,6 +119,18 @@ pub struct CreateStreamRequest {
     pub config: StreamConfigDto,
 }
 
+/// Change an existing stream. The adapter overlays these fields onto the
+/// stream's live config, so settings Studio does not model (sources, mirror,
+/// metadata, deny-delete, ...) are kept. The service rejects the changes the
+/// server never allows: name, storage, and retention to or from `workQueue`.
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateStreamRequest {
+    pub connection_id: String,
+    pub config: StreamConfigDto,
+}
+
 #[typeshare]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -175,6 +187,24 @@ pub struct ConsumerInfoDto {
     pub num_waiting: U64,
     pub ack_floor_stream_seq: U64,
     pub delivered_stream_seq: U64,
+    /// Push consumers only: the queue group delivering to `deliver_subject`.
+    #[serde(default)]
+    pub deliver_group: Option<String>,
+    /// Max delivery attempts; `None` = unlimited.
+    #[serde(default)]
+    pub max_deliver: Option<U64>,
+    /// Redelivery wait in whole seconds; `None` = not reported.
+    #[serde(default)]
+    pub ack_wait_seconds: Option<U64>,
+    /// Max unacknowledged messages in flight; `None` = unlimited.
+    #[serde(default)]
+    pub max_ack_pending: Option<U64>,
+    /// Starting sequence for `byStartSequence` (immutable after creation).
+    #[serde(default)]
+    pub opt_start_seq: Option<U64>,
+    /// Starting time (RFC 3339) for `byStartTime` (immutable after creation).
+    #[serde(default)]
+    pub opt_start_time: Option<String>,
 }
 
 #[typeshare]
@@ -230,12 +260,28 @@ pub struct ConsumerConfigDto {
     pub max_deliver: Option<U64>,
     /// Redelivery wait, in seconds. `None` / `0` = server default.
     pub ack_wait_seconds: Option<U64>,
+    /// Max unacknowledged messages in flight. `None` = server default (1000).
+    #[serde(default)]
+    pub max_ack_pending: Option<U64>,
 }
 
 #[typeshare]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateConsumerRequest {
+    pub connection_id: String,
+    pub stream_name: String,
+    pub config: ConsumerConfigDto,
+}
+
+/// Change an existing durable consumer. Only the mutable fields take effect;
+/// the service rejects changes to `ackPolicy`, `deliverPolicy`, the start
+/// position and pull <-> push, which the server never allows. Fails if the
+/// consumer does not exist (it is never created by an update).
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateConsumerRequest {
     pub connection_id: String,
     pub stream_name: String,
     pub config: ConsumerConfigDto,
@@ -323,4 +369,78 @@ pub struct FetchMessagesRequest {
 #[serde(rename_all = "camelCase")]
 pub struct FetchMessagesResponse {
     pub messages: Vec<FetchedMessageDto>,
+    /// Why the batch ended early, as the server reported it (e.g. max ack
+    /// pending reached). `None` when it ended normally (full batch, or no
+    /// more messages before the wait expired).
+    #[serde(default)]
+    pub stopped_reason: Option<String>,
+}
+
+// --- Stream subjects -------------------------------------------------------
+
+/// The concrete subjects a stream holds messages on, for subject suggestions.
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StreamSubjectsRequest {
+    pub connection_id: String,
+    pub stream: String,
+    /// Subject filter (wildcards allowed); `None` = every subject (`>`).
+    pub filter: Option<String>,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubjectCountDto {
+    pub subject: String,
+    /// Messages currently stored on this subject.
+    pub messages: U64,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StreamSubjectsResponse {
+    /// Most messages first.
+    pub subjects: Vec<SubjectCountDto>,
+    /// `true` when the stream has more subjects than were returned.
+    pub truncated: bool,
+}
+
+// --- Account info / capabilities -------------------------------------------
+
+/// The account's JetStream usage, limits and API level, from `$JS.API.INFO`.
+///
+/// `api_level` is the server's JetStream API level (ADR-44): 0 for servers
+/// before 2.11 (which don't report one), 1 for 2.11, 2 for 2.12, and higher for
+/// later lines. The UI gates newer JetStream fields and actions on it, because
+/// since 2.12 the server rejects request fields it doesn't understand.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JsAccountInfoDto {
+    pub api_level: u32,
+    /// JetStream domain, if the server runs in one.
+    pub domain: Option<String>,
+    /// Bytes of memory / file storage in use.
+    pub memory: U64,
+    pub storage: U64,
+    pub streams: u32,
+    pub consumers: u32,
+    /// Account limits; `None` means unlimited.
+    pub max_memory: Option<U64>,
+    pub max_storage: Option<U64>,
+    pub max_streams: Option<u32>,
+    pub max_consumers: Option<u32>,
+    /// JetStream API requests from this account, and how many failed.
+    pub api_total: U64,
+    pub api_errors: U64,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JsAccountInfoRequest {
+    pub connection_id: String,
 }
