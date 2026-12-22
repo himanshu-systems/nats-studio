@@ -59,13 +59,63 @@ jobs:
       - name: clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
+  # Hosted macOS runners are scarce: a macOS job often waits ~20 min and is then
+  # cancelled without starting ("not acquired by Runner ... capacity
+  # constraints"). So a PR builds on macOS only when it touches the Rust / Tauri
+  # side, which is where macOS-specific breakage comes from. Frontend-only PRs
+  # still build on Linux and Windows (Windows also catches case-insensitive
+  # file-name clashes). Pushes to main always build on all three, and
+  # release.yml builds macOS for every tag.
+  platforms:
+    name: Pick build platforms
+    runs-on: ubuntu-latest
+    outputs:
+      os: ${{ steps.pick.outputs.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # A PR checks out a merge commit: HEAD^1 is the base branch, so
+          # `git diff HEAD^1 HEAD` is exactly what the PR changes.
+          fetch-depth: 2
+      - id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          all='["ubuntu-latest","windows-latest","macos-latest"]'
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "os=$all" >> "$GITHUB_OUTPUT"
+            echo "Not a pull request: building on Linux, Windows and macOS." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # Rust sources, Cargo / toolchain config, the Tauri app, and this workflow.
+          rust=$(git diff --name-only HEAD^1 HEAD | grep -E \
+            '\.rs$|^(Cargo\.(toml|lock)|rust-toolchain\.toml)$|^(\.cargo|crates|tools|apps/desktop/src-tauri)/|^\.github/workflows/ci\.yml$' \
+            || true)
+          # Tauri's npm packages (@tauri-apps/*), in any package.json of the workspace.
+          tauri_npm=$(git diff HEAD^1 HEAD -- '*package.json' | grep -E '^[+-][^+-].*"@tauri-apps/' || true)
+
+          if [ -n "$rust$tauri_npm" ]; then
+            echo "os=$all" >> "$GITHUB_OUTPUT"
+            {
+              echo "PR touches Rust / Tauri: building on Linux, Windows and macOS."
+              echo
+              echo '```'
+              printf '%s\n' "$rust" "$tauri_npm" | sed '/^$/d' | head -50
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'os=["ubuntu-latest","windows-latest"]' >> "$GITHUB_OUTPUT"
+            echo "PR does not touch Rust / Tauri: building on Linux and Windows (macOS skipped)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   build-test:
     name: Build + test (${{ matrix.os }})
-    needs: [rust-lint, frontend]
+    needs: [rust-lint, frontend, platforms]
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(needs.platforms.outputs.os) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -110,6 +160,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: EmbarkStudios/cargo-deny-action@v2
-        with:
-          command: check
+      # Not EmbarkStudios/cargo-deny-action: it builds a Docker image on every
+      # run and pipes an unchecked `curl` into `tar`, so one bad response from
+      # GitHub fails the job. This retries, and checks what it downloaded.
+      - name: Install cargo-deny (pinned)
+        env:
+          VERSION: 0.22.2
+          SHA256: 9f831cfb5d03a5093c0810091a7bd3b5e4724a1288cbe5718d8ce8cef2590adf
+        run: |
+          file="cargo-deny-$VERSION-x86_64-unknown-linux-musl.tar.gz"
+          curl -sSfL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/$file" \
+            "https://github.com/EmbarkStudios/cargo-deny/releases/download/$VERSION/$file"
+          echo "$SHA256  $RUNNER_TEMP/$file" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$file" -C "$HOME/.cargo/bin" --strip-components=1
+      - run: cargo deny --all-features check

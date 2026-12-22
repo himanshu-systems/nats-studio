@@ -7,8 +7,12 @@
 
 mod client;
 mod error;
+mod guard;
+mod guarded_js;
 mod jetstream;
+mod violation;
 
 pub use client::{AsyncNatsClient, AsyncNatsFactory};
 pub use error::NatsError;
+pub use guarded_js::GuardedJetStream;
 pub use jetstream::AsyncJetStream;

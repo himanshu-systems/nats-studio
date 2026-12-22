@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useUiStore } from "@/lib/uiStore";
 import { useActiveConnection } from "@/lib/activeConnection";
 import { useLiveEvents } from "@/lib/liveEvents";
+import { PermissionNotices } from "@/components/PermissionNotices";
 import { findNavItem } from "@/nav";
 import { cx } from "@/components/ui";
 import { Sidebar } from "@/components/Sidebar";
@@ -107,6 +108,7 @@ export default function App(): JSX.Element {
               {renderView(id)}
             </div>
           ))}
+          <PermissionNotices />
         </main>
       </div>
     </div>
