@@ -1,3 +1,4 @@
+import { accessFor } from "../../lib/access";
 import { useState, type ReactNode } from "react";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import {
@@ -38,7 +39,9 @@ type Monitor =
   | { kind: "unreachable" }
   /** It answers, but as another server: its numbers aren't this server's. */
   | { kind: "other"; serverName: string }
-  | { kind: "ok" };
+  | { kind: "ok" }
+  /** The connection's access level doesn't allow reading it. */
+  | { kind: "blocked" };
 
 export function OverviewView(): JSX.Element {
   const { active } = useActiveConnection();
@@ -110,6 +113,7 @@ function Dashboard({ summary }: { summary: ConnectionSummary }): JSX.Element {
   const isActive = currentView === "overview" && activeId === connId;
 
   const { url, isCustom } = useMonitorUrl();
+  const { readBlocked } = accessFor(summary.authority);
   const profiles = useQuery({ queryKey: PROFILES_KEY, queryFn: () => ipc.connection.listProfiles() });
   const profile = profiles.data?.profiles.find((p) => p.id === summary.profileId);
   const identity = useIdentity(connId, true);
@@ -123,13 +127,16 @@ function Dashboard({ summary }: { summary: ConnectionSummary }): JSX.Element {
     enabled: isActive && info?.jetstream === true,
   });
   const varz = useQuery({
-    queryKey: ["monitor", "varz", url],
-    queryFn: () => ipc.monitor.varz({ baseUrl: url }),
+    queryKey: ["monitor", "varz", url, connId],
+    queryFn: () => ipc.monitor.varz({ connectionId: connId, baseUrl: url }),
     refetchInterval: 1000,
-    enabled: isActive,
+    enabled: isActive && !readBlocked,
   });
-  const v = varz.data;
-  const monitor: Monitor = varz.isError
+  // Figures fetched before the level changed are dropped with it.
+  const v = readBlocked ? undefined : varz.data;
+  const monitor: Monitor = readBlocked
+    ? { kind: "blocked" }
+    : varz.isError
     ? { kind: "unreachable" }
     : !v
       ? { kind: "checking" }
@@ -138,8 +145,8 @@ function Dashboard({ summary }: { summary: ConnectionSummary }): JSX.Element {
         : { kind: "ok" };
   const monitorOk = monitor.kind === "ok";
   const connz = useQuery({
-    queryKey: ["monitor", "connz", url],
-    queryFn: () => ipc.monitor.connz({ baseUrl: url }),
+    queryKey: ["monitor", "connz", url, connId],
+    queryFn: () => ipc.monitor.connz({ connectionId: connId, baseUrl: url }),
     refetchInterval: 1000,
     enabled: isActive && monitorOk,
   });
@@ -277,8 +284,10 @@ function Dashboard({ summary }: { summary: ConnectionSummary }): JSX.Element {
           </>
         ) : (
           <p className="text-sm text-muted">
-            {monitor.kind === "checking"
-              ? "Reading the monitoring endpoint…"
+            {monitor.kind === "blocked"
+              ? "Monitoring is off: this connection is write-only."
+              : monitor.kind === "checking"
+                ? "Reading the monitoring endpoint…"
               : "Traffic, connections and clients appear here once this server's monitoring endpoint answers. See Health above."}
           </p>
         )}
@@ -516,6 +525,12 @@ function MonitorHealth(props: {
     </Button>
   );
   switch (props.monitor.kind) {
+    case "blocked":
+      return (
+        <HealthItem tone="info" title="Monitoring is off">
+          This connection is write-only, so the server's figures aren't read.
+        </HealthItem>
+      );
     case "checking":
       return (
         <HealthItem tone="info" title="Checking the monitoring endpoint">

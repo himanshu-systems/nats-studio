@@ -4,6 +4,7 @@ import { ipc, StreamRetention } from "@bindings";
 import type { MessageView, StoredMessageDto, StreamInfoDto } from "@bindings";
 import { LIST_REFETCH_MS } from "../../lib/liveEvents";
 import { useJsTarget } from "../../lib/uiStore";
+import { useAccess } from "../../lib/access";
 import { RequireConnection } from "../../components/RequireConnection";
 import { SplitPane } from "../../components/SplitPane";
 import { Badge, Button, EmptyState, Panel, SectionLabel, cx } from "../../components/ui";
@@ -49,7 +50,7 @@ function toView(msg: StoredMessageDto): MessageView {
 }
 
 export function MessageBrowserView(): JSX.Element {
-  return <RequireConnection>{(connId) => <Browser connId={connId} />}</RequireConnection>;
+  return <RequireConnection needsRead>{(connId) => <Browser connId={connId} />}</RequireConnection>;
 }
 
 function Browser({ connId }: { connId: string }): JSX.Element {
@@ -306,6 +307,7 @@ function MessageDetail({
 }): JSX.Element {
   const qc = useQueryClient();
   const confirm = useConfirm();
+  const { writeBlocked } = useAccess(connId);
 
   const remove = useMutation({
     mutationFn: () =>
@@ -328,6 +330,8 @@ function MessageDetail({
           variant="danger"
           icon="trash"
           className="shrink-0"
+          disabled={!!writeBlocked}
+          title={writeBlocked}
           onClick={() => {
             void confirm({
               title: `Delete message #${msg.seq}?`,

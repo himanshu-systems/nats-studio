@@ -22,6 +22,12 @@ vi.mock("@bindings", async (orig) => {
   };
 });
 
+/** The connection's access level, changed per test. */
+const level = vi.hoisted(() => ({ authority: "READ_WRITE" }));
+vi.mock("../../lib/activeConnection", () => ({
+  useActiveConnection: () => ({ connections: [{ connectionId: "conn-1", authority: level.authority }] }),
+}));
+
 import { AccessTry } from "./AccessTry";
 
 const alice = {
@@ -51,7 +57,15 @@ const tries = (): HTMLElement => screen.getByRole("list", { name: "Access tries"
 describe("AccessTry", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    level.authority = "READ_WRITE";
     api.unsubscribe.mockResolvedValue(undefined);
+  });
+
+  it("doesn't offer to publish on a read-only connection", () => {
+    level.authority = "READ";
+    renderBox();
+    expect(screen.getByRole("button", { name: /Try publishing/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Try subscribing/ })).toBeEnabled();
   });
 
   it("starts on a subject the user may use, and publishes a marked empty message", async () => {

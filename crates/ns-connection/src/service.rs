@@ -26,10 +26,11 @@ use ns_types::{
     ConnectionAuth, ConnectionProfile, ConnectionProfileInput, ConnectionStatus,
     ConnectionStatusDto, ConnectionSummary, CredsAuth, EventPayload, JwtAuth, NKeyAuth,
     PermissionViolationDto, ServerInfoDto, ServerInfoUpdatedDto, SessionIdentityDto, TlsConfig,
-    TokenAuth, UserPasswordAuth,
+    TokenAuth, UserAuthority, UserPasswordAuth,
 };
 use tokio::sync::{broadcast, RwLock};
 
+use crate::access::{self, Access};
 use crate::error::ConnectionError;
 use crate::identity::{self, USER_INFO_SUBJECT};
 
@@ -46,6 +47,7 @@ struct ConnectionHandle {
     server_info: Option<ServerInfoDto>,
     last_error: Option<String>,
     rtt_ms: Option<u64>,
+    authority: UserAuthority,
 }
 
 impl ConnectionHandle {
@@ -58,6 +60,7 @@ impl ConnectionHandle {
             server_info: self.server_info.clone(),
             rtt_ms: self.rtt_ms,
             last_error: self.last_error.clone(),
+            authority: self.authority,
         }
     }
 }
@@ -151,6 +154,7 @@ impl ConnectionService {
             tls: input.tls,
             monitor_url: input.monitor_url,
             options: input.options,
+            authority: input.authority,
         };
         self.repo.upsert(&profile).await?;
         Ok(profile)
@@ -167,6 +171,14 @@ impl ConnectionService {
         let auth = self.stash_secrets(&profile.id, &profile.auth).await?;
         let updated = ConnectionProfile { auth, ..profile };
         self.repo.upsert(&updated).await?;
+        // A changed access level applies to open connections at once: someone
+        // who just made a profile read-only expects it to be read-only now.
+        let authority = updated.authority.unwrap_or_default();
+        for handle in self.connections.write().await.values_mut() {
+            if handle.profile_id == updated.id {
+                handle.authority = authority;
+            }
+        }
         Ok(updated)
     }
 
@@ -221,6 +233,7 @@ impl ConnectionService {
                 server_info: None,
                 last_error: None,
                 rtt_ms: None,
+                authority: profile.authority.unwrap_or_default(),
             },
         );
         self.emit_status(&conn_id, ConnectionStatus::Connecting, None, None);
@@ -243,6 +256,13 @@ impl ConnectionService {
                 };
                 if let Some(si) = info {
                     self.emit_server_info(&conn_id, si);
+                }
+                if summary.authority != UserAuthority::ReadWrite {
+                    tracing::info!(
+                        connection = %summary.name,
+                        authority = ?summary.authority,
+                        "connection is held to a limited access level"
+                    );
                 }
                 self.emit_status(&conn_id, ConnectionStatus::Connected, None, None);
                 Ok(summary)
@@ -272,6 +292,28 @@ impl ConnectionService {
         }
         self.emit_status(&conn_id, ConnectionStatus::Disconnected, None, None);
         Ok(())
+    }
+
+    /// Refuse `access` if the connection's profile doesn't allow it (ADR-0020).
+    /// Every command that reads data or changes something calls this first.
+    pub async fn require(
+        &self,
+        connection_id: &str,
+        access: Access,
+    ) -> Result<(), ConnectionError> {
+        let conn_id = parse_conn_id(connection_id)?;
+        let map = self.connections.read().await;
+        let handle = map
+            .get(&conn_id)
+            .ok_or_else(|| ConnectionError::ConnectionNotFound(connection_id.to_owned()))?;
+        access::check(handle.authority, access).inspect_err(|_| {
+            tracing::warn!(
+                connection = %handle.name,
+                authority = ?handle.authority,
+                needed = ?access,
+                "refused by the connection's access level"
+            );
+        })
     }
 
     pub async fn list_connections(&self) -> Vec<ConnectionSummary> {
@@ -887,6 +929,7 @@ mod tests {
                 no_echo: false,
                 inbox_prefix: None,
             },
+            authority: None,
         }
     }
 
@@ -925,6 +968,51 @@ mod tests {
         );
         assert_eq!(events.server_info_count(), 1);
         assert_eq!(svc.list_connections().await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_profile_access_level_is_enforced_and_applies_at_once() {
+        let (svc, _, _, _) = service(false);
+        let mut input = user_pass_input();
+        input.authority = Some(UserAuthority::Read);
+        let profile = svc.create_profile(input).await.unwrap();
+        let summary = svc.connect(&profile.id).await.unwrap();
+        assert_eq!(summary.authority, UserAuthority::Read);
+        let id = summary.connection_id;
+
+        svc.require(&id, Access::Read).await.unwrap();
+        let refused = svc.require(&id, Access::Write).await.unwrap_err();
+        assert_eq!(refused.code(), ErrorCode::PermissionDenied);
+        assert!(!refused.retriable());
+
+        // Editing the profile changes the open connection too.
+        let write_only = ConnectionProfile {
+            authority: Some(UserAuthority::Write),
+            ..profile.clone()
+        };
+        svc.update_profile(write_only).await.unwrap();
+        svc.require(&id, Access::Write).await.unwrap();
+        assert!(svc.require(&id, Access::Read).await.is_err());
+
+        // Back to no limit.
+        let unlimited = ConnectionProfile {
+            authority: None,
+            ..profile
+        };
+        svc.update_profile(unlimited).await.unwrap();
+        assert_eq!(
+            svc.list_connections().await[0].authority,
+            UserAuthority::ReadWrite
+        );
+        svc.require(&id, Access::Read).await.unwrap();
+        svc.require(&id, Access::Write).await.unwrap();
+
+        // An unknown connection is refused, not let through.
+        svc.disconnect(&id).await.unwrap();
+        assert_eq!(
+            svc.require(&id, Access::Read).await.unwrap_err().code(),
+            ErrorCode::NotFound
+        );
     }
 
     #[test]

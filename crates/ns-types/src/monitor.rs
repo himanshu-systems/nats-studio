@@ -11,6 +11,10 @@ use crate::U64;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MonitorRequest {
+    /// The connection being monitored: its access level decides whether its
+    /// server's figures may be read. Absent when there is no connection (the
+    /// Metrics view can watch an endpoint on its own).
+    pub connection_id: Option<String>,
     pub base_url: String,
 }
 
@@ -19,6 +23,8 @@ pub struct MonitorRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnzRequest {
+    /// As in [`MonitorRequest::connection_id`].
+    pub connection_id: Option<String>,
     pub base_url: String,
     /// Also return each connection's subscription subjects and its account /
     /// authorized user (`/connz?subs=1&auth=1`). Heavier, so off by default;

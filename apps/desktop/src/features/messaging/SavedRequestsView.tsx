@@ -8,6 +8,7 @@ import {
   type SavedRequestDto,
   type SavedRequestInput,
 } from "@bindings";
+import { useAccess } from "../../lib/access";
 import { RequireConnection } from "../../components/RequireConnection";
 import { Badge, Button, EmptyState, Panel, SectionLabel } from "../../components/ui";
 import { Select } from "../../components/Select";
@@ -25,6 +26,7 @@ export function SavedRequestsView(): JSX.Element {
 function SavedRequests({ connId }: { connId: string }): JSX.Element {
   const qc = useQueryClient();
   const confirm = useConfirm();
+  const { writeBlocked } = useAccess(connId);
   const list = useQuery({ queryKey: SAVED_REQUESTS_KEY, queryFn: () => ipc.savedRequests.list() });
   const [creating, setCreating] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -167,6 +169,7 @@ function SavedRequests({ connId }: { connId: string }): JSX.Element {
                 key={r.id}
                 request={r}
                 firing={firingId === r.id}
+                writeBlocked={writeBlocked}
                 reply={replies[r.id] ?? null}
                 fireError={fireErrors[r.id]}
                 onFire={() => void fire(r)}
@@ -194,6 +197,7 @@ function SavedRequests({ connId }: { connId: string }): JSX.Element {
 function SavedRequestCard({
   request,
   firing,
+  writeBlocked,
   reply,
   fireError,
   onFire,
@@ -202,6 +206,7 @@ function SavedRequestCard({
 }: {
   request: SavedRequestDto;
   firing: boolean;
+  writeBlocked?: string;
   reply: MessageView | null;
   fireError: unknown;
   onFire: () => void;
@@ -221,7 +226,7 @@ function SavedRequestCard({
             <div className="truncate font-mono text-xs text-muted">{request.subject}</div>
           </div>
           <div className="flex shrink-0 gap-1.5">
-            <Button size="sm" icon={isRequest ? "swap" : "send"} onClick={onFire} disabled={firing}>
+            <Button size="sm" icon={isRequest ? "swap" : "send"} onClick={onFire} disabled={firing || !!writeBlocked} title={writeBlocked}>
               {firing ? "Firing…" : "Fire"}
             </Button>
             <Button size="sm" variant="ghost" icon="pencil" onClick={onEdit} aria-label="Edit template" />

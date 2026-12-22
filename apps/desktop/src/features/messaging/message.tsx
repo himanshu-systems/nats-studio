@@ -97,12 +97,25 @@ function explainPermission(message: string): { summary: string; hint: string } {
   };
 }
 
+/** A refusal by the app itself (ADR-0020), not by the server. */
+function explainAccessLevel(message: string): { summary: string; hint: string } {
+  return {
+    summary: message.replace(/^permission denied:\s*/i, ""),
+    hint: "NATS Studio stopped this before it reached the server. To allow it, change the access level in the connection's profile.",
+  };
+}
+
+function knownExplanation(e: NatsStudioError): { summary: string; hint: string } | undefined {
+  if (e.code === "PERMISSION_DENIED") {
+    if (/set on its profile/i.test(e.message)) return explainAccessLevel(e.message);
+    if (/refused|inbox prefix/i.test(e.message)) return explainPermission(e.message);
+  }
+  return KNOWN_ERROR_HINTS[e.code];
+}
+
 export function explainError(e: unknown): ErrorExplanation {
   if (e instanceof NatsStudioError) {
-    const known =
-      e.code === "PERMISSION_DENIED" && /refused|inbox prefix/i.test(e.message)
-        ? explainPermission(e.message)
-        : KNOWN_ERROR_HINTS[e.code];
+    const known = knownExplanation(e);
     const detail = [`${e.code}: ${e.message}`, ...e.causes].join("\n");
     return {
       code: e.code,

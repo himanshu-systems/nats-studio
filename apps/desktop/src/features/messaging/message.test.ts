@@ -287,3 +287,12 @@ describe("toCsv / toJson", () => {
     expect(parsed[0]!.payload).toBe("hello");
   });
 });
+
+describe("explainError on the app's own refusal (ADR-0020)", () => {
+  it("points at the profile, not at the server's permissions", () => {
+    const message = "permission denied: This connection is read-only (set on its profile), so NATS Studio won't publish.";
+    const e = explainError(new NatsStudioError({ code: "PERMISSION_DENIED", message, retriable: false, causes: [] } as never));
+    expect(e.summary).toBe("This connection is read-only (set on its profile), so NATS Studio won't publish.");
+    expect(e.hint).toMatch(/before it reached the server/);
+  });
+});

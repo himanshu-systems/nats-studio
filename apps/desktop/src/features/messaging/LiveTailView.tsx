@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { ipc, PayloadEncoding, type MessageView, type SubStreamEvent } from "@bindings";
 import { useUiStore } from "../../lib/uiStore";
+import { useAccess } from "../../lib/access";
 import { RequireConnection } from "../../components/RequireConnection";
 import { SplitPane } from "../../components/SplitPane";
 import { Button, Badge, Panel, SectionLabel, cx } from "../../components/ui";
@@ -38,10 +39,11 @@ interface Tagged {
 }
 
 export function LiveTailView(): JSX.Element {
-  return <RequireConnection>{(connId) => <LiveTail connId={connId} />}</RequireConnection>;
+  return <RequireConnection needsRead>{(connId) => <LiveTail connId={connId} />}</RequireConnection>;
 }
 
 function LiveTail({ connId }: { connId: string }): JSX.Element {
+  const { writeBlocked } = useAccess(connId);
   const [subject, setSubject] = useState("demo.>");
   const [queueGroup, setQueueGroup] = useState("");
   const [recent, setRecent] = useState<string[]>(() => loadRecentSubjects());
@@ -67,6 +69,8 @@ function LiveTail({ connId }: { connId: string }): JSX.Element {
     setQueueGroup(tailQueueGroup ?? "");
     clearTailSubject();
   }, [tailSubject, tailQueueGroup, clearTailSubject]);
+
+  const groupBlocked = !!writeBlocked && queueGroup.trim() !== "";
 
   const pausedRef = useRef(false);
   pausedRef.current = paused;
@@ -151,10 +155,16 @@ function LiveTail({ connId }: { connId: string }): JSX.Element {
             onChange={(e) => setQueueGroup(e.target.value)}
             placeholder="queue group (opt.)"
           />
-          <Button type="submit" icon="signal" disabled={starting || subject.trim() === ""}>
+          <Button type="submit" icon="signal" disabled={starting || subject.trim() === "" || groupBlocked}>
             {starting ? "…" : "Subscribe"}
           </Button>
         </div>
+        {groupBlocked && (
+          <p className="text-xs text-muted">
+            Joining a queue group takes messages away from its other members, which a read-only connection may not do.
+            Clear the queue group to watch the subject.
+          </p>
+        )}
         {error && <p className="text-xs text-danger">{error}</p>}
         {subs.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
@@ -285,6 +295,7 @@ function ReplyPanel({ connId, replyTo }: { connId: string; replyTo: string }): J
   const [errorCode, setErrorCode] = useState("500");
   const [errorMsg, setErrorMsg] = useState("");
   const [sent, setSent] = useState(0);
+  const { writeBlocked } = useAccess(connId);
 
   const send = useMutation({
     mutationFn: () => {
@@ -347,7 +358,7 @@ function ReplyPanel({ connId, replyTo }: { connId: string; replyTo: string }): J
         spellCheck={false}
       />
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" size="sm" icon="swap" onClick={() => send.mutate()} disabled={send.isPending}>
+        <Button type="button" size="sm" icon="swap" onClick={() => send.mutate()} disabled={send.isPending || !!writeBlocked} title={writeBlocked}>
           {send.isPending ? "Sending…" : "Send reply"}
         </Button>
         <span className="text-[11px] text-faint">

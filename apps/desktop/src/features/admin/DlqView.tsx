@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ipc, PayloadEncoding, type SubStreamEvent } from "@bindings";
+import { useAccess } from "../../lib/access";
 import { RequireConnection } from "../../components/RequireConnection";
 import { Badge, Button, EmptyState, SectionLabel, cx } from "../../components/ui";
 import { PUBLISH_CONFIRM_MS } from "../messaging/message";
@@ -39,12 +40,13 @@ function decodeUtf8Base64(b64: string): string {
 }
 
 export function DlqView(): JSX.Element {
-  return <RequireConnection>{(connId) => <Dlq connId={connId} />}</RequireConnection>;
+  return <RequireConnection needsRead>{(connId) => <Dlq connId={connId} />}</RequireConnection>;
 }
 
 function Dlq({ connId }: { connId: string }): JSX.Element {
   const [rows, setRows] = useState<DlqRow[]>([]);
   const [listening, setListening] = useState(false);
+  const { writeBlocked } = useAccess(connId);
   const [error, setError] = useState<string | null>(null);
   // Per-row action state, keyed by row id: which action is in-flight, an inline
   // result notice, and which row is awaiting a purge confirm.
@@ -279,7 +281,8 @@ function Dlq({ connId }: { connId: string }): JSX.Element {
                             variant="outline"
                             icon="replay"
                             onClick={() => void redeliver(r)}
-                            disabled={busy !== undefined}
+                            disabled={busy !== undefined || !!writeBlocked}
+                            title={writeBlocked}
                           >
                             {busy === "redeliver" ? "Redelivering…" : "Redeliver"}
                           </Button>
@@ -288,7 +291,8 @@ function Dlq({ connId }: { connId: string }): JSX.Element {
                             variant="ghost"
                             icon="trash"
                             onClick={() => setConfirmId(r.id)}
-                            disabled={busy !== undefined}
+                            disabled={busy !== undefined || !!writeBlocked}
+                            title={writeBlocked}
                           >
                             Purge
                           </Button>

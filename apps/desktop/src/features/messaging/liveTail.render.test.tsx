@@ -15,6 +15,11 @@ vi.mock("@bindings", async (orig) => {
     ipc: { ...real.ipc, jetstream: { ...real.ipc.jetstream, ...js }, pubsub: { ...real.ipc.pubsub, ...pubsub } },
   };
 });
+/** The connection's access level, changed per test. */
+const level = vi.hoisted(() => ({ authority: "READ_WRITE" }));
+vi.mock("../../lib/activeConnection", () => ({
+  useActiveConnection: () => ({ connections: [{ connectionId: "conn-1", authority: level.authority }] }),
+}));
 vi.mock("../../components/RequireConnection", () => ({
   RequireConnection: ({ children }: { children: (id: string) => ReactNode }) => <>{children("conn-1")}</>,
 }));
@@ -32,6 +37,7 @@ function renderView(): void {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  level.authority = "READ_WRITE";
   localStorage.clear();
   js.listStreams.mockResolvedValue({
     streams: [
@@ -93,5 +99,18 @@ describe("Live Tail subject suggestions", () => {
     await waitFor(() => expect(pubsub.subscribe).toHaveBeenCalledOnce());
     expect(pubsub.subscribe.mock.calls[0]![0]).toMatchObject({ subject: "orders.us.>" });
     expect(JSON.parse(localStorage.getItem("ns.recentSubjects")!)).toEqual(["orders.us.>"]);
+  });
+});
+
+describe("Live Tail on a read-only connection (ADR-0020)", () => {
+  it("subscribes, but won't join a queue group: that takes messages from workers", async () => {
+    level.authority = "READ";
+    const user = userEvent.setup();
+    renderView();
+    const subscribe = screen.getByRole("button", { name: "Subscribe" });
+    expect(subscribe).toBeEnabled();
+    await user.type(screen.getByPlaceholderText("queue group (opt.)"), "workers");
+    expect(subscribe).toBeDisabled();
+    expect(screen.getByText(/Joining a queue group takes messages away/)).toBeInTheDocument();
   });
 });

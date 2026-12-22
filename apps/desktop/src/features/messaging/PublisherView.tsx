@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ipc, BodyFormat, ErrorCode, NatsStudioError, PayloadEncoding, SavedRequestMode, type SavedRequestDto } from "@bindings";
+import { useAccess } from "../../lib/access";
 import { RequireConnection } from "../../components/RequireConnection";
 import { SplitPane } from "../../components/SplitPane";
 import { Badge, Button, IconButton, Panel, cx } from "../../components/ui";
@@ -147,8 +148,9 @@ function Publisher({ connId }: { connId: string }): JSX.Element {
   const running = useRef<{ stop: boolean } | null>(null);
   const [progress, setProgress] = useState<{ sent: number; total: number } | null>(null);
 
+  const { writeBlocked } = useAccess(connId);
   const blocker =
-    subjectError ?? replyError ?? preview.problem ?? (tooBig ? "The message is larger than this server accepts." : null);
+    writeBlocked ?? subjectError ?? replyError ?? preview.problem ?? (tooBig ? "The message is larger than this server accepts." : null);
   const canSend = blocker === null && progress === null;
 
   const send = async (): Promise<void> => {

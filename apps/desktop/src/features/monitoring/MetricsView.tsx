@@ -1,3 +1,4 @@
+import { accessFor } from "../../lib/access";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ipc, type ConnInfoDto, type ConnzDto, type VarzDto } from "@bindings";
@@ -30,6 +31,8 @@ export function MetricsView(): JSX.Element {
   const { active } = useActiveConnection();
   const info = active?.status === "connected" ? active.serverInfo : undefined;
   const { url, isCustom } = useMonitorUrl();
+  const connectionId = active?.connectionId;
+  const { readBlocked } = accessFor(active?.authority);
   const currentView = useUiStore((s) => s.view);
   const editProfile = useUiStore((s) => s.editProfile);
   const [paused, setPaused] = useState(false);
@@ -39,10 +42,10 @@ export function MetricsView(): JSX.Element {
   const every = paused ? false : METRICS_POLL_MS;
 
   const varz = useQuery({
-    queryKey: ["monitor", "varz", url],
-    queryFn: () => ipc.monitor.varz({ baseUrl: url }),
+    queryKey: ["monitor", "varz", url, connectionId],
+    queryFn: () => ipc.monitor.varz({ connectionId, baseUrl: url }),
     refetchInterval: every,
-    enabled: isActive,
+    enabled: isActive && !readBlocked,
   });
   const v = varz.data;
   const target: Target = varz.isError
@@ -57,10 +60,10 @@ export function MetricsView(): JSX.Element {
   const show = v !== undefined && (target.kind === "ok" || (target.kind === "other" && isCustom));
 
   const connz = useQuery({
-    queryKey: ["monitor", "connz", url, "details"],
-    queryFn: () => ipc.monitor.connz({ baseUrl: url, details: true }),
+    queryKey: ["monitor", "connz", url, "details", connectionId],
+    queryFn: () => ipc.monitor.connz({ connectionId, baseUrl: url, details: true }),
     refetchInterval: every,
-    enabled: isActive && show,
+    enabled: isActive && show && !readBlocked,
   });
   const traffic = useTrafficRates(show ? v : undefined, show ? connz.data : undefined);
   const rates = useClientRates(show ? connz.data : undefined);
@@ -71,6 +74,14 @@ export function MetricsView(): JSX.Element {
     void Promise.allSettled([varz.refetch(), connz.refetch()]).finally(() => setRefreshing(false));
   };
   const setUrl = active ? (): void => editProfile({ id: active.profileId, field: "monitorUrl" }) : undefined;
+
+  if (readBlocked) {
+    return (
+      <EmptyState icon="alert" title="Write-only connection">
+        This view shows the server's figures, which this connection's access level doesn't allow. {readBlocked}
+      </EmptyState>
+    );
+  }
 
   return (
     <div className="h-full overflow-auto">

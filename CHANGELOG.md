@@ -8,6 +8,13 @@ All notable changes to this project are documented here. Format follows
 
 ### Added
 
+- **Read-only and write-only connections** (#40). A connection profile has a
+  new Access setting. Read-only turns off publishing, request-reply, acks and
+  every create, edit, delete and purge. Write-only keeps stream, consumer,
+  bucket and key names listed, but turns off message contents, values, files,
+  Live Tail and monitoring. The backend refuses, and the buttons are disabled
+  with the reason. This guards against mistakes; it can only narrow what the
+  server allows. Existing profiles stay read and write.
 - **Overview: try your access on the server.** Enter a subject and press
   Try subscribing or Try publishing: the app really does it and shows what the
   server answered, next to what your permissions predicted ("Refused, as your

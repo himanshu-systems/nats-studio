@@ -146,6 +146,20 @@ export interface TlsConfig {
 	sni?: string;
 }
 
+/**
+ * What NATS Studio itself will do on a connection (ADR-0020). It narrows what
+ * the server allows and never widens it. A guardrail against accidents, not a
+ * security boundary: the NATS server's permissions are that.
+ */
+export enum UserAuthority {
+	/** Look at everything, change nothing. */
+	Read = "READ",
+	/** Publish and change things; see names and settings, but not data. */
+	Write = "WRITE",
+	/** Everything the server allows. */
+	ReadWrite = "READ_WRITE",
+}
+
 /** A stored connection profile (has an `id`). */
 export interface ConnectionProfile {
 	id: string;
@@ -159,6 +173,8 @@ export interface ConnectionProfile {
 	 */
 	monitorUrl?: string;
 	options: ConnectionOptions;
+	/** Absent means [`UserAuthority::ReadWrite`]. */
+	authority?: UserAuthority;
 }
 
 /** A profile being created (no `id` yet). */
@@ -169,6 +185,8 @@ export interface ConnectionProfileInput {
 	tls?: TlsConfig;
 	monitorUrl?: string;
 	options: ConnectionOptions;
+	/** Absent means [`UserAuthority::ReadWrite`]. */
+	authority?: UserAuthority;
 }
 
 export interface ConnectionRef {
@@ -216,6 +234,8 @@ export interface ConnectionSummary {
 	serverInfo?: ServerInfoDto;
 	rttMs?: number;
 	lastError?: string;
+	/** The access level this connection is held to, from its profile. */
+	authority: UserAuthority;
 }
 
 /** The server's `/connz` connection listing. */
@@ -234,6 +254,8 @@ export interface ConnzDto {
 
 /** Request for `/connz`. */
 export interface ConnzRequest {
+	/** As in [`MonitorRequest::connection_id`]. */
+	connectionId?: string;
 	baseUrl: string;
 	/**
 	 * Also return each connection's subscription subjects and its account /
@@ -890,6 +912,12 @@ export interface MetricsTickDto {
 
 /** Request carrying the monitoring base URL (e.g. `http://127.0.0.1:8222`). */
 export interface MonitorRequest {
+	/**
+	 * The connection being monitored: its access level decides whether its
+	 * server's figures may be read. Absent when there is no connection (the
+	 * Metrics view can watch an endpoint on its own).
+	 */
+	connectionId?: string;
 	baseUrl: string;
 }
 

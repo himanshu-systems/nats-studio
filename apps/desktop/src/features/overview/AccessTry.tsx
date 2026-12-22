@@ -1,3 +1,4 @@
+import { useAccess } from "../../lib/access";
 import { useRef, useState } from "react";
 import { ipc, NatsStudioError, PayloadEncoding, type SessionIdentityDto, type SubStreamEvent } from "@bindings";
 import { Button, cx } from "../../components/ui";
@@ -22,8 +23,9 @@ export function AccessTry({ connId, me }: { connId: string; me?: SessionIdentity
   const nextId = useRef(1);
 
   const subj = subject.trim();
-  const pubError = trySubjectError("publish", subj);
-  const subError = trySubjectError("subscribe", subj);
+  const { readBlocked, writeBlocked } = useAccess(connId);
+  const pubError = writeBlocked ?? trySubjectError("publish", subj);
+  const subError = readBlocked ?? trySubjectError("subscribe", subj);
 
   const run = async (op: TryOp): Promise<void> => {
     setBusy(op);
