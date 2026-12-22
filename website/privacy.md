@@ -27,7 +27,7 @@ There are no other outbound connections. The application does not phone home.
 
 ## This website
 
-The nats.studio website is a set of static files hosted on GitHub Pages. It sets no cookies, runs no analytics, and embeds no tracking pixels or third-party advertising scripts. The only third-party request the page makes is to Google Fonts to load its typeface, which is subject to [Google's privacy policy](https://policies.google.com/privacy).
+The nats.studio website is a set of static files hosted on GitHub Pages. It sets no cookies, runs no analytics, and embeds no tracking pixels or third-party advertising scripts. Fonts and images are served by the site itself. The one third-party request is from the home page to GitHub's API, to look up the latest release and its download links; it is covered by [GitHub's privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement). Your browser also keeps two small values on your own device: the light or dark theme you chose, and that release lookup for the current tab. The home page reads your browser's platform and processor details to suggest a download; they are not sent anywhere.
 
 As with any web host, GitHub processes standard server request logs (including IP addresses) to serve the site — see [GitHub's privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement). This project neither receives nor has access to those logs.
 

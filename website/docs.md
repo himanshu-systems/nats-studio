@@ -10,7 +10,7 @@ Download the installer for your platform from the [latest release](https://githu
 - **macOS** — `.dmg`, with separate Apple Silicon (aarch64) and Intel (x64) builds
 - **Linux** — `.AppImage` (portable), `.deb`, or `.rpm`
 
-Builds are not yet code-signed, so Windows SmartScreen or macOS Gatekeeper may warn on first launch. On Windows choose "More info → Run anyway"; on macOS right-click the app and choose "Open". This is a one-time step per install.
+Builds are not yet code-signed, so Windows SmartScreen or macOS Gatekeeper may warn on first launch. On Windows choose "More info → Run anyway"; on macOS open the app once, then go to System Settings → Privacy & Security and choose "Open Anyway". If macOS says the app is damaged, run `xattr -cr "/Applications/NATS Studio.app"`.
 
 ## Build from source
 
