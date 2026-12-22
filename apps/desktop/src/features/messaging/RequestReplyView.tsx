@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ipc, PayloadEncoding, SavedRequestMode, type MessageView, type SavedRequestDto } from "@bindings";
+import { useAccess } from "../../lib/access";
 import { RequireConnection } from "../../components/RequireConnection";
 import { SplitPane } from "../../components/SplitPane";
 import { Button, Panel, SectionLabel } from "../../components/ui";
@@ -21,6 +22,7 @@ function RequestReply({ connId }: { connId: string }): JSX.Element {
   const [headersRaw, setHeadersRaw] = useState("");
   const [timeoutMs, setTimeoutMs] = useState(2000);
   const [reply, setReply] = useState<MessageView | null>(null);
+  const { writeBlocked } = useAccess(connId);
 
   const request = useMutation({
     mutationFn: () =>
@@ -219,7 +221,7 @@ function RequestReply({ connId }: { connId: string }): JSX.Element {
           />
         </label>
         <div className="flex items-center gap-3 pt-1">
-          <Button icon="swap" iconClassName={request.isPending ? "animate-spin" : undefined} onClick={() => request.mutate()} disabled={request.isPending || subject.trim() === ""}>
+          <Button icon="swap" iconClassName={request.isPending ? "animate-spin" : undefined} onClick={() => request.mutate()} disabled={request.isPending || subject.trim() === "" || !!writeBlocked} title={writeBlocked}>
             {request.isPending ? "Awaiting reply…" : "Send request"}
           </Button>
           {request.isError && <span className="text-xs text-danger">{errorMessage(request.error)}</span>}

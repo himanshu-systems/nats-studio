@@ -19,6 +19,9 @@ use ns_types::{
 
 use crate::error::PubSubError;
 
+/// Longest a publish waits for the server to refuse it.
+const MAX_CONFIRM_MS: u64 = 2_000;
+
 /// Publish / subscribe / request over a live connection.
 pub struct PubSubService {
     provider: Arc<dyn NatsClientProvider>,
@@ -38,14 +41,21 @@ impl PubSubService {
         }
         let client = self.provider.client(&req.connection_id).await?;
         let payload = decode_payload(&req.payload, req.encoding)?;
-        client
-            .publish(OutgoingMessage {
-                subject: req.subject,
-                payload,
-                reply: req.reply,
-                headers: to_pairs(req.headers),
-            })
-            .await?;
+        let message = OutgoingMessage {
+            subject: req.subject,
+            payload,
+            reply: req.reply,
+            headers: to_pairs(req.headers),
+        };
+        match req.confirm_ms {
+            // Capped: the window only waits for a refusal, it confirms nothing.
+            Some(ms) => {
+                client
+                    .publish_confirmed(message, Duration::from_millis(ms.min(MAX_CONFIRM_MS)))
+                    .await?;
+            }
+            None => client.publish(message).await?,
+        }
         Ok(())
     }
 
@@ -254,6 +264,7 @@ mod tests {
                 value: "1".into(),
             }],
             reply: None,
+            confirm_ms: None,
         })
         .await
         .unwrap();
@@ -276,6 +287,7 @@ mod tests {
                 encoding: PayloadEncoding::Utf8,
                 headers: vec![],
                 reply: None,
+                confirm_ms: None,
             })
             .await
             .unwrap_err();

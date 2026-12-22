@@ -1,12 +1,15 @@
-import { useState } from "react";
-import { ConnectionStatus } from "@bindings";
+import { useCallback, useState } from "react";
+import { ConnectionStatus, UserAuthority } from "@bindings";
+import { AUTHORITY_LABEL } from "../lib/access";
 import { useUiStore } from "../lib/uiStore";
 import { useActiveConnection } from "../lib/activeConnection";
 import { useTheme } from "../lib/theme";
 import { useWindowChrome, windowActions } from "../lib/windowChrome";
 import { findNavItem } from "../nav";
 import { Icon } from "./Icon";
-import { cx, IconButton, StatusDot, statusMeta } from "./ui";
+import { PageGuidePanel } from "./PageGuide";
+import { PAGE_GUIDES } from "../lib/pageGuides";
+import { Badge, cx, IconButton, StatusDot, statusMeta } from "./ui";
 
 /**
  * Top bar: sidebar toggle, view title, connection switcher, theme toggle.
@@ -23,6 +26,8 @@ export function TopBar(): JSX.Element {
   const item = findNavItem(view);
   const { frameless, maximized } = useWindowChrome();
   const drag = frameless ? { "data-tauri-drag-region": true } : {};
+  const [guideOpen, setGuideOpen] = useState(false);
+  const closeGuide = useCallback(() => setGuideOpen(false), []);
 
   return (
     <header
@@ -45,8 +50,21 @@ export function TopBar(): JSX.Element {
           </p>
         )}
       </div>
+      {PAGE_GUIDES[view] && (
+        <button
+          type="button"
+          onClick={() => setGuideOpen(true)}
+          aria-haspopup="dialog"
+          className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-sm text-muted transition-colors hover:bg-surface-2 hover:text-content focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+        >
+          <Icon name="info" size={16} />
+          <span className="hidden md:inline">What is this?</span>
+          <span className="sr-only md:hidden">What is this page?</span>
+        </button>
+      )}
       <ConnectionSwitcher />
       <ThemeToggle />
+      {guideOpen && <PageGuidePanel key={view} view={view} onClose={closeGuide} />}
       {frameless && <WindowControls maximized={maximized} />}
     </header>
   );
@@ -89,6 +107,7 @@ function ConnectionSwitcher(): JSX.Element {
           <>
             <StatusDot status={active.status} />
             <span className="max-w-[160px] truncate font-medium text-content">{active.name}</span>
+            {active.authority !== UserAuthority.ReadWrite && <Badge tone="warning">{AUTHORITY_LABEL[active.authority]}</Badge>}
           </>
         ) : (
           <span className="text-muted">No connection</span>
