@@ -71,6 +71,8 @@ impl JetStreamManager for AsyncJetStream {
         {
             out.push(info_to_dto(&info)?);
         }
+        // async-nats hands out each page back to front.
+        out.sort_by(|a, b| a.config.name.cmp(&b.config.name));
         Ok(out)
     }
 
@@ -204,6 +206,7 @@ impl JetStreamManager for AsyncJetStream {
         {
             out.push(consumer_to_dto(&info));
         }
+        out.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(out)
     }
 
@@ -437,6 +440,7 @@ impl JetStreamManager for AsyncJetStream {
                 out.push(bucket_to_dto(bucket, &info));
             }
         }
+        out.sort_by(|a, b| a.bucket.cmp(&b.bucket));
         Ok(out)
     }
 
@@ -581,6 +585,7 @@ impl JetStreamManager for AsyncJetStream {
                 });
             }
         }
+        out.sort_by(|a, b| a.bucket.cmp(&b.bucket));
         Ok(out)
     }
 

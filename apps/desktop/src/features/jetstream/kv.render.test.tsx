@@ -171,6 +171,22 @@ describe("Key-Value watch", () => {
   });
 });
 
+describe("a bucket deleted elsewhere", () => {
+  it("says so and moves on to one that exists", async () => {
+    const user = userEvent.setup();
+    const bucket = (name: string) => ({ bucket: name, values: 1, history: 5, ttlSeconds: 0, bytes: 10 });
+    api.listBuckets.mockResolvedValue({ buckets: [bucket("config"), bucket("other")] });
+    await openKey(user);
+
+    api.listBuckets.mockResolvedValue({ buckets: [bucket("other")] });
+    await new Promise((r) => setTimeout(r, 5));
+    await user.click(screen.getByRole("button", { name: "Refresh" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Bucket “config” no longer exists.");
+    expect(screen.getByText(/Key-Value — other/)).toBeInTheDocument();
+  });
+});
+
 describe("deleting a bucket", () => {
   it("asks first", async () => {
     const user = userEvent.setup();

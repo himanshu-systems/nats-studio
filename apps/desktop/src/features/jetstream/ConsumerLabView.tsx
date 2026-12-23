@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ipc, NatsStudioError, PayloadEncoding } from "@bindings";
 import type { FetchedMessageDto, MessageView } from "@bindings";
+import { useListChoice } from "../../lib/useListChoice";
 import { useInFront } from "../../lib/inFront";
 import { LIST_REFETCH_MS } from "../../lib/liveEvents";
 import { useJsTarget, useUiStore } from "../../lib/uiStore";
@@ -69,8 +70,11 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
   const streamNames = (streams.data?.streams ?? []).map((s) => s.config.name);
   const { writeBlocked } = useAccess(connId);
 
-  const [pickedStream, setPickedStream] = useState<string | null>(null);
-  const stream = pickedStream ?? streamNames[0] ?? null;
+  const streamChoice = useListChoice(streamNames, streams.dataUpdatedAt, () => {
+    consumerChoice.pick(null);
+    clearResults();
+  });
+  const stream = streamChoice.chosen;
 
   const consumers = useQuery({
     queryKey: consumersKey(connId, stream ?? ""),
@@ -81,8 +85,8 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
   const consumerList = consumers.data?.consumers ?? [];
   const consumerNames = consumerList.map((c) => c.name);
 
-  const [pickedConsumer, setPickedConsumer] = useState<string | null>(null);
-  const consumer = pickedConsumer ?? consumerNames[0] ?? null;
+  const consumerChoice = useListChoice(consumerNames, consumers.dataUpdatedAt, () => clearResults());
+  const consumer = consumerChoice.chosen;
   const consumerInfo = consumerList.find((c) => c.name === consumer) ?? null;
   const isPushConsumer = consumerInfo !== null && !consumerInfo.isPull;
   const isRefreshing = streams.isFetching || consumers.isFetching;
@@ -102,27 +106,26 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
   const [lastFetch, setLastFetch] = useState<{ requested: number; received: number; stoppedReason?: string } | null>(null);
   const [selected, setSelected] = useState(0);
 
-  const pickStream = (v: string | null): void => {
-    setPickedStream(v);
-    setPickedConsumer(null);
+  const clearResults = (): void => {
     setLastFetch(null);
     setMessages([]);
     setActed({});
     setActErrors({});
     setSelected(0);
   };
+  const pickStream = (v: string | null): void => {
+    streamChoice.pick(v);
+    consumerChoice.pick(null);
+    clearResults();
+  };
   const pickConsumer = (v: string | null): void => {
-    setPickedConsumer(v);
-    setLastFetch(null);
-    setMessages([]);
-    setActed({});
-    setActErrors({});
-    setSelected(0);
+    consumerChoice.pick(v);
+    clearResults();
   };
   // "Open in Consumer Lab" from the Consumers view.
   useJsTarget("consumerlab", (t) => {
     pickStream(t.stream);
-    if (t.consumer) setPickedConsumer(t.consumer);
+    if (t.consumer) consumerChoice.pick(t.consumer);
   });
 
   const fetch = useMutation({
@@ -250,6 +253,12 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
           disabled={consumerList.length === 0}
           placeholder="No consumers"
         />
+        {(streamChoice.gone ?? consumerChoice.gone) !== null && (
+          <p role="status" className="text-xs text-warning">
+            {streamChoice.gone !== null ? `Stream “${streamChoice.gone}”` : `Consumer “${consumerChoice.gone}”`} no longer
+            exists.
+          </p>
+        )}
         <Button
           size="sm"
           variant="outline"

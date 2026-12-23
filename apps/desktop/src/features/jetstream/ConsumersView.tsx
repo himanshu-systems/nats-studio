@@ -657,8 +657,9 @@ function ConsumerForm({
   }, [isEdit]);
   const qc = useQueryClient();
   const streamNames = streams.map((s) => s.name);
-  const [pickedStream, setPickedStream] = useState<string | null>(
-    initialStream && streamNames.includes(initialStream) ? initialStream : null,
+  // Settled when the form opens, so a newer listing can't move it under the user.
+  const [pickedStream, setPickedStream] = useState<string | null>(() =>
+    initialStream && streamNames.includes(initialStream) ? initialStream : (streamNames[0] ?? null),
   );
   const stream = pickedStream ?? streamNames[0] ?? null;
   const streamSubjects = streams.find((s) => s.name === stream)?.subjects ?? [];

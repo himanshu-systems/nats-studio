@@ -49,6 +49,10 @@ All notable changes to this project are documented here. Format follows
 - Key-Value no longer replaces an unsaved edit when the key changes underneath
   it.
 - Long key and object lists are no longer cut off at the bottom of the window.
+- Streams, consumers and buckets are listed by name. They arrived in reverse
+  order, so pages opened on the last one.
+- A stream or bucket deleted elsewhere no longer stays on screen as if it still
+  existed: the page says so and moves to another.
 
 ## [0.5.0] - 2026-12-22
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ipc } from "@bindings";
 import type { KvEntryDto, ListBucketsResponse } from "@bindings";
+import { useListChoice } from "../../lib/useListChoice";
 import { useInFront } from "../../lib/inFront";
 import { LIST_REFETCH_MS } from "../../lib/liveEvents";
 import { useAccess } from "../../lib/access";
@@ -30,8 +31,12 @@ function Kv({ connId }: { connId: string }): JSX.Element {
   });
   const bucketNames = (buckets.data?.buckets ?? []).map((b) => b.bucket);
 
-  const [pickedBucket, setPickedBucket] = useState<string | null>(null);
-  const bucket = pickedBucket ?? bucketNames[0] ?? null;
+  const bucketChoice = useListChoice(bucketNames, buckets.dataUpdatedAt, () => {
+    setSelectedKey(null);
+    setWatching(false);
+  });
+  const bucket = bucketChoice.chosen;
+  const pickBucket = bucketChoice.pick;
 
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [watching, setWatching] = useState(false);
@@ -56,11 +61,11 @@ function Kv({ connId }: { connId: string }): JSX.Element {
   const removeBucket = useMutation({
     mutationFn: (name: string) => ipc.jetstream.kvDeleteBucket({ connectionId: connId, bucket: name }),
     onSuccess: (_d, name) => {
+      pickBucket(null);
       // Drop it now: until the list is refetched it would be picked again.
       qc.setQueryData<ListBucketsResponse>(bucketsKey(connId), (old) =>
         old ? { buckets: old.buckets.filter((b) => b.bucket !== name) } : old,
       );
-      setPickedBucket(null);
       setSelectedKey(null);
       void qc.invalidateQueries({ queryKey: bucketsKey(connId) });
     },
@@ -93,7 +98,7 @@ function Kv({ connId }: { connId: string }): JSX.Element {
               className="w-48"
               value={bucket ?? ""}
               onChange={(v) => {
-                setPickedBucket(v);
+                pickBucket(v);
                 setSelectedKey(null);
               }}
               options={bucketNames.map((n) => ({ value: n, label: n }))}
@@ -134,6 +139,11 @@ function Kv({ connId }: { connId: string }): JSX.Element {
           </div>
         </div>
         {removeBucket.isError && <p className="text-xs text-danger">{errorMessage(removeBucket.error)}</p>}
+        {bucketChoice.gone !== null && (
+          <p role="status" className="text-xs text-warning">
+            Bucket “{bucketChoice.gone}” no longer exists.
+          </p>
+        )}
 
         {buckets.isError ? (
           <p className="text-xs text-danger">{errorMessage(buckets.error)}</p>
@@ -195,7 +205,7 @@ function Kv({ connId }: { connId: string }): JSX.Element {
         <CreateKvBucketForm
           connId={connId}
           onCreated={(b) => {
-            setPickedBucket(b);
+            pickBucket(b);
             setSelectedKey(null);
           }}
         />

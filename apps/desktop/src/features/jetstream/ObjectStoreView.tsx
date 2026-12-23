@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { ipc } from "@bindings";
 import type { ListObjectBucketsResponse, ObjectInfoDto, ObjectProgress } from "@bindings";
+import { useListChoice } from "../../lib/useListChoice";
 import { useInFront } from "../../lib/inFront";
 import { LIST_REFETCH_MS } from "../../lib/liveEvents";
 import { useAccess } from "../../lib/access";
@@ -103,8 +104,9 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
   });
   const bucketNames = (buckets.data?.buckets ?? []).map((b) => b.bucket);
 
-  const [pickedBucket, setPickedBucket] = useState<string | null>(null);
-  const bucket = pickedBucket ?? bucketNames[0] ?? null;
+  const bucketChoice = useListChoice(bucketNames, buckets.dataUpdatedAt, () => setSelected(null));
+  const bucket = bucketChoice.chosen;
+  const pickBucket = bucketChoice.pick;
 
   const [selected, setSelected] = useState<string | null>(null);
 
@@ -126,11 +128,11 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
   const removeBucket = useMutation({
     mutationFn: (name: string) => ipc.jetstream.objectDeleteBucket({ connectionId: connId, bucket: name }),
     onSuccess: (_d, name) => {
+      pickBucket(null);
       // Drop it now: until the list is refetched it would be picked again.
       qc.setQueryData<ListObjectBucketsResponse>(bucketsKey(connId), (old) =>
         old ? { buckets: old.buckets.filter((b) => b.bucket !== name) } : old,
       );
-      setPickedBucket(null);
       setSelected(null);
       void qc.invalidateQueries({ queryKey: bucketsKey(connId) });
     },
@@ -232,7 +234,7 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
               className="w-44"
               value={bucket ?? ""}
               onChange={(v) => {
-                setPickedBucket(v);
+                pickBucket(v);
                 setSelected(null);
               }}
               options={bucketNames.map((n) => ({ value: n, label: n }))}
@@ -265,6 +267,11 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
         {buckets.isError && <p className="text-xs text-danger">{errorMessage(buckets.error)}</p>}
         {upload.isError && <p className="text-xs text-danger">{errorMessage(upload.error)}</p>}
         {removeBucket.isError && <p className="text-xs text-danger">{errorMessage(removeBucket.error)}</p>}
+        {bucketChoice.gone !== null && (
+          <p role="status" className="text-xs text-warning">
+            Bucket “{bucketChoice.gone}” no longer exists.
+          </p>
+        )}
         {streamUp && <ProgressBar p={streamUp.p} label={`Uploading ${streamUp.name}`} />}
         {streamUpErr && <p className="text-xs text-danger">{streamUpErr}</p>}
 
@@ -325,7 +332,7 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
         <CreateObjectBucketForm
           connId={connId}
           onCreated={(b) => {
-            setPickedBucket(b);
+            pickBucket(b);
             setSelected(null);
           }}
         />

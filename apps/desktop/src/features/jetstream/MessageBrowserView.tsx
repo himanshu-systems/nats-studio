@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ipc, StreamRetention } from "@bindings";
 import type { MessageView, StoredMessageDto, StreamInfoDto } from "@bindings";
+import { useListChoice } from "../../lib/useListChoice";
 import { useInFront } from "../../lib/inFront";
 import { LIST_REFETCH_MS } from "../../lib/liveEvents";
 import { useJsTarget } from "../../lib/uiStore";
@@ -64,8 +65,8 @@ function Browser({ connId }: { connId: string }): JSX.Element {
   });
   const streamNames = (streams.data?.streams ?? []).map((s) => s.config.name);
 
-  const [pickedStream, setPickedStream] = useState<string | null>(null);
-  const stream = pickedStream ?? streamNames[0] ?? null;
+  const streamChoice = useListChoice(streamNames, streams.dataUpdatedAt, () => resetTo(1));
+  const stream = streamChoice.chosen;
 
   const streamInfo = streams.data?.streams.find((s) => s.config.name === stream);
   const [startSeq, setStartSeq] = useState(1);
@@ -99,7 +100,7 @@ function Browser({ connId }: { connId: string }): JSX.Element {
   };
   // "Browse messages" from the Streams view.
   useJsTarget("browser", (t) => {
-    setPickedStream(t.stream);
+    streamChoice.pick(t.stream);
     resetTo(1);
   });
 
@@ -117,12 +118,17 @@ function Browser({ connId }: { connId: string }): JSX.Element {
           Messages{stream ? ` — ${stream}` : ""}
           {stream && lastSeq > 0 ? ` (seq ${firstSeq}–${lastSeq})` : ""}
         </SectionLabel>
+        {streamChoice.gone !== null && (
+          <span role="status" className="text-xs text-warning">
+            Stream “{streamChoice.gone}” no longer exists.
+          </span>
+        )}
         <div className="flex items-center gap-2">
           <Select
             className="max-w-[220px]"
             value={stream ?? ""}
             onChange={(v) => {
-              setPickedStream(v);
+              streamChoice.pick(v);
               resetTo(1);
             }}
             options={streamNames.map((n) => ({ value: n, label: n }))}
