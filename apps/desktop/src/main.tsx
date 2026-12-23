@@ -5,6 +5,7 @@ import App from "@/App";
 import { ThemeProvider } from "@/lib/theme";
 import { ActiveConnectionProvider } from "@/lib/activeConnection";
 import { ConfirmProvider } from "@/components/ConfirmDialog";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import "@/index.css";
 import { blockPageZoom } from "@/lib/noZoom";
 
@@ -28,14 +29,16 @@ if (!rootEl) {
 
 ReactDOM.createRoot(rootEl).render(
   <React.StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <ThemeProvider>
-        <ActiveConnectionProvider>
-          <ConfirmProvider>
-            <App />
-          </ConfirmProvider>
-        </ActiveConnectionProvider>
-      </ThemeProvider>
-    </QueryClientProvider>
+    <ErrorBoundary what="NATS Studio">
+      <QueryClientProvider client={queryClient}>
+        <ThemeProvider>
+          <ActiveConnectionProvider>
+            <ConfirmProvider>
+              <App />
+            </ConfirmProvider>
+          </ActiveConnectionProvider>
+        </ThemeProvider>
+      </QueryClientProvider>
+    </ErrorBoundary>
   </React.StrictMode>,
 );

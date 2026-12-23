@@ -104,6 +104,44 @@ function isIpcError(value: unknown): value is IpcError {
   );
 }
 
+/** Confirm this much at once at most, so the backend rarely has to wait. */
+const ACK_MESSAGES = 200;
+const ACK_BYTES = 1024 * 1024;
+const ACK_DELAY_MS = 100;
+
+/**
+ * Tells the backend what has arrived on a subscription. It stops sending while
+ * too much is unconfirmed, so a window that falls behind is skipped past
+ * instead of piling messages up in memory.
+ */
+function acknowledger(): { received: (bytes: number) => void; start: (subscriptionId: string) => void } {
+  let subscriptionId: string | null = null;
+  let messages = 0;
+  let bytes = 0;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const flush = (): void => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+    // Before the subscription's id is known, keep counting.
+    if (subscriptionId === null || messages === 0) return;
+    void invoke("pubsub_ack", { req: { subscriptionId, messages, bytes } }).catch(() => undefined);
+    messages = 0;
+    bytes = 0;
+  };
+  return {
+    received(size) {
+      messages += 1;
+      bytes += size;
+      if (messages >= ACK_MESSAGES || bytes >= ACK_BYTES) flush();
+      else timer ??= setTimeout(flush, ACK_DELAY_MS);
+    },
+    start(id) {
+      subscriptionId = id;
+      flush();
+    },
+  };
+}
+
 /**
  * The single choke point for every Tauri command. Commands take one argument
  * named `req` and reject with an `IpcError`, which we normalize to a typed
@@ -169,8 +207,16 @@ export const ipc = {
       onEvent: (event: SubStreamEvent) => void,
     ): Promise<SubscriptionHandle> => {
       const channel = new Channel<SubStreamEvent>();
-      channel.onmessage = onEvent;
-      return invoke<SubscriptionHandle>("pubsub_subscribe", { req, onEvent: channel }).catch(
+      const ack = acknowledger();
+      channel.onmessage = (event) => {
+        if (event.kind === "message") ack.received(event.data.size);
+        onEvent(event);
+      };
+      return invoke<SubscriptionHandle>("pubsub_subscribe", { req, onEvent: channel }).then(
+        (handle) => {
+          ack.start(handle.subscriptionId);
+          return handle;
+        },
         (raw: unknown) => {
           if (isIpcError(raw)) throw new NatsStudioError(raw);
           throw raw;

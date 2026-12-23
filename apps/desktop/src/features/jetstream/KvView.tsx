@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ipc } from "@bindings";
 import type { KvEntryDto } from "@bindings";
+import { useInFront } from "../../lib/inFront";
 import { LIST_REFETCH_MS } from "../../lib/liveEvents";
 import { useAccess } from "../../lib/access";
 import { RequireConnection } from "../../components/RequireConnection";
@@ -43,10 +44,12 @@ export function KvView(): JSX.Element {
 }
 
 function Kv({ connId }: { connId: string }): JSX.Element {
+  const inFront = useInFront();
   const buckets = useQuery({
     queryKey: bucketsKey(connId),
     queryFn: () => ipc.jetstream.listBuckets({ connectionId: connId }),
     refetchInterval: LIST_REFETCH_MS,
+    enabled: inFront,
   });
   const bucketNames = (buckets.data?.buckets ?? []).map((b) => b.bucket);
 
@@ -58,7 +61,7 @@ function Kv({ connId }: { connId: string }): JSX.Element {
   const keys = useQuery({
     queryKey: keysKey(connId, bucket ?? ""),
     queryFn: () => ipc.jetstream.listKeys({ connectionId: connId, bucket: bucket ?? "" }),
-    enabled: bucket !== null,
+    enabled: inFront && bucket !== null,
     refetchInterval: LIST_REFETCH_MS,
   });
   const keyList = keys.data?.keys ?? [];
@@ -70,7 +73,8 @@ function Kv({ connId }: { connId: string }): JSX.Element {
 
   return (
     <SplitPane id="kv" className="h-full gap-4 p-4" initial={72} min={40} max={85} stackBelow={1024}>
-      <div className="grid min-h-0 grid-rows-[auto_1fr] gap-3 overflow-hidden">
+      {/* Stacked in a narrow window: keep it usable, and let the page scroll. */}
+      <div className="grid min-h-[24rem] shrink-0 grid-rows-[auto_1fr] gap-3 overflow-hidden lg:min-h-0">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <SectionLabel>Key-Value{bucket ? ` — ${bucket} (${keyList.length})` : ""}</SectionLabel>
           <div className="flex items-center gap-2">
@@ -143,7 +147,7 @@ function Kv({ connId }: { connId: string }): JSX.Element {
         )}
       </div>
 
-      <div className="space-y-4 overflow-auto">
+      <div className="shrink-0 space-y-4 overflow-auto">
         <CreateKvBucketForm
           connId={connId}
           onCreated={(b) => {

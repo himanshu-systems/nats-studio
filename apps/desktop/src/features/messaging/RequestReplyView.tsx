@@ -228,7 +228,7 @@ function RequestReply({ connId }: { connId: string }): JSX.Element {
         </div>
       </Panel>
 
-      <Panel className="flex min-h-0 flex-col p-4">
+      <Panel className="flex min-h-0 shrink-0 flex-col p-4">
         <SectionLabel>Reply</SectionLabel>
         {reply ? (
           <div className="mt-2 space-y-2">

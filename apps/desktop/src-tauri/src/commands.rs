@@ -1,11 +1,13 @@
 //! The `#[tauri::command]` surface: thin handlers that delegate to the services
 //! and map domain errors to the wire `IpcError` via `ns_ipc::map_ipc`.
 
+use std::time::Duration;
+
 use ns_connection::{publish_access, Access};
 use ns_core::{SavedRequestId, SavedRequestRepo, SettingsRepo, SubscriptionId};
 use ns_ipc::{map_ipc, to_ipc_error};
 use ns_types::{
-    AppInfo, ConnectRequest, ConnectionProfile, ConnectionRef, ConnectionStatusDto,
+    AckRequest, AppInfo, ConnectRequest, ConnectionProfile, ConnectionRef, ConnectionStatusDto,
     ConnectionSummary, ConnzDto, ConnzRequest, ConsumerInfoDto, CreateConsumerRequest,
     CreateProfileRequest, CreateSavedRequestRequest, CreateStreamRequest, DeleteConsumerRequest,
     DeleteMessageRequest, DeleteObjectRequest, DeleteProfileRequest, DeleteSavedRequestRequest,
@@ -203,26 +205,44 @@ pub async fn pubsub_subscribe(
     let mut subscription = map_ipc(state.pubsub.open_subscription(&req).await)?;
     let subscription_id = SubscriptionId::new().to_string();
     let cancel = state.subscriptions.register(&subscription_id);
+    let backlog = state.backlogs.register(&subscription_id);
     let pubsub = state.pubsub.clone();
     let registry = state.subscriptions.clone();
+    let backlogs = state.backlogs.clone();
     let task_id = subscription_id.clone();
 
     tauri::async_runtime::spawn(async move {
         let mut seq: u64 = 0;
+        // Left out since the UI was last told: it confirms what arrives, and
+        // while too much is unconfirmed nothing more is sent.
+        let mut skipped: u64 = 0;
+        let mut report = tokio::time::interval(Duration::from_millis(500));
         loop {
             tokio::select! {
                 () = cancel.cancelled() => {
                     let _ = subscription.unsubscribe().await;
                     break;
                 }
+                _ = report.tick() => {
+                    if skipped > 0 && on_event.send(SubStreamEvent::Skipped(std::mem::take(&mut skipped))).is_err() {
+                        break;
+                    }
+                }
                 message = subscription.next() => match message {
                     Some(msg) => {
                         seq += 1;
+                        if !backlog.try_add(msg.payload.len() as u64) {
+                            skipped += 1;
+                            continue;
+                        }
                         if on_event.send(SubStreamEvent::Message(pubsub.view(seq, &msg))).is_err() {
                             break; // the WebView listener went away
                         }
                     }
                     None => {
+                        if skipped > 0 {
+                            let _ = on_event.send(SubStreamEvent::Skipped(skipped));
+                        }
                         // e.g. the server refused the subscription (ADR-0023 §2.3).
                         if let Some(err) = subscription.take_error() {
                             let _ = on_event.send(SubStreamEvent::Error(to_ipc_error(&err)));
@@ -234,9 +254,19 @@ pub async fn pubsub_subscribe(
             }
         }
         registry.remove(&task_id);
+        backlogs.remove(&task_id);
     });
 
     Ok(SubscriptionHandle { subscription_id })
+}
+
+/// The UI has received this much of a subscription.
+#[tauri::command]
+pub async fn pubsub_ack(req: AckRequest, state: State<'_, AppState>) -> Result<(), IpcError> {
+    if let Some(backlog) = state.backlogs.get(&req.subscription_id) {
+        backlog.confirm(req.messages, req.bytes);
+    }
+    Ok(())
 }
 
 #[tauri::command]

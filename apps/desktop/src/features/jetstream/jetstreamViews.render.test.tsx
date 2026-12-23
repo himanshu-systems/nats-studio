@@ -30,6 +30,7 @@ vi.mock("../../components/RequireConnection", () => ({
 }));
 
 import { useUiStore } from "../../lib/uiStore";
+import { InFront } from "../../lib/inFront";
 import { ConfirmProvider } from "../../components/ConfirmDialog";
 import { StreamsView } from "./StreamsView";
 import { ConsumersView } from "./ConsumersView";
@@ -388,5 +389,27 @@ describe("Access level (ADR-0020)", () => {
     for (const name of ["Ack", "Nak", "Term", /Ack all/]) {
       expect(await screen.findByRole("button", { name })).toBeDisabled();
     }
+  });
+});
+
+describe("A page in the background", () => {
+  it("asks the server nothing until it's on screen again", async () => {
+    api.listStreams.mockResolvedValue({ streams: [stream("ORDERS")] });
+    api.listConsumers.mockResolvedValue({ consumers: [] });
+    const qc = new QueryClient();
+    const page = (inFront: boolean) => (
+      <QueryClientProvider client={qc}>
+        <ConfirmProvider>
+          <InFront.Provider value={inFront}>
+            <ConsumersView />
+          </InFront.Provider>
+        </ConfirmProvider>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(page(false));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(api.listStreams).not.toHaveBeenCalled();
+    rerender(page(true));
+    await waitFor(() => expect(api.listConsumers).toHaveBeenCalled());
   });
 });

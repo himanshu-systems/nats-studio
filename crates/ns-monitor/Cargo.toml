@@ -17,4 +17,7 @@ thiserror = { workspace = true }
 reqwest = { workspace = true }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+# In a whole-workspace build another crate turns on reqwest's TLS, which then
+# needs a provider installed before a client is made. The app does that at start.
+rustls = { workspace = true }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net"] }

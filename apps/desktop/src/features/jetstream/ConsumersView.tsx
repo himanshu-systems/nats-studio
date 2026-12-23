@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ipc, StreamRetention } from "@bindings";
 import type { ConsumerConfigDto, ConsumerInfoDto, StreamInfoDto } from "@bindings";
+import { useInFront } from "../../lib/inFront";
 import { LIST_REFETCH_MS } from "../../lib/liveEvents";
 import { useJsTarget, useUiStore } from "../../lib/uiStore";
 import { useAccess } from "../../lib/access";
@@ -62,10 +63,12 @@ function Consumers({ connId }: { connId: string }): JSX.Element {
   const qc = useQueryClient();
   const confirm = useConfirm();
   const { writeBlocked } = useAccess(connId);
+  const inFront = useInFront();
   const streams = useQuery({
     queryKey: streamsKey(connId),
     queryFn: () => ipc.jetstream.listStreams({ connectionId: connId }),
     refetchInterval: LIST_REFETCH_MS,
+    enabled: inFront,
   });
   const streamList = streams.data?.streams ?? [];
   const streamNames = streamList.map((s) => s.config.name);
@@ -77,6 +80,7 @@ function Consumers({ connId }: { connId: string }): JSX.Element {
       queryKey: consumersKey(connId, name),
       queryFn: () => ipc.jetstream.listConsumers({ connectionId: connId, streamName: name }),
       refetchInterval: LIST_REFETCH_MS,
+      enabled: inFront,
     })),
   });
   const allRows: Row[] = streamNames.flatMap((stream, i) =>

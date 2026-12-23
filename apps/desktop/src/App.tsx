@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
 import { useUiStore } from "@/lib/uiStore";
-import { useActiveConnection } from "@/lib/activeConnection";
+import { ConnectionScope, useActiveConnection } from "@/lib/activeConnection";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { InFront } from "@/lib/inFront";
 import { useLiveEvents } from "@/lib/liveEvents";
 import { PermissionNotices } from "@/components/PermissionNotices";
 import { findNavItem } from "@/nav";
+import { instanceKey, isScoped, keepInstances, type Instance } from "@/lib/viewInstances";
 import { cx } from "@/components/ui";
 import { Sidebar } from "@/components/Sidebar";
 import { TopBar } from "@/components/TopBar";
@@ -67,10 +70,11 @@ function renderView(view: string): JSX.Element {
   }
 }
 
-/** Instance key for a view: connection-scoped views get their own instance per
- *  connection (isolation); global views are shared. */
-function instanceKey(id: string, activeId: string | null): string {
-  return findNavItem(id)?.requiresConnection ? `${id}::${activeId ?? "none"}` : id;
+/** One view, pinned to its connection and fenced off from the rest of the app. */
+function ViewInstance({ view, connectionId }: Instance): JSX.Element {
+  const item = findNavItem(view);
+  const page = <ErrorBoundary what={item?.label ?? "This page"}>{renderView(view)}</ErrorBoundary>;
+  return isScoped(view) ? <ConnectionScope connectionId={connectionId}>{page}</ConnectionScope> : page;
 }
 
 /**
@@ -85,14 +89,17 @@ function instanceKey(id: string, activeId: string | null): string {
 export default function App(): JSX.Element {
   useLiveEvents();
   const view = useUiStore((s) => s.view);
-  const { activeId } = useActiveConnection();
+  const { activeId, connections } = useActiveConnection();
   const activeKey = instanceKey(view, activeId);
+  const activeInstance: Instance = { view, connectionId: isScoped(view) ? activeId : null };
 
-  // Remember every instance we've shown, so it stays mounted (hidden) afterward.
-  const [mounted, setMounted] = useState<Record<string, string>>({ [activeKey]: view });
+  // Remember every instance we've shown, so it stays mounted (hidden) afterward,
+  // until its connection is closed.
+  const [mounted, setMounted] = useState<Record<string, Instance>>({ [activeKey]: activeInstance });
   useEffect(() => {
-    setMounted((m) => (m[activeKey] ? m : { ...m, [activeKey]: view }));
-  }, [activeKey, view]);
+    setMounted((m) => keepInstances(m, activeKey, activeInstance, connections.map((c) => c.connectionId)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- activeInstance follows activeKey
+  }, [activeKey, connections]);
 
   return (
     <div className="flex h-full">
@@ -100,12 +107,14 @@ export default function App(): JSX.Element {
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar />
         <main className="relative min-h-0 flex-1 overflow-hidden">
-          {Object.entries(mounted).map(([key, id]) => (
+          {Object.entries(mounted).map(([key, instance]) => (
             <div
               key={key}
-              className={cx("absolute inset-0", key === activeKey ? "animate-fade-in" : "hidden")}
+              className={cx("absolute inset-0 overflow-auto", key === activeKey ? "animate-fade-in" : "hidden")}
             >
-              {renderView(id)}
+              <InFront.Provider value={key === activeKey}>
+                <ViewInstance {...instance} />
+              </InFront.Provider>
             </div>
           ))}
           <PermissionNotices />

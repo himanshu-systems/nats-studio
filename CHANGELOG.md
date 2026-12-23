@@ -8,7 +8,27 @@ All notable changes to this project are documented here. Format follows
 
 ### Fixed
 
-- Opening a consumer's Config tab could blank the whole window.
+- **Leaving the app running could end in a frozen or blank window.**
+  - If the window's web process dies, for instance when it runs out of memory,
+    the window now reloads itself (Linux and Windows; macOS already did).
+  - A very busy subject could push memory into gigabytes. The backend now
+    stops sending when the window falls behind, and the page says how many
+    messages weren't shown.
+  - Live Tail keeps at most 1,000 messages or 32 MB, and redraws a few times a
+    second instead of once per message.
+  - Session recording stops by itself at 20,000 messages or 64 MB instead of
+    growing until the window gives up.
+  - A monitoring address that stops answering is now reported as unreachable,
+    instead of the figures quietly freezing.
+- A dropped connection that reconnected had cleared the page you were on:
+  captured messages, subscriptions and half-typed input now stay.
+- An error on one page no longer blanks the whole window. Opening a consumer's
+  Config tab could do that.
+- Pages kept in the background stay with their own connection, stop asking the
+  server for data until you return, and are released when it is closed.
+- Reloading the window no longer leaves its subscriptions running.
+- In a small window some buttons, such as Send request and Create bucket, were
+  out of reach, and the Key-Value and Object Store lists were squashed.
 
 ## [0.5.0] - 2026-12-22
 
