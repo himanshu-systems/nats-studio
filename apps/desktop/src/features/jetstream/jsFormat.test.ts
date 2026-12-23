@@ -77,6 +77,7 @@ describe("fmtAge", () => {
   it("formats elapsed time", () => {
     const now = Date.parse("2026-12-07T12:00:00Z");
     expect(fmtAge("2026-12-07T11:58:30Z", now)).toBe("1m30s ago");
+    expect(fmtAge("2026-12-07T11:59:39.132Z", now)).toBe("20s ago");
     expect(fmtAge("garbage", now)).toBe("—");
   });
 });
