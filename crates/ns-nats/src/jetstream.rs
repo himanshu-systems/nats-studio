@@ -450,13 +450,15 @@ impl JetStreamManager for AsyncJetStream {
             .get_key_value(bucket)
             .await
             .map_err(|e| js_err("open bucket", &e, ErrorCode::StreamNotFound))?;
-        let keys = store
+        let mut keys = store
             .keys()
             .await
             .map_err(|e| js_err("list keys", &e, ErrorCode::Internal))?
             .try_collect::<Vec<String>>()
             .await
             .map_err(|e| js_err("list keys", &e, ErrorCode::Internal))?;
+        // The server's order is by last write: a list of them would reshuffle.
+        keys.sort_unstable();
         Ok(keys)
     }
 
@@ -607,6 +609,7 @@ impl JetStreamManager for AsyncJetStream {
         {
             out.push(object_to_dto(&info));
         }
+        out.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(out)
     }
 

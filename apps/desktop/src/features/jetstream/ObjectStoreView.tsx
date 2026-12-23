@@ -7,6 +7,8 @@ import { useListChoice } from "../../lib/useListChoice";
 import { useInFront } from "../../lib/inFront";
 import { LIST_REFETCH_MS } from "../../lib/liveEvents";
 import { useAccess } from "../../lib/access";
+import { ListFilter, matching } from "../../components/ListFilter";
+import { LongList } from "../../components/LongList";
 import { RequireConnection } from "../../components/RequireConnection";
 import { SplitPane } from "../../components/SplitPane";
 import { Badge, Button, EmptyState, Panel, SectionLabel, cx } from "../../components/ui";
@@ -118,6 +120,10 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
   });
   const objectList = objects.data?.objects ?? [];
   const selectedObject = objectList.find((o) => o.name === selected) ?? null;
+  // The filter belongs to the bucket it was typed for.
+  const [filtered, setFiltered] = useState<[bucket: string | null, text: string]>([null, ""]);
+  const filter = filtered[0] === bucket ? filtered[1] : "";
+  const shownObjects = matching(objectList, filter, (o) => o.name);
   const isRefreshing = buckets.isFetching || objects.isFetching;
   const refetchAll = (): void => {
     void buckets.refetch();
@@ -288,14 +294,28 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
             {objectList.length === 0 && !objects.isLoading ? (
               <p className="p-3 text-xs text-muted">No objects in this bucket.</p>
             ) : (
-              <ul className="min-h-0 space-y-0.5 overflow-auto">
-                {objectList.map((o) => (
-                  <li key={o.name}>
+              <>
+                <ListFilter
+                  label="Filter objects"
+                  value={filter}
+                  onChange={(text) => setFiltered([bucket, text])}
+                  shown={shownObjects.length}
+                  total={objectList.length}
+                />
+                <LongList
+                  label="Objects"
+                  items={shownObjects}
+                  rowHeight={48}
+                  keyOf={(o) => o.name}
+                  className="max-h-[90vh] min-h-0 flex-1 overflow-auto"
+                >
+                  {(o) => (
                     <button
                       type="button"
                       onClick={() => setSelected(o.name)}
+                      title={o.name}
                       className={cx(
-                        "w-full rounded-lg px-2.5 py-1.5 text-left",
+                        "h-[46px] w-full rounded-lg px-2.5 text-left",
                         o.name === selected
                           ? "bg-accent/10 text-accent"
                           : "text-content hover:bg-surface-2",
@@ -304,9 +324,9 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
                       <span className="block truncate font-mono text-xs">{o.name}</span>
                       <span className="text-[11px] text-muted">{formatBytes(o.size)}</span>
                     </button>
-                  </li>
-                ))}
-              </ul>
+                  )}
+                </LongList>
+              </>
             )}
           </Panel>
 

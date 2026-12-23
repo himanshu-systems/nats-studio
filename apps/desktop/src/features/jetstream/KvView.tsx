@@ -6,6 +6,8 @@ import { useListChoice } from "../../lib/useListChoice";
 import { useInFront } from "../../lib/inFront";
 import { LIST_REFETCH_MS } from "../../lib/liveEvents";
 import { useAccess } from "../../lib/access";
+import { ListFilter, matching } from "../../components/ListFilter";
+import { LongList } from "../../components/LongList";
 import { RequireConnection } from "../../components/RequireConnection";
 import { SplitPane } from "../../components/SplitPane";
 import { Badge, Button, EmptyState, Panel, SectionLabel, cx } from "../../components/ui";
@@ -51,6 +53,10 @@ function Kv({ connId }: { connId: string }): JSX.Element {
     refetchInterval: LIST_REFETCH_MS,
   });
   const keyList = keys.data?.keys ?? [];
+  // The filter belongs to the bucket it was typed for.
+  const [filtered, setFiltered] = useState<[bucket: string | null, text: string]>([null, ""]);
+  const filter = filtered[0] === bucket ? filtered[1] : "";
+  const shownKeys = matching(keyList, filter, (k) => k);
   const isRefreshing = buckets.isFetching || keys.isFetching;
   const refetchAll = (): void => {
     void buckets.refetch();
@@ -158,22 +164,36 @@ function Kv({ connId }: { connId: string }): JSX.Element {
               {keyList.length === 0 && !keys.isLoading ? (
                 <p className="p-3 text-xs text-muted">No keys in this bucket.</p>
               ) : (
-                <ul className="min-h-0 space-y-0.5 overflow-auto">
-                  {keyList.map((k) => (
-                    <li key={k}>
+                <>
+                  <ListFilter
+                    label="Filter keys"
+                    value={filter}
+                    onChange={(text) => setFiltered([bucket, text])}
+                    shown={shownKeys.length}
+                    total={keyList.length}
+                  />
+                  <LongList
+                    label="Keys"
+                    items={shownKeys}
+                    rowHeight={30}
+                    keyOf={(k) => k}
+                    className="max-h-[90vh] min-h-0 flex-1 overflow-auto"
+                  >
+                    {(k) => (
                       <button
                         type="button"
                         onClick={() => setSelectedKey(k)}
+                        title={k}
                         className={cx(
-                          "w-full truncate rounded-lg px-2.5 py-1.5 text-left font-mono text-xs",
+                          "h-7 w-full truncate rounded-lg px-2.5 text-left font-mono text-xs",
                           k === selectedKey ? "bg-accent/10 text-accent" : "text-content hover:bg-surface-2",
                         )}
                       >
                         {k}
                       </button>
-                    </li>
-                  ))}
-                </ul>
+                    )}
+                  </LongList>
+                </>
               )}
             </Panel>
 
