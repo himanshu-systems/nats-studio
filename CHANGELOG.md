@@ -6,9 +6,27 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Subject Checker.** Type a subject or a pattern and see who would get it:
+  connected subscribers with their queue groups, the streams that store it, and
+  the consumers that would deliver it. Subscribers come from the server's
+  monitoring endpoint, so only clients of the server you're connected to are
+  listed.
+- **Pause and resume consumers** (NATS 2.11+). Stop a consumer's delivery for 5
+  minutes up to 24 hours; it resumes by itself, or when you press Resume.
+- **Key-Value history.** See the stored revisions of a key and restore an
+  earlier value.
+- **Key-Value watch.** Follow changes to a bucket as they happen.
+- **Delete a whole bucket**, in Key-Value and in Object Store.
+
 ### Fixed
 
 - Opening a consumer's Config tab could blank the whole window.
+- A consumer with several filter subjects was shown as having none.
+- Key-Value no longer replaces an unsaved edit when the key changes underneath
+  it.
+- Long key and object lists are no longer cut off at the bottom of the window.
 
 ## [0.5.0] - 2026-12-22
 

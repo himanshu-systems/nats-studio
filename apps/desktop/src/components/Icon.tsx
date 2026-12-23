@@ -18,6 +18,13 @@ const ICONS: Record<string, ReactNode> = {
     </>
   ),
   activity: <path d="M3 12 h4 l3 8 4-16 3 8 h4" />,
+  pause: (
+    <>
+      <path d="M9 5 v14" />
+      <path d="M15 5 v14" />
+    </>
+  ),
+  play: <path d="M8 5 l11 7 -11 7 Z" />,
   clock: (
     <>
       <circle cx="12" cy="12" r="9" />

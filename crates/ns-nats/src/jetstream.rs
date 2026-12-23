@@ -20,12 +20,13 @@ use async_trait::async_trait;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
 use futures::{StreamExt as _, TryStreamExt};
-use ns_core::{CoreError, JetStreamManager, PurgeSpec};
+use ns_core::{CoreError, JetStreamManager, KvWatch, PurgeSpec};
 use ns_types::{
     ConsumerConfigDto, ConsumerInfoDto, ErrorCode, FetchMessagesResponse, FetchedMessageDto,
-    GetMessagesResponse, GetObjectResponse, JsAccountInfoDto, KvBucketDto, KvEntryDto,
-    MessageHeader, ObjectBucketDto, ObjectInfoDto, StoredMessageDto, StreamConfigDto,
-    StreamDiscard, StreamInfoDto, StreamRetention, StreamStateDto, StreamStorage, SubjectCountDto,
+    GetMessagesResponse, GetObjectResponse, JsAccountInfoDto, KvBucketDto, KvEntryDto, KvOperation,
+    KvRevisionDto, MessageHeader, ObjectBucketDto, ObjectInfoDto, StoredMessageDto,
+    StreamConfigDto, StreamDiscard, StreamInfoDto, StreamRetention, StreamStateDto, StreamStorage,
+    SubjectCountDto,
 };
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
@@ -277,6 +278,48 @@ impl JetStreamManager for AsyncJetStream {
         Ok(())
     }
 
+    async fn set_consumer_pause(
+        &self,
+        stream: &str,
+        name: &str,
+        seconds: Option<u64>,
+    ) -> Result<ConsumerInfoDto, CoreError> {
+        let stream = self
+            .ctx
+            .get_stream(stream)
+            .await
+            .map_err(|e| js_err("get stream", &e, ErrorCode::StreamNotFound))?;
+        match seconds {
+            Some(seconds) => {
+                // The server takes a point in time, so this relies on the
+                // computer's clock being roughly right.
+                let until = OffsetDateTime::now_utc() + Duration::from_secs(seconds);
+                let response = stream
+                    .pause_consumer(name, until)
+                    .await
+                    .map_err(|e| js_err("pause consumer", &e, ErrorCode::Internal))?;
+                if !response.paused {
+                    return Err(js_err(
+                        "pause consumer",
+                        &"the server did not pause it. Check this computer's clock",
+                        ErrorCode::InvalidArgument,
+                    ));
+                }
+            }
+            None => {
+                stream
+                    .resume_consumer(name)
+                    .await
+                    .map_err(|e| js_err("resume consumer", &e, ErrorCode::Internal))?;
+            }
+        }
+        let info = stream
+            .consumer_info(name)
+            .await
+            .map_err(|e| js_err("consumer info", &e, ErrorCode::ConsumerNotFound))?;
+        Ok(consumer_to_dto(&info))
+    }
+
     async fn fetch_messages(
         &self,
         stream: &str,
@@ -447,6 +490,46 @@ impl JetStreamManager for AsyncJetStream {
         Ok(())
     }
 
+    async fn kv_history(&self, bucket: &str, key: &str) -> Result<Vec<KvRevisionDto>, CoreError> {
+        let store = self
+            .ctx
+            .get_key_value(bucket)
+            .await
+            .map_err(|e| js_err("open bucket", &e, ErrorCode::StreamNotFound))?;
+        let entries: Vec<kv::Entry> = store
+            .history(key)
+            .await
+            .map_err(|e| js_err("kv history", &e, ErrorCode::Internal))?
+            .try_collect()
+            .await
+            .map_err(|e| js_err("kv history", &e, ErrorCode::Internal))?;
+        // The server sends oldest first.
+        Ok(entries.iter().rev().map(revision_to_dto).collect())
+    }
+
+    async fn kv_watch(&self, bucket: &str) -> Result<Box<dyn KvWatch>, CoreError> {
+        let store = self
+            .ctx
+            .get_key_value(bucket)
+            .await
+            .map_err(|e| js_err("open bucket", &e, ErrorCode::StreamNotFound))?;
+        let watch = store
+            .watch_all()
+            .await
+            .map_err(|e| js_err("kv watch", &e, ErrorCode::Internal))?;
+        Ok(Box::new(AsyncKvWatch {
+            inner: Box::pin(watch),
+        }))
+    }
+
+    async fn kv_delete_bucket(&self, bucket: &str) -> Result<(), CoreError> {
+        self.ctx
+            .delete_key_value(bucket)
+            .await
+            .map_err(|e| js_err("delete bucket", &e, ErrorCode::Internal))?;
+        Ok(())
+    }
+
     async fn kv_create_bucket(
         &self,
         bucket: &str,
@@ -558,6 +641,14 @@ impl JetStreamManager for AsyncJetStream {
             .delete(name)
             .await
             .map_err(|e| js_err("delete object", &e, ErrorCode::Internal))?;
+        Ok(())
+    }
+
+    async fn object_delete_bucket(&self, bucket: &str) -> Result<(), CoreError> {
+        self.ctx
+            .delete_object_store(bucket)
+            .await
+            .map_err(|e| js_err("delete object bucket", &e, ErrorCode::Internal))?;
         Ok(())
     }
 
@@ -814,6 +905,37 @@ fn fetched_to_dto(msg: &jetstream::Message) -> FetchedMessageDto {
     }
 }
 
+/// Adapts `kv::Watch` to the `ns_core::KvWatch` port.
+struct AsyncKvWatch {
+    inner: Pin<Box<kv::Watch>>,
+}
+
+#[async_trait]
+impl KvWatch for AsyncKvWatch {
+    async fn next(&mut self) -> Option<Result<KvRevisionDto, CoreError>> {
+        let entry = self.inner.next().await?;
+        Some(match entry {
+            Ok(e) => Ok(revision_to_dto(&e)),
+            Err(e) => Err(js_err("kv watch", &e, ErrorCode::Internal)),
+        })
+    }
+}
+
+fn revision_to_dto(entry: &kv::Entry) -> KvRevisionDto {
+    let (operation, value): (KvOperation, &[u8]) = match entry.operation {
+        Operation::Put => (KvOperation::Put, &entry.value),
+        Operation::Delete => (KvOperation::Delete, &[]),
+        Operation::Purge => (KvOperation::Purge, &[]),
+    };
+    KvRevisionDto {
+        key: entry.key.clone(),
+        value_base64: BASE64.encode(value),
+        revision: entry.revision,
+        operation,
+        created: entry.created.format(&Rfc3339).unwrap_or_default(),
+    }
+}
+
 fn consumer_to_dto(info: &consumer::Info) -> ConsumerInfoDto {
     let filter = info.config.filter_subject.trim();
     ConsumerInfoDto {
@@ -825,6 +947,19 @@ fn consumer_to_dto(info: &consumer::Info) -> ConsumerInfoDto {
         deliver_policy: deliver_policy_str(&info.config.deliver_policy).to_owned(),
         ack_policy: ack_policy_str(&info.config.ack_policy).to_owned(),
         filter_subject: (!filter.is_empty()).then(|| filter.to_owned()),
+        filter_subjects: if info.config.filter_subjects.is_empty() {
+            (!filter.is_empty())
+                .then(|| filter.to_owned())
+                .into_iter()
+                .collect()
+        } else {
+            info.config.filter_subjects.clone()
+        },
+        paused: info.paused,
+        pause_remaining_seconds: info
+            .pause_remaining
+            .filter(|_| info.paused)
+            .map(|left| left.as_secs()),
         num_pending: info.num_pending,
         num_ack_pending: info.num_ack_pending as u64,
         num_redelivered: info.num_redelivered as u64,
@@ -1686,5 +1821,119 @@ mod tests {
         js.delete_stream(stream_name)
             .await
             .expect("cleanup: delete stream");
+    }
+
+    /// Pause and resume against a real server, including that editing a paused
+    /// consumer leaves it paused and that several filters are all reported.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "requires a local nats-server (2.11+) on 127.0.0.1:4222"]
+    async fn live_pause_and_resume_consumer() {
+        let client = async_nats::connect("127.0.0.1:4222")
+            .await
+            .expect("connect to local nats-server");
+        let raw = jetstream::new(client.clone());
+        let js = AsyncJetStream::new(client);
+        let name = format!("PAUSE_PROBE_{}", std::process::id());
+        let stream = raw
+            .create_stream(Config {
+                name: name.clone(),
+                subjects: vec![format!("{name}.>")],
+                ..Default::default()
+            })
+            .await
+            .expect("stream");
+        stream
+            .create_consumer(consumer::pull::Config {
+                durable_name: Some("worker".into()),
+                filter_subjects: vec![format!("{name}.a"), format!("{name}.b")],
+                ..Default::default()
+            })
+            .await
+            .expect("consumer");
+
+        let paused = js
+            .set_consumer_pause(&name, "worker", Some(600))
+            .await
+            .expect("pause");
+        assert!(paused.paused);
+        let left = paused.pause_remaining_seconds.expect("time left");
+        assert!((590..=600).contains(&left), "time left: {left}");
+        assert_eq!(paused.filter_subject, None);
+        assert_eq!(paused.filter_subjects.len(), 2);
+
+        let edited = js
+            .update_consumer(
+                &name,
+                ConsumerConfigDto {
+                    durable_name: "worker".into(),
+                    deliver_policy: "all".into(),
+                    ack_policy: "explicit".into(),
+                    filter_subject: None,
+                    max_deliver: Some(7),
+                    ack_wait_seconds: Some(30),
+                    max_ack_pending: None,
+                    deliver_subject: None,
+                    deliver_group: None,
+                    opt_start_seq: None,
+                    opt_start_time: None,
+                },
+            )
+            .await
+            .expect("edit while paused");
+        assert!(edited.paused, "editing resumed the consumer");
+
+        let resumed = js
+            .set_consumer_pause(&name, "worker", None)
+            .await
+            .expect("resume");
+        assert!(!resumed.paused);
+        assert_eq!(resumed.pause_remaining_seconds, None);
+
+        raw.delete_stream(&name).await.expect("cleanup");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "requires a local nats-server on 127.0.0.1:4222"]
+    async fn live_kv_history_watch_and_delete_bucket() {
+        let client = async_nats::connect("127.0.0.1:4222")
+            .await
+            .expect("connect to local nats-server");
+        let js = AsyncJetStream::new(client);
+        let bucket = format!("HIST_PROBE_{}", std::process::id());
+        js.kv_create_bucket(&bucket, 5, None, "memory")
+            .await
+            .expect("bucket");
+        js.kv_put(&bucket, "a", b"one".to_vec()).await.expect("put");
+
+        let mut watch = js.kv_watch(&bucket).await.expect("watch");
+        js.kv_put(&bucket, "a", b"two".to_vec()).await.expect("put");
+        js.kv_delete(&bucket, "a").await.expect("delete");
+
+        // Only changes made after the watch started.
+        let first = watch.next().await.expect("open").expect("change");
+        assert_eq!(first.operation, KvOperation::Put);
+        assert_eq!(first.value_base64, BASE64.encode(b"two"));
+        let second = watch.next().await.expect("open").expect("change");
+        assert_eq!(second.operation, KvOperation::Delete);
+        assert_eq!(second.value_base64, "");
+
+        let history = js.kv_history(&bucket, "a").await.expect("history");
+        let seen: Vec<_> = history.iter().map(|r| (r.revision, r.operation)).collect();
+        assert_eq!(
+            seen,
+            [
+                (3, KvOperation::Delete),
+                (2, KvOperation::Put),
+                (1, KvOperation::Put)
+            ]
+        );
+        assert!(js
+            .kv_history(&bucket, "never-written")
+            .await
+            .expect("empty history")
+            .is_empty());
+
+        js.kv_delete_bucket(&bucket).await.expect("delete bucket");
+        assert!(js.kv_keys(&bucket).await.is_err());
     }
 }

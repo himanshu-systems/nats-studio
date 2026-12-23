@@ -57,6 +57,8 @@ const COMMANDS: &[(&str, Gate)] = &[
     ("js_kv_get", Read),
     ("js_get_object", Read),
     ("js_object_get_file", Read),
+    ("js_kv_history", Read),
+    ("js_kv_watch", Read),
     ("monitor_varz", Read),
     ("monitor_connz", Read),
     // changes
@@ -75,6 +77,10 @@ const COMMANDS: &[(&str, Gate)] = &[
     ("js_kv_create_bucket", Write),
     ("js_delete_object", Write),
     ("js_object_create_bucket", Write),
+    ("js_pause_consumer", Write),
+    ("js_resume_consumer", Write),
+    ("js_kv_delete_bucket", Write),
+    ("js_object_delete_bucket", Write),
     ("js_object_put", Write),
     ("js_object_put_file", Write),
 ];

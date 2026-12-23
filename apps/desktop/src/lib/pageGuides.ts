@@ -105,6 +105,16 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     ],
     terms: ["subscribe", "subject", "wildcard"],
   },
+  subjectcheck: {
+    what: "Type a subject and see who would get a message sent to it: who is listening now, and which streams keep it.",
+    when: ["You published something and nobody reacted.", "You're not sure a stream is capturing your messages.", "Before changing a subject name."],
+    steps: [
+      "Type a subject such as orders.new, or a pattern such as orders.>.",
+      "Press Check.",
+      "Read the live subscribers, then the streams and the consumers that would deliver it.",
+    ],
+    terms: ["subject", "wildcard", "subscribe", "stream", "consumer", "monitoring endpoint"],
+  },
   publisher: {
     what: "Write a message and send it. The preview shows exactly what goes out; the list shows what happened.",
     when: ["Testing a service by sending it a message.", "Putting test data into a stream.", "Checking you may publish to a subject."],

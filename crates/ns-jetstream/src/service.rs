@@ -7,20 +7,21 @@ use std::sync::Arc;
 
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
-use ns_core::{NatsClientProvider, PurgeSpec};
+use ns_core::{KvWatch, NatsClientProvider, PurgeSpec};
 use ns_types::{
     ConsumerConfigDto, ConsumerInfoDto, CreateConsumerRequest, CreateStreamRequest,
-    DeleteConsumerRequest, DeleteMessageRequest, DeleteObjectRequest, DeleteStreamRequest,
-    FetchMessagesRequest, FetchMessagesResponse, GetMessagesRequest, GetMessagesResponse,
-    GetObjectRequest, GetObjectResponse, GetStreamRequest, JsAccountInfoDto, JsAccountInfoRequest,
-    KvCreateBucketRequest, KvDeleteRequest, KvGetRequest, KvGetResponse, KvPutRequest,
-    KvPutResponse, ListBucketsRequest, ListBucketsResponse, ListConsumersRequest,
-    ListConsumersResponse, ListKeysRequest, ListKeysResponse, ListObjectBucketsRequest,
-    ListObjectBucketsResponse, ListObjectsRequest, ListObjectsResponse, ListStreamsRequest,
-    ListStreamsResponse, ObjectCreateBucketRequest, ObjectInfoDto, ObjectPutRequest,
-    ObjectStreamRequest, PurgeStreamRequest, PurgeStreamResponse, StreamConfigDto, StreamInfoDto,
-    StreamRetention, StreamSubjectsRequest, StreamSubjectsResponse, UpdateConsumerRequest,
-    UpdateStreamRequest,
+    DeleteBucketRequest, DeleteConsumerRequest, DeleteMessageRequest, DeleteObjectRequest,
+    DeleteStreamRequest, FetchMessagesRequest, FetchMessagesResponse, GetMessagesRequest,
+    GetMessagesResponse, GetObjectRequest, GetObjectResponse, GetStreamRequest, JsAccountInfoDto,
+    JsAccountInfoRequest, KvCreateBucketRequest, KvDeleteRequest, KvGetRequest, KvGetResponse,
+    KvHistoryRequest, KvHistoryResponse, KvPutRequest, KvPutResponse, KvWatchRequest,
+    ListBucketsRequest, ListBucketsResponse, ListConsumersRequest, ListConsumersResponse,
+    ListKeysRequest, ListKeysResponse, ListObjectBucketsRequest, ListObjectBucketsResponse,
+    ListObjectsRequest, ListObjectsResponse, ListStreamsRequest, ListStreamsResponse,
+    ObjectCreateBucketRequest, ObjectInfoDto, ObjectPutRequest, ObjectStreamRequest,
+    PauseConsumerRequest, PurgeStreamRequest, PurgeStreamResponse, ResumeConsumerRequest,
+    StreamConfigDto, StreamInfoDto, StreamRetention, StreamSubjectsRequest, StreamSubjectsResponse,
+    UpdateConsumerRequest, UpdateStreamRequest,
 };
 
 use crate::error::JetStreamError;
@@ -28,6 +29,9 @@ use crate::error::JetStreamError;
 /// Most subjects returned per stream by [`JetStreamService::stream_subjects`]:
 /// enough to suggest from, small enough for a stream with millions of subjects.
 pub const MAX_STREAM_SUBJECTS: usize = 1000;
+
+/// The longest a consumer can be paused from the app.
+const MAX_PAUSE_SECONDS: u64 = 30 * 86_400;
 
 /// Stream management (list / get / create / delete / purge) over a live connection.
 pub struct JetStreamService {
@@ -280,6 +284,53 @@ impl JetStreamService {
         Ok(())
     }
 
+    /// Stop a consumer's delivery for a while; it resumes by itself.
+    pub async fn pause_consumer(
+        &self,
+        req: PauseConsumerRequest,
+    ) -> Result<ConsumerInfoDto, JetStreamError> {
+        if req.seconds == 0 || req.seconds > MAX_PAUSE_SECONDS {
+            return Err(JetStreamError::InvalidArgument(format!(
+                "pause must be between 1 second and {} days",
+                MAX_PAUSE_SECONDS / 86_400
+            )));
+        }
+        self.set_consumer_pause(
+            &req.connection_id,
+            &req.stream_name,
+            &req.name,
+            Some(req.seconds),
+        )
+        .await
+    }
+
+    /// Resume a paused consumer now.
+    pub async fn resume_consumer(
+        &self,
+        req: ResumeConsumerRequest,
+    ) -> Result<ConsumerInfoDto, JetStreamError> {
+        self.set_consumer_pause(&req.connection_id, &req.stream_name, &req.name, None)
+            .await
+    }
+
+    async fn set_consumer_pause(
+        &self,
+        connection_id: &str,
+        stream_name: &str,
+        name: &str,
+        seconds: Option<u64>,
+    ) -> Result<ConsumerInfoDto, JetStreamError> {
+        let stream = require_name(stream_name)?;
+        let name = require_arg(name, "consumer name")?;
+        let js = self
+            .provider
+            .client(connection_id)
+            .await?
+            .jetstream()
+            .await?;
+        Ok(js.set_consumer_pause(stream, name, seconds).await?)
+    }
+
     /// Pull a batch of messages from a pull consumer, left un-acked so the caller
     /// can ack / nak / term each via its ACK reply subject.
     pub async fn fetch_messages(
@@ -404,6 +455,64 @@ impl JetStreamService {
             .jetstream()
             .await?;
         js.kv_delete(bucket, key).await?;
+        Ok(())
+    }
+
+    /// The stored revisions of a key, newest first.
+    pub async fn kv_history(
+        &self,
+        req: KvHistoryRequest,
+    ) -> Result<KvHistoryResponse, JetStreamError> {
+        let bucket = require_arg(&req.bucket, "bucket")?;
+        let key = require_arg(&req.key, "key")?;
+        let js = self
+            .provider
+            .client(&req.connection_id)
+            .await?
+            .jetstream()
+            .await?;
+        let revisions = js.kv_history(bucket, key).await?;
+        Ok(KvHistoryResponse { revisions })
+    }
+
+    /// Watch a bucket for changes made from now on.
+    pub async fn kv_watch(&self, req: KvWatchRequest) -> Result<Box<dyn KvWatch>, JetStreamError> {
+        let bucket = require_arg(&req.bucket, "bucket")?;
+        let js = self
+            .provider
+            .client(&req.connection_id)
+            .await?
+            .jetstream()
+            .await?;
+        Ok(js.kv_watch(bucket).await?)
+    }
+
+    /// Delete a KV bucket and everything in it.
+    pub async fn kv_delete_bucket(&self, req: DeleteBucketRequest) -> Result<(), JetStreamError> {
+        let bucket = require_arg(&req.bucket, "bucket")?;
+        let js = self
+            .provider
+            .client(&req.connection_id)
+            .await?
+            .jetstream()
+            .await?;
+        js.kv_delete_bucket(bucket).await?;
+        Ok(())
+    }
+
+    /// Delete an object bucket and everything in it.
+    pub async fn object_delete_bucket(
+        &self,
+        req: DeleteBucketRequest,
+    ) -> Result<(), JetStreamError> {
+        let bucket = require_arg(&req.bucket, "bucket")?;
+        let js = self
+            .provider
+            .client(&req.connection_id)
+            .await?
+            .jetstream()
+            .await?;
+        js.object_delete_bucket(bucket).await?;
         Ok(())
     }
 
@@ -635,10 +744,10 @@ mod tests {
     use ns_types::{
         ConsumerConfigDto, ConsumerInfoDto, CreateConsumerRequest, ErrorCode,
         FetchMessagesResponse, FetchedMessageDto, GetMessagesResponse, GetObjectResponse,
-        KvBucketDto, KvCreateBucketRequest, KvEntryDto, ObjectBucketDto, ObjectCreateBucketRequest,
-        ObjectInfoDto, ObjectPutRequest, ServerInfoDto, StoredMessageDto, StreamConfigDto,
-        StreamDiscard, StreamInfoDto, StreamRetention, StreamStateDto, StreamStorage,
-        SubjectCountDto,
+        KvBucketDto, KvCreateBucketRequest, KvEntryDto, KvOperation, KvRevisionDto,
+        ObjectBucketDto, ObjectCreateBucketRequest, ObjectInfoDto, ObjectPutRequest, ServerInfoDto,
+        StoredMessageDto, StreamConfigDto, StreamDiscard, StreamInfoDto, StreamRetention,
+        StreamStateDto, StreamStorage, SubjectCountDto,
     };
 
     use super::*;
@@ -683,6 +792,9 @@ mod tests {
             deliver_policy: "all".to_owned(),
             ack_policy: "explicit".to_owned(),
             filter_subject: None,
+            filter_subjects: Vec::new(),
+            paused: false,
+            pause_remaining_seconds: None,
             num_pending: 0,
             num_ack_pending: 0,
             num_redelivered: 0,
@@ -759,6 +871,8 @@ mod tests {
         kv_created_buckets: Mutex<Vec<(String, u8, Option<u64>, String)>>,
         object_created_buckets: Mutex<Vec<(String, Option<u64>, String)>>,
         object_puts: Mutex<Vec<(String, String, Vec<u8>)>>,
+        pauses: Mutex<Vec<(String, String, Option<u64>)>>,
+        deleted_buckets: Mutex<Vec<String>>,
     }
 
     #[async_trait]
@@ -860,6 +974,42 @@ mod tests {
                 .lock()
                 .unwrap()
                 .push((stream.to_owned(), name.to_owned()));
+            Ok(())
+        }
+        async fn set_consumer_pause(
+            &self,
+            stream: &str,
+            name: &str,
+            seconds: Option<u64>,
+        ) -> Result<ConsumerInfoDto, CoreError> {
+            self.pauses
+                .lock()
+                .unwrap()
+                .push((stream.to_owned(), name.to_owned(), seconds));
+            Ok(sample_consumer(stream, name))
+        }
+        async fn kv_history(
+            &self,
+            _bucket: &str,
+            key: &str,
+        ) -> Result<Vec<KvRevisionDto>, CoreError> {
+            Ok(vec![KvRevisionDto {
+                key: key.to_owned(),
+                value_base64: BASE64.encode(b"hi"),
+                revision: 3,
+                operation: KvOperation::Put,
+                created: "2024-01-01T00:00:00Z".to_owned(),
+            }])
+        }
+        async fn kv_watch(&self, _bucket: &str) -> Result<Box<dyn KvWatch>, CoreError> {
+            Err(CoreError::coded(ErrorCode::Internal, "no watch", false))
+        }
+        async fn kv_delete_bucket(&self, bucket: &str) -> Result<(), CoreError> {
+            self.deleted_buckets.lock().unwrap().push(bucket.to_owned());
+            Ok(())
+        }
+        async fn object_delete_bucket(&self, bucket: &str) -> Result<(), CoreError> {
+            self.deleted_buckets.lock().unwrap().push(bucket.to_owned());
             Ok(())
         }
         async fn fetch_messages(
@@ -1069,6 +1219,56 @@ mod tests {
         let js = Arc::new(MockJetStream::default());
         let provider = Arc::new(MockProvider { js: js.clone() });
         (JetStreamService::new(provider), js)
+    }
+
+    #[tokio::test]
+    async fn pause_and_resume_reach_the_port_with_trimmed_names() {
+        let (svc, js) = service();
+        let pause = |seconds| PauseConsumerRequest {
+            connection_id: "c1".into(),
+            stream_name: " orders ".into(),
+            name: " worker ".into(),
+            seconds,
+        };
+        svc.pause_consumer(pause(900)).await.expect("pause");
+        svc.resume_consumer(ResumeConsumerRequest {
+            connection_id: "c1".into(),
+            stream_name: "orders".into(),
+            name: "worker".into(),
+        })
+        .await
+        .expect("resume");
+
+        // Out of range: rejected before the server is asked.
+        for seconds in [0, MAX_PAUSE_SECONDS + 1] {
+            let err = svc.pause_consumer(pause(seconds)).await.expect_err("range");
+            assert!(matches!(err, JetStreamError::InvalidArgument(_)));
+        }
+        assert_eq!(
+            *js.pauses.lock().unwrap(),
+            [
+                ("orders".to_owned(), "worker".to_owned(), Some(900)),
+                ("orders".to_owned(), "worker".to_owned(), None),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn deleting_a_bucket_needs_a_name() {
+        let (svc, js) = service();
+        let req = |bucket: &str| DeleteBucketRequest {
+            connection_id: "c1".into(),
+            bucket: bucket.into(),
+        };
+        svc.kv_delete_bucket(req("  ")).await.expect_err("empty");
+        svc.object_delete_bucket(req("")).await.expect_err("empty");
+        assert!(js.deleted_buckets.lock().unwrap().is_empty());
+
+        svc.kv_delete_bucket(req(" config ")).await.expect("kv");
+        svc.object_delete_bucket(req("files"))
+            .await
+            .expect("object");
+        assert_eq!(*js.deleted_buckets.lock().unwrap(), ["config", "files"]);
     }
 
     #[tokio::test]

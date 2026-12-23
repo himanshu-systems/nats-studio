@@ -5,6 +5,7 @@ import {
   type StreamConfigDto,
   type StreamInfoDto,
 } from "@bindings";
+import { fmtDuration } from "./jsFormat";
 
 /**
  * Developer tooling for Streams / Consumers: the configs in the JetStream API's
@@ -74,6 +75,7 @@ export function consumerApiConfig(c: ConsumerInfoDto): ConsumerExport {
     if (c.deliverPolicy === "byStartTime") config.opt_start_time = c.optStartTime;
   }
   if (c.filterSubject) config.filter_subject = c.filterSubject;
+  else if (c.filterSubjects?.length) config.filter_subjects = c.filterSubjects;
   if (c.deliverSubject) config.deliver_subject = c.deliverSubject;
   if (c.deliverGroup) config.deliver_group = c.deliverGroup;
   if (c.maxDeliver !== undefined) config.max_deliver = c.maxDeliver;
@@ -118,6 +120,12 @@ export interface ConsumerHealth {
  * A plain-language health verdict from the counters the server reports. It
  * describes the current snapshot; it can't see trends between polls.
  */
+/** Every subject a consumer filters on; empty = all of the stream's. */
+export function consumerFilters(c: ConsumerInfoDto): string[] {
+  if (c.filterSubjects?.length) return c.filterSubjects;
+  return c.filterSubject ? [c.filterSubject] : [];
+}
+
 export function consumerHealth(c: ConsumerInfoDto): ConsumerHealth {
   const pending = c.numPending ?? 0;
   const ackPending = c.numAckPending ?? 0;
@@ -125,6 +133,12 @@ export function consumerHealth(c: ConsumerInfoDto): ConsumerHealth {
   const waiting = c.numWaiting ?? 0;
   const n = (v: number): string => v.toLocaleString();
 
+  // Paused first: nobody being served is then expected, not a fault.
+  if (c.paused) {
+    const left = c.pauseRemainingSeconds ? ` for another ${fmtDuration(c.pauseRemainingSeconds * 1000)}` : "";
+    const queued = pending > 0 ? ` ${n(pending)} message(s) waiting.` : "";
+    return { level: "info", label: "Paused", reason: `Delivery is paused${left}.${queued}` };
+  }
   if (c.isPull && pending > 0 && ackPending === 0 && waiting === 0) {
     return {
       level: "warn",

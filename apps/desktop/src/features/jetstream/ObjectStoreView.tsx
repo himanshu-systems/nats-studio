@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { ipc } from "@bindings";
-import type { ObjectInfoDto, ObjectProgress } from "@bindings";
+import type { ListObjectBucketsResponse, ObjectInfoDto, ObjectProgress } from "@bindings";
 import { LIST_REFETCH_MS } from "../../lib/liveEvents";
 import { useAccess } from "../../lib/access";
 import { RequireConnection } from "../../components/RequireConnection";
@@ -119,6 +119,34 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
     if (bucket !== null) void objects.refetch();
   };
 
+  const confirm = useConfirm();
+  const removeBucket = useMutation({
+    mutationFn: (name: string) => ipc.jetstream.objectDeleteBucket({ connectionId: connId, bucket: name }),
+    onSuccess: (_d, name) => {
+      // Drop it now: until the list is refetched it would be picked again.
+      qc.setQueryData<ListObjectBucketsResponse>(bucketsKey(connId), (old) =>
+        old ? { buckets: old.buckets.filter((b) => b.bucket !== name) } : old,
+      );
+      setPickedBucket(null);
+      setSelected(null);
+      void qc.invalidateQueries({ queryKey: bucketsKey(connId) });
+    },
+  });
+  const askDeleteBucket = (name: string): void => {
+    void confirm({
+      title: `Delete bucket "${name}"?`,
+      description: "The whole bucket, not just one object. This cannot be undone.",
+      consequences: [
+        `${objectList.length.toLocaleString()} object(s) are removed.`,
+        "Anything that reads or writes this bucket starts failing.",
+      ],
+      confirmLabel: "Delete bucket",
+      confirmIcon: "trash",
+    }).then((ok) => {
+      if (ok) removeBucket.mutate(name);
+    });
+  };
+
   const fileRef = useRef<HTMLInputElement>(null);
   const upload = useMutation({
     mutationFn: async (file: File) => {
@@ -163,7 +191,7 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
 
   return (
     <SplitPane id="objectstore" className="h-full gap-4 p-4" initial={72} min={40} max={85} stackBelow={1024}>
-      <div className="grid min-h-0 grid-rows-[auto_1fr] gap-3 overflow-hidden">
+      <div className="flex h-full min-h-0 flex-col gap-3 overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <SectionLabel>Object Store{bucket ? ` — ${bucket} (${objectList.length})` : ""}</SectionLabel>
           <div className="flex flex-wrap items-center gap-2">
@@ -217,11 +245,22 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
             >
               {isRefreshing ? "Refreshing…" : "Refresh"}
             </Button>
+            <Button
+              size="sm"
+              variant="danger"
+              icon="trash"
+              onClick={() => bucket !== null && askDeleteBucket(bucket)}
+              disabled={bucket === null || !!writeBlocked || removeBucket.isPending || streamUp !== null || upload.isPending}
+              title={writeBlocked}
+            >
+              Delete bucket
+            </Button>
           </div>
         </div>
 
         {buckets.isError && <p className="text-xs text-danger">{errorMessage(buckets.error)}</p>}
         {upload.isError && <p className="text-xs text-danger">{errorMessage(upload.error)}</p>}
+        {removeBucket.isError && <p className="text-xs text-danger">{errorMessage(removeBucket.error)}</p>}
         {streamUp && <ProgressBar p={streamUp.p} label={`Uploading ${streamUp.name}`} />}
         {streamUpErr && <p className="text-xs text-danger">{streamUpErr}</p>}
 
@@ -230,7 +269,7 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
             Create one with the form on the right.
           </EmptyState>
         ) : (
-          <div className="grid min-h-0 gap-3 sm:grid-cols-[220px_1fr]">
+          <div className="grid min-h-0 flex-1 gap-3 sm:grid-cols-[220px_1fr]">
             <Panel className="flex min-h-0 flex-col overflow-hidden p-2">
             {objects.isError && (
               <p className="p-2 text-xs text-danger">{errorMessage(objects.error)}</p>

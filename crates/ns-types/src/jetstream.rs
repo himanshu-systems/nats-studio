@@ -192,6 +192,16 @@ pub struct ConsumerInfoDto {
     /// The single subject filter, if any (empty on the wire -> `None`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filter_subject: Option<String>,
+    /// Every subject filter, whether the consumer has one or several. Empty =
+    /// all of the stream's subjects.
+    #[serde(default)]
+    pub filter_subjects: Vec<String>,
+    /// `true` while delivery is paused (NATS 2.11+).
+    #[serde(default)]
+    pub paused: bool,
+    /// Whole seconds until a paused consumer resumes by itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pause_remaining_seconds: Option<U64>,
     pub num_pending: U64,
     pub num_ack_pending: U64,
     pub num_redelivered: U64,
@@ -237,6 +247,26 @@ pub struct ListConsumersResponse {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DeleteConsumerRequest {
+    pub connection_id: String,
+    pub stream_name: String,
+    pub name: String,
+}
+
+/// Stop a consumer's delivery for `seconds` (NATS 2.11+). It resumes by itself.
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PauseConsumerRequest {
+    pub connection_id: String,
+    pub stream_name: String,
+    pub name: String,
+    pub seconds: U64,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResumeConsumerRequest {
     pub connection_id: String,
     pub stream_name: String,
     pub name: String,
@@ -473,6 +503,9 @@ mod tests {
             deliver_policy: "all".into(),
             ack_policy: "explicit".into(),
             filter_subject: None,
+            filter_subjects: Vec::new(),
+            paused: false,
+            pause_remaining_seconds: None,
             num_pending: 0,
             num_ack_pending: 0,
             num_redelivered: 0,

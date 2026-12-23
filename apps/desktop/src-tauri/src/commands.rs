@@ -7,22 +7,24 @@ use ns_ipc::{map_ipc, to_ipc_error};
 use ns_types::{
     AppInfo, ConnectRequest, ConnectionProfile, ConnectionRef, ConnectionStatusDto,
     ConnectionSummary, ConnzDto, ConnzRequest, ConsumerInfoDto, CreateConsumerRequest,
-    CreateProfileRequest, CreateSavedRequestRequest, CreateStreamRequest, DeleteConsumerRequest,
-    DeleteMessageRequest, DeleteObjectRequest, DeleteProfileRequest, DeleteSavedRequestRequest,
-    DeleteStreamRequest, FetchMessagesRequest, FetchMessagesResponse, GetMessagesRequest,
-    GetMessagesResponse, GetObjectRequest, GetObjectResponse, GetStreamRequest, HealthStatus,
-    IpcError, JsAccountInfoDto, JsAccountInfoRequest, KvCreateBucketRequest, KvDeleteRequest,
-    KvGetRequest, KvGetResponse, KvPutRequest, KvPutResponse, ListBucketsRequest,
+    CreateProfileRequest, CreateSavedRequestRequest, CreateStreamRequest, DeleteBucketRequest,
+    DeleteConsumerRequest, DeleteMessageRequest, DeleteObjectRequest, DeleteProfileRequest,
+    DeleteSavedRequestRequest, DeleteStreamRequest, FetchMessagesRequest, FetchMessagesResponse,
+    GetMessagesRequest, GetMessagesResponse, GetObjectRequest, GetObjectResponse, GetStreamRequest,
+    HealthStatus, IpcError, JsAccountInfoDto, JsAccountInfoRequest, KvCreateBucketRequest,
+    KvDeleteRequest, KvGetRequest, KvGetResponse, KvHistoryRequest, KvHistoryResponse,
+    KvPutRequest, KvPutResponse, KvWatchEvent, KvWatchRequest, ListBucketsRequest,
     ListBucketsResponse, ListConnectionsResponse, ListConsumersRequest, ListConsumersResponse,
     ListKeysRequest, ListKeysResponse, ListObjectBucketsRequest, ListObjectBucketsResponse,
     ListObjectsRequest, ListObjectsResponse, ListProfilesResponse, ListSavedRequestsResponse,
     ListStreamsRequest, ListStreamsResponse, LogRecordDto, MessageView, MonitorRequest,
     ObjectCreateBucketRequest, ObjectInfoDto, ObjectProgress, ObjectPutRequest,
-    ObjectStreamRequest, PublishRequest, PurgeStreamRequest, PurgeStreamResponse, RequestRequest,
-    SavedRequestDto, SessionIdentityDto, Settings, StreamInfoDto, StreamSubjectsRequest,
-    StreamSubjectsResponse, SubStreamEvent, SubscribeRequest, SubscriptionHandle,
-    UnsubscribeRequest, UpdateConsumerRequest, UpdateProfileRequest, UpdateSavedRequestRequest,
-    UpdateSettingsRequest, UpdateStreamRequest, VarzDto,
+    ObjectStreamRequest, PauseConsumerRequest, PublishRequest, PurgeStreamRequest,
+    PurgeStreamResponse, RequestRequest, ResumeConsumerRequest, SavedRequestDto,
+    SessionIdentityDto, Settings, StreamInfoDto, StreamSubjectsRequest, StreamSubjectsResponse,
+    SubStreamEvent, SubscribeRequest, SubscriptionHandle, UnsubscribeRequest,
+    UpdateConsumerRequest, UpdateProfileRequest, UpdateSavedRequestRequest, UpdateSettingsRequest,
+    UpdateStreamRequest, VarzDto,
 };
 use tauri::ipc::Channel;
 use tauri::State;
@@ -425,7 +427,126 @@ pub async fn monitor_connz(
     )
 }
 
+#[tauri::command]
+pub async fn js_pause_consumer(
+    req: PauseConsumerRequest,
+    state: State<'_, AppState>,
+) -> Result<ConsumerInfoDto, IpcError> {
+    map_ipc(
+        state
+            .connections
+            .require(&req.connection_id, Access::Write)
+            .await,
+    )?;
+    map_ipc(state.jetstream.pause_consumer(req).await)
+}
+
+#[tauri::command]
+pub async fn js_resume_consumer(
+    req: ResumeConsumerRequest,
+    state: State<'_, AppState>,
+) -> Result<ConsumerInfoDto, IpcError> {
+    map_ipc(
+        state
+            .connections
+            .require(&req.connection_id, Access::Write)
+            .await,
+    )?;
+    map_ipc(state.jetstream.resume_consumer(req).await)
+}
+
 // --- jetstream: key-value ----------------------------------------------------
+
+#[tauri::command]
+pub async fn js_kv_history(
+    req: KvHistoryRequest,
+    state: State<'_, AppState>,
+) -> Result<KvHistoryResponse, IpcError> {
+    map_ipc(
+        state
+            .connections
+            .require(&req.connection_id, Access::Read)
+            .await,
+    )?;
+    map_ipc(state.jetstream.kv_history(req).await)
+}
+
+/// Watch a KV bucket: every change made from now on arrives on `on_event`.
+/// Cancel with `pubsub_unsubscribe`.
+#[tauri::command]
+pub async fn js_kv_watch(
+    req: KvWatchRequest,
+    on_event: Channel<KvWatchEvent>,
+    state: State<'_, AppState>,
+) -> Result<SubscriptionHandle, IpcError> {
+    map_ipc(
+        state
+            .connections
+            .require(&req.connection_id, Access::Read)
+            .await,
+    )?;
+    let mut watch = map_ipc(state.jetstream.kv_watch(req).await)?;
+
+    let subscription_id = SubscriptionId::new().to_string();
+    let cancel = state.subscriptions.register(&subscription_id);
+    let registry = state.subscriptions.clone();
+    let task_id = subscription_id.clone();
+
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::select! {
+                () = cancel.cancelled() => break,
+                change = watch.next() => match change {
+                    Some(Ok(entry)) => {
+                        if on_event.send(KvWatchEvent::Change(entry)).is_err() {
+                            break; // the WebView listener went away
+                        }
+                    }
+                    Some(Err(err)) => {
+                        let _ = on_event.send(KvWatchEvent::Error(to_ipc_error(&err)));
+                        let _ = on_event.send(KvWatchEvent::Ended);
+                        break;
+                    }
+                    None => {
+                        let _ = on_event.send(KvWatchEvent::Ended);
+                        break;
+                    }
+                }
+            }
+        }
+        registry.remove(&task_id);
+    });
+
+    Ok(SubscriptionHandle { subscription_id })
+}
+
+#[tauri::command]
+pub async fn js_kv_delete_bucket(
+    req: DeleteBucketRequest,
+    state: State<'_, AppState>,
+) -> Result<(), IpcError> {
+    map_ipc(
+        state
+            .connections
+            .require(&req.connection_id, Access::Write)
+            .await,
+    )?;
+    map_ipc(state.jetstream.kv_delete_bucket(req).await)
+}
+
+#[tauri::command]
+pub async fn js_object_delete_bucket(
+    req: DeleteBucketRequest,
+    state: State<'_, AppState>,
+) -> Result<(), IpcError> {
+    map_ipc(
+        state
+            .connections
+            .require(&req.connection_id, Access::Write)
+            .await,
+    )?;
+    map_ipc(state.jetstream.object_delete_bucket(req).await)
+}
 
 #[tauri::command]
 pub async fn js_list_buckets(

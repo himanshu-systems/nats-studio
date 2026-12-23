@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { subjectsOverlap } from "./ConsumersView";
+import { subjectCovers, subjectError, subjectsOverlap } from "./subjectMatch";
 
 describe("subjectsOverlap", () => {
   it("matches identical literal subjects", () => {
@@ -33,5 +33,43 @@ describe("subjectsOverlap", () => {
 
   it("is order-independent (a vs b, b vs a agree)", () => {
     expect(subjectsOverlap("orders.>", "orders.new")).toBe(subjectsOverlap("orders.new", "orders.>"));
+  });
+});
+
+describe("subjectsOverlap with a trailing >", () => {
+  it("needs at least one more word", () => {
+    expect(subjectsOverlap("orders.>", "orders")).toBe(false);
+    expect(subjectsOverlap("orders", "orders.>")).toBe(false);
+    expect(subjectsOverlap(">", "orders")).toBe(true);
+  });
+});
+
+describe("subjectCovers", () => {
+  it.each([
+    ["orders.>", "orders.new", true],
+    ["orders.>", "orders.*", true],
+    ["orders.>", "orders.>", true],
+    ["orders.*", "orders.new", true],
+    ["orders.*", "orders.*", true],
+    ["orders.*", "orders.>", false],
+    ["orders.new", "orders.*", false],
+    ["orders.>", "orders", false],
+    ["orders", "orders.new", false],
+  ])("%s covers %s: %s", (outer, inner, expected) => {
+    expect(subjectCovers(outer, inner)).toBe(expected);
+  });
+});
+
+describe("subjectError", () => {
+  it("accepts subjects and patterns", () => {
+    for (const ok of ["orders", "orders.new", "orders.*", "orders.>", ">", "$JS.API.INFO"]) {
+      expect(subjectError(ok)).toBeNull();
+    }
+  });
+
+  it("says what is wrong", () => {
+    for (const bad of ["", "orders new", "orders.", ".orders", "a..b", "orders.>.new"]) {
+      expect(subjectError(bad)).not.toBeNull();
+    }
   });
 });

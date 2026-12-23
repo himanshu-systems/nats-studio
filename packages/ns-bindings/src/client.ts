@@ -12,6 +12,7 @@ import type {
   ConsumerInfoDto,
   CreateConsumerRequest,
   CreateStreamRequest,
+  DeleteBucketRequest,
   DeleteConsumerRequest,
   DeleteMessageRequest,
   DeleteObjectRequest,
@@ -30,6 +31,12 @@ import type {
   KvCreateBucketRequest,
   KvDeleteRequest,
   KvGetRequest,
+  KvHistoryRequest,
+  KvHistoryResponse,
+  KvWatchEvent,
+  KvWatchRequest,
+  PauseConsumerRequest,
+  ResumeConsumerRequest,
   KvGetResponse,
   KvPutRequest,
   KvPutResponse,
@@ -198,6 +205,10 @@ export const ipc = {
     updateConsumer: (req: UpdateConsumerRequest) =>
       call<ConsumerInfoDto>("js_update_consumer", req),
     deleteConsumer: (req: DeleteConsumerRequest) => call<void>("js_delete_consumer", req),
+    pauseConsumer: (req: PauseConsumerRequest) =>
+      call<ConsumerInfoDto>("js_pause_consumer", req),
+    resumeConsumer: (req: ResumeConsumerRequest) =>
+      call<ConsumerInfoDto>("js_resume_consumer", req),
     fetchMessages: (req: FetchMessagesRequest) =>
       call<FetchMessagesResponse>("js_fetch_messages", req),
     listBuckets: (req: ListBucketsRequest) =>
@@ -207,6 +218,25 @@ export const ipc = {
     kvPut: (req: KvPutRequest) => call<KvPutResponse>("js_kv_put", req),
     kvDelete: (req: KvDeleteRequest) => call<void>("js_kv_delete", req),
     kvCreateBucket: (req: KvCreateBucketRequest) => call<void>("js_kv_create_bucket", req),
+    kvHistory: (req: KvHistoryRequest) => call<KvHistoryResponse>("js_kv_history", req),
+    kvDeleteBucket: (req: DeleteBucketRequest) => call<void>("js_kv_delete_bucket", req),
+    /**
+     * Watch every key of a bucket. Changes made from now on arrive on `onEvent`
+     * via a Tauri Channel; stop with `pubsub.unsubscribe`.
+     */
+    kvWatch: (
+      req: KvWatchRequest,
+      onEvent: (event: KvWatchEvent) => void,
+    ): Promise<SubscriptionHandle> => {
+      const channel = new Channel<KvWatchEvent>();
+      channel.onmessage = onEvent;
+      return invoke<SubscriptionHandle>("js_kv_watch", { req, onEvent: channel }).catch(
+        (raw: unknown) => {
+          if (isIpcError(raw)) throw new NatsStudioError(raw);
+          throw raw;
+        },
+      );
+    },
     getMessages: (req: GetMessagesRequest) =>
       call<GetMessagesResponse>("js_get_messages", req),
     deleteMessage: (req: DeleteMessageRequest) => call<void>("js_delete_message", req),
@@ -219,6 +249,8 @@ export const ipc = {
     deleteObject: (req: DeleteObjectRequest) => call<void>("js_delete_object", req),
     objectCreateBucket: (req: ObjectCreateBucketRequest) =>
       call<void>("js_object_create_bucket", req),
+    objectDeleteBucket: (req: DeleteBucketRequest) =>
+      call<void>("js_object_delete_bucket", req),
     objectPut: (req: ObjectPutRequest) => call<ObjectInfoDto>("js_object_put", req),
     /**
      * Stream a local file into an object (no in-memory base64, no size cap).

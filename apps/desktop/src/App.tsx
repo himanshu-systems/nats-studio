@@ -21,6 +21,7 @@ import { KvView } from "@/features/jetstream/KvView";
 import { ObjectStoreView } from "@/features/jetstream/ObjectStoreView";
 import { MessageBrowserView } from "@/features/jetstream/MessageBrowserView";
 import { ConsumerLabView } from "@/features/jetstream/ConsumerLabView";
+import { SubjectCheckView } from "@/features/messaging/SubjectCheckView";
 import { MetricsView } from "@/features/monitoring/MetricsView";
 import { ServicesView } from "@/features/services/ServicesView";
 import { DlqView } from "@/features/admin/DlqView";
@@ -42,6 +43,8 @@ function renderView(view: string): JSX.Element {
       return <ObjectStoreView />;
     case "livetail":
       return <LiveTailView />;
+    case "subjectcheck":
+      return <SubjectCheckView />;
     case "publisher":
       return <PublisherView />;
     case "requestreply":

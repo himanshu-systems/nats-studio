@@ -54,6 +54,13 @@ export interface CapabilityCheckDto {
 	subject: string;
 }
 
+/** One subscription of a client connection. */
+export interface ConnSubscriptionDto {
+	subject: string;
+	/** Members of a queue group share the messages: each goes to only one. */
+	queue?: string;
+}
+
 /** A single client connection from `/connz`. */
 export interface ConnInfoDto {
 	cid: number;
@@ -92,6 +99,8 @@ export interface ConnInfoDto {
 	authorizedUser?: string;
 	/** Only with `ConnzRequest.details`: every subject it subscribes to. */
 	subscriptionsList: string[];
+	/** The same subscriptions, each with its queue group. */
+	subscriptionsDetail?: ConnSubscriptionDto[];
 }
 
 export interface ConnectRequest {
@@ -326,6 +335,15 @@ export interface ConsumerInfoDto {
 	ackPolicy: string;
 	/** The single subject filter, if any (empty on the wire -> `None`). */
 	filterSubject?: string;
+	/**
+	 * Every subject filter, whether the consumer has one or several. Empty =
+	 * all of the stream's subjects.
+	 */
+	filterSubjects?: string[];
+	/** `true` while delivery is paused (NATS 2.11+). */
+	paused?: boolean;
+	/** Whole seconds until a paused consumer resumes by itself. */
+	pauseRemainingSeconds?: number;
 	numPending: number;
 	numAckPending: number;
 	numRedelivered: number;
@@ -451,6 +469,12 @@ export interface CreateStreamRequest {
 
 export interface CredsAuth {
 	credsPath: string;
+}
+
+/** Delete a whole KV or object-store bucket and everything in it. */
+export interface DeleteBucketRequest {
+	connectionId: string;
+	bucket: string;
 }
 
 export interface DeleteConsumerRequest {
@@ -719,6 +743,34 @@ export interface KvGetResponse {
 	entry?: KvEntryDto;
 }
 
+export interface KvHistoryRequest {
+	connectionId: string;
+	bucket: string;
+	key: string;
+}
+
+/** What a revision of a key did to it. */
+export enum KvOperation {
+	Put = "put",
+	Delete = "delete",
+	Purge = "purge",
+}
+
+/** One stored revision of a key. `valueBase64` is empty for delete and purge. */
+export interface KvRevisionDto {
+	key: string;
+	valueBase64: string;
+	revision: number;
+	operation: KvOperation;
+	/** When the server stored it (RFC 3339). */
+	created: string;
+}
+
+/** The revisions the bucket still keeps for a key, newest first. */
+export interface KvHistoryResponse {
+	revisions: KvRevisionDto[];
+}
+
 export interface KvPutRequest {
 	connectionId: string;
 	bucket: string;
@@ -728,6 +780,15 @@ export interface KvPutRequest {
 
 export interface KvPutResponse {
 	revision: number;
+}
+
+/**
+ * Watch every key of a bucket. Changes from now on arrive on a Channel; cancel
+ * with `pubsub_unsubscribe`.
+ */
+export interface KvWatchRequest {
+	connectionId: string;
+	bucket: string;
 }
 
 export interface ListBucketsRequest {
@@ -985,6 +1046,14 @@ export interface ObjectStreamRequest {
 	path: string;
 }
 
+/** Stop a consumer's delivery for `seconds` (NATS 2.11+). It resumes by itself. */
+export interface PauseConsumerRequest {
+	connectionId: string;
+	streamName: string;
+	name: string;
+	seconds: number;
+}
+
 /** What the server refused, as named in its `Permissions Violation` error. */
 export enum PermissionOperation {
 	/** `Publish to "<subject>"`. */
@@ -1048,6 +1117,12 @@ export interface RequestRequest {
 	encoding: PayloadEncoding;
 	headers: MessageHeader[];
 	timeoutMs: number;
+}
+
+export interface ResumeConsumerRequest {
+	connectionId: string;
+	streamName: string;
+	name: string;
 }
 
 export interface ServerInfoUpdatedDto {
@@ -1288,6 +1363,12 @@ export interface VarzDto {
 	/** JetStream usage and limits; `None` when JetStream is disabled. */
 	jetstream?: VarzJetStreamDto;
 }
+
+/** Events delivered over a bucket watch's Tauri Channel. */
+export type KvWatchEvent = 
+	| { kind: "change", data: KvRevisionDto }
+	| { kind: "error", data: IpcError }
+	| { kind: "ended", data?: undefined };
 
 /** Events delivered over a subscription's Tauri Channel. */
 export type SubStreamEvent = 

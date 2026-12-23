@@ -2,7 +2,7 @@
 //! endpoint. GETs `{base}/varz` and `{base}/connz` and maps the (snake_case)
 //! server JSON into the camelCase `ns-types` DTOs.
 
-use ns_types::{ConnInfoDto, ConnzDto, VarzDto, VarzJetStreamDto};
+use ns_types::{ConnInfoDto, ConnSubscriptionDto, ConnzDto, VarzDto, VarzJetStreamDto};
 use serde::Deserialize;
 
 use crate::error::MonitorError;
@@ -27,11 +27,12 @@ impl MonitorService {
     }
 
     /// GET `{base_url}/connz` — the server's current client connections. With
-    /// `details`, also each connection's subscriptions and account/user
-    /// (`subs=1&auth=1`), which the server otherwise omits.
+    /// `details`, also each connection's subscriptions with their queue groups,
+    /// and its account/user (`subs=detail&auth=1`), which the server otherwise
+    /// omits.
     pub async fn connz(&self, base_url: &str, details: bool) -> Result<ConnzDto, MonitorError> {
         let path = if details {
-            "connz?subs=1&auth=1"
+            "connz?subs=detail&auth=1"
         } else {
             "connz"
         };
@@ -210,6 +211,14 @@ struct ConnInfoWire {
     account: Option<String>,
     authorized_user: Option<String>,
     subscriptions_list: Vec<String>,
+    subscriptions_list_detail: Vec<SubscriptionWire>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct SubscriptionWire {
+    subject: String,
+    qgroup: Option<String>,
 }
 
 impl From<ConnInfoWire> for ConnInfoDto {
@@ -236,7 +245,33 @@ impl From<ConnInfoWire> for ConnInfoDto {
             pending_bytes: w.pending_bytes,
             account: w.account,
             authorized_user: w.authorized_user,
-            subscriptions_list: w.subscriptions_list,
+            // `subs=detail` sends only the detailed list, `subs=1` only the
+            // plain one: fill both from whichever arrived.
+            subscriptions_list: if w.subscriptions_list_detail.is_empty() {
+                w.subscriptions_list.clone()
+            } else {
+                w.subscriptions_list_detail
+                    .iter()
+                    .map(|s| s.subject.clone())
+                    .collect()
+            },
+            subscriptions_detail: if w.subscriptions_list_detail.is_empty() {
+                w.subscriptions_list
+                    .into_iter()
+                    .map(|subject| ConnSubscriptionDto {
+                        subject,
+                        queue: None,
+                    })
+                    .collect()
+            } else {
+                w.subscriptions_list_detail
+                    .into_iter()
+                    .map(|s| ConnSubscriptionDto {
+                        subject: s.subject,
+                        queue: s.qgroup.filter(|q| !q.is_empty()),
+                    })
+                    .collect()
+            },
         }
     }
 }
@@ -377,6 +412,26 @@ mod tests {
         assert_eq!(c.port, 52344);
         assert_eq!(c.subscriptions, 2);
         assert_eq!(c.lang.as_deref(), Some("rust"));
+    }
+
+    #[test]
+    fn connz_subscription_detail_keeps_queue_groups() {
+        // What `subs=detail` sends: no plain `subscriptions_list`.
+        let json = r#"{
+            "num_connections": 1,
+            "connections": [{
+                "cid": 5,
+                "subscriptions_list_detail": [
+                    {"subject": "orders.*", "qgroup": "workers", "sid": "1"},
+                    {"subject": "orders.new", "sid": "2"}
+                ]
+            }]
+        }"#;
+        let wire: ConnzWire = serde_json::from_str(json).unwrap();
+        let c = &ConnzDto::from(wire).connections[0];
+        assert_eq!(c.subscriptions_list, ["orders.*", "orders.new"]);
+        assert_eq!(c.subscriptions_detail[0].queue.as_deref(), Some("workers"));
+        assert_eq!(c.subscriptions_detail[1].queue, None);
     }
 
     #[test]
