@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { remember, useRecent, type RecentKind } from "../lib/recents";
+import { useEscape } from "../lib/useEscape";
 import { Icon } from "./Icon";
 import { cx } from "./ui";
 
@@ -115,9 +116,15 @@ export function Select({
       setActive(0);
     }
   }, [open]);
+  // The popover mounts a render after `open`, once it has a position.
+  const placed = open && pos !== null;
   useEffect(() => {
-    if (open && searchable) searchRef.current?.focus();
-  }, [open, searchable]);
+    if (placed && searchable) searchRef.current?.focus();
+  }, [placed, searchable]);
+  useEscape(open, () => {
+    setOpen(false);
+    btnRef.current?.focus();
+  });
 
   const commit = (v: string): void => {
     if (recentKind) remember(recentKind, v);
@@ -126,9 +133,7 @@ export function Select({
   };
 
   const onKeyDown = (e: React.KeyboardEvent): void => {
-    if (e.key === "Escape") {
-      setOpen(false);
-    } else if (e.key === "ArrowDown") {
+    if (e.key === "ArrowDown") {
       e.preventDefault();
       setActive((a) => Math.min(a + 1, shown.length - 1));
     } else if (e.key === "ArrowUp") {
@@ -138,6 +143,7 @@ export function Select({
       e.preventDefault();
       const opt = shown[active];
       if (opt) commit(opt.value);
+      btnRef.current?.focus();
     }
   };
 
@@ -148,6 +154,8 @@ export function Select({
         type="button"
         disabled={disabled}
         onClick={() => setOpen((o) => !o)}
+        // Without a search box to take focus, the open list is driven from here.
+        onKeyDown={open ? onKeyDown : undefined}
         className={cx(
           "flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 text-sm text-content outline-none transition-colors hover:bg-surface-2 focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/25 disabled:cursor-not-allowed disabled:opacity-50",
           open && "border-accent ring-2 ring-accent/25",

@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { useEscape } from "../lib/useEscape";
 import { Icon } from "./Icon";
 import { cx } from "./ui";
 
@@ -38,6 +39,7 @@ export function Combo(props: {
   const { items } = props;
   const show = open && !props.disabled && items.length > 0;
   const highlighted = show ? items[active] : undefined;
+  useEscape(show, () => setOpen(false));
 
   const pick = (item: ComboItem): void => {
     props.onChange(item.value);
@@ -85,9 +87,6 @@ export function Combo(props: {
             e.preventDefault();
             highlighted.onForget();
             setActive(-1);
-          } else if (e.key === "Escape" && show) {
-            e.preventDefault();
-            setOpen(false);
           }
         }}
       />

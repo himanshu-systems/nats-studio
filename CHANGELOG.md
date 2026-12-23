@@ -85,6 +85,11 @@ All notable changes to this project are documented here. Format follows
   order, so pages opened on the last one.
 - A stream or bucket deleted elsewhere no longer stays on screen as if it still
   existed: the page says so and moves to another.
+- Escape on an open drop-down or suggestion list closes just that list. It also
+  closed the form around it, losing what had been typed.
+- A drop-down's search box now has the keyboard the first time it opens, and a
+  drop-down without one answers to the arrow keys.
+- The overview says "1 JetStream API request", not "1 JetStream API requests".
 
 ## [0.5.0] - 2026-12-22
 

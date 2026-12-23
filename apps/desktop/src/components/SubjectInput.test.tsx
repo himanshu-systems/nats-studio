@@ -87,3 +87,21 @@ describe("other remembered fields", () => {
     expect(offered()).toEqual([]);
   });
 });
+
+describe("Escape in a subject field", () => {
+  it("closes the suggestions without closing what the field sits in", async () => {
+    const outer = vi.fn();
+    window.addEventListener("keydown", outer);
+    remember("subject", "a.first");
+    const user = userEvent.setup();
+    show(<Field />);
+    await user.click(screen.getByRole("combobox", { name: "Subject" }));
+    expect(offered()).toEqual(["a.first"]);
+    await user.keyboard("{Escape}");
+    expect(offered()).toEqual([]);
+    expect(outer).not.toHaveBeenCalled();
+    await user.keyboard("{Escape}");
+    expect(outer).toHaveBeenCalledTimes(1);
+    window.removeEventListener("keydown", outer);
+  });
+});
