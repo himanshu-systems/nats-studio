@@ -11,7 +11,7 @@
 ![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-informational)
 ![Built with Tauri](https://img.shields.io/badge/built%20with-Tauri%20v2%20%2B%20Rust%20%2B%20React-24C8A0)
 
-### [🌐 Website](https://nats.studio) · [⬇️ Download](https://github.com/himanshu-systems/nats-studio/releases/latest) · [🎬 Video (MP4)](docs/media/demo.mp4)
+### [🌐 Website](https://nats.studio) · [⬇️ Download](https://github.com/himanshu-systems/nats-studio/releases/latest) · [🎬 Watch the video](https://nats.studio/assets/media/demo.mp4)
 
 <img src="docs/media/demo.webp" width="900" alt="Tour of NATS Studio: live server metrics, permissions, streams, tailing subjects, publishing, consumers, key-value, a read-only connection and the light theme" />
 
