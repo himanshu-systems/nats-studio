@@ -43,7 +43,7 @@ describe("the default theme", () => {
     for (const [selector, mode] of [[":root {", "light"], [".dark {", "dark"]] as const) {
       const block = css.slice(css.indexOf(selector), css.indexOf("}", css.indexOf(selector)));
       for (const [token, hex] of Object.entries(studio[mode])) {
-        const triplet = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(" ");
+        const triplet = [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)).join(" ");
         expect(block, `${mode} ${token}`).toContain(`--c-${token}: ${triplet};`);
       }
     }

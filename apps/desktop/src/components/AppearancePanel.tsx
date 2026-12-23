@@ -137,18 +137,24 @@ export function AppearancePanel({ onClose }: { onClose: () => void }): JSX.Eleme
             </div>
           </Group>
 
-          <label className="flex cursor-pointer items-center justify-between gap-3">
-            <span>
-              <span className="block font-medium text-content">Reduce motion</span>
-              <span className="block text-xs text-muted">Turn off page fades and sliding panels.</span>
-            </span>
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <label htmlFor="reduce-motion" className="block cursor-pointer font-medium text-content">
+                Reduce motion
+              </label>
+              <p id="reduce-motion-hint" className="text-xs text-muted">
+                Turn off page fades and sliding panels.
+              </p>
+            </div>
             <input
+              id="reduce-motion"
               type="checkbox"
-              className="h-4 w-4 accent-[rgb(var(--c-accent))]"
+              aria-describedby="reduce-motion-hint"
+              className="h-4 w-4 cursor-pointer accent-[rgb(var(--c-accent))]"
               checked={appearance.reduceMotion}
               onChange={(e) => setAppearance({ reduceMotion: e.target.checked })}
             />
-          </label>
+          </div>
         </div>
 
         <footer className="border-t border-border px-5 py-3">

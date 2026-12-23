@@ -5,24 +5,21 @@
  * on top of it. A theme is a set of the CSS tokens declared in `index.css`,
  * written onto <html> when it isn't the default one. Kept on this device.
  */
+import themes from "./themes.json";
 
 export type Mode = "light" | "dark";
 
-/** The colour tokens a theme defines, in the order they appear in each palette. */
-const NEUTRALS = [
-  "canvas",
-  "surface",
-  "surface-2",
-  "overlay",
-  "border",
-  "border-strong",
-  "content",
-  "muted",
-  "faint",
-] as const;
-
+/** The colour tokens a theme defines. */
 export type Token =
-  | (typeof NEUTRALS)[number]
+  | "canvas"
+  | "surface"
+  | "surface-2"
+  | "overlay"
+  | "border"
+  | "border-strong"
+  | "content"
+  | "muted"
+  | "faint"
   | "accent"
   | "accent-hover"
   | "accent-content"
@@ -32,19 +29,6 @@ export type Token =
 
 export type Palette = Record<Token, string>;
 
-/** `c` holds the neutrals in `NEUTRALS` order. */
-function palette(c: string[], accent: string, hover: string, on: string, status: string[]): Palette {
-  const out = {} as Palette;
-  NEUTRALS.forEach((token, i) => (out[token] = c[i]!));
-  out.accent = accent;
-  out["accent-hover"] = hover;
-  out["accent-content"] = on;
-  [out.positive, out.warning, out.danger] = status as [string, string, string];
-  return out;
-}
-
-const LIGHT_STATUS = ["#16a060", "#ca8a04", "#d83e3e"];
-const DARK_STATUS = ["#2ec896", "#e8b43c", "#f06e6e"];
 const WHITE = "#ffffff";
 const INK = "#0b1220";
 
@@ -56,113 +40,11 @@ export interface ThemeDef {
   dark: Palette;
 }
 
-export const THEMES: ThemeDef[] = [
-  {
-    id: "studio",
-    name: "Studio",
-    hint: "The default",
-    // Must match `:root` and `.dark` in index.css (a test checks it).
-    light: palette(
-      ["#f6f7fa", "#ffffff", "#f0f2f6", "#ffffff", "#e2e6ec", "#cad1db", "#11161e", "#5a6472", "#8c95a2"],
-      "#2581e0", "#1a70c9", WHITE, LIGHT_STATUS,
-    ),
-    dark: palette(
-      ["#0d121c", "#151c2a", "#1c2536", "#192131", "#252f41", "#36435a", "#e4eaf2", "#8d97a8", "#606b7d"],
-      "#3c9cf5", "#5aaefa", WHITE, DARK_STATUS,
-    ),
-  },
-  {
-    id: "graphite",
-    name: "Graphite",
-    hint: "Neutral grey",
-    light: palette(
-      ["#f5f5f6", "#ffffff", "#eeeef0", "#ffffff", "#e2e2e5", "#cbcbd1", "#18181b", "#5b5b66", "#8e8e99"],
-      "#3f63cc", "#3453b0", WHITE, LIGHT_STATUS,
-    ),
-    dark: palette(
-      ["#111113", "#19191c", "#222226", "#1f1f23", "#2e2e33", "#414148", "#ededef", "#9a9aa5", "#6c6c76"],
-      "#7c9cff", "#9ab3ff", INK, DARK_STATUS,
-    ),
-  },
-  {
-    id: "midnight",
-    name: "Midnight",
-    hint: "True black",
-    light: palette(
-      ["#ffffff", "#ffffff", "#f3f4f6", "#ffffff", "#e5e7eb", "#d1d5db", "#0a0a0a", "#525760", "#868b94"],
-      "#2563eb", "#1d4ed8", WHITE, LIGHT_STATUS,
-    ),
-    dark: palette(
-      ["#000000", "#0a0a0c", "#141418", "#101014", "#232329", "#35353e", "#ecedf0", "#979aa5", "#666974"],
-      "#5b8cff", "#7da5ff", INK, DARK_STATUS,
-    ),
-  },
-  {
-    id: "ocean",
-    name: "Ocean",
-    hint: "Deep teal",
-    light: palette(
-      ["#f2f8fa", "#ffffff", "#e7f1f4", "#ffffff", "#d6e6ec", "#bad3dc", "#0c2029", "#4a6672", "#7e98a3"],
-      "#0b7490", "#096178", WHITE, LIGHT_STATUS,
-    ),
-    dark: palette(
-      ["#071a22", "#0c2530", "#12313e", "#0f2c38", "#1b3f4e", "#2a586b", "#ddf0f5", "#89aab6", "#5a7c89"],
-      "#2bc4e0", "#56d3ea", INK, DARK_STATUS,
-    ),
-  },
-  {
-    id: "forest",
-    name: "Forest",
-    hint: "Calm green",
-    light: palette(
-      ["#f4f8f4", "#ffffff", "#eaf1ea", "#ffffff", "#dae6da", "#c0d2c1", "#12201a", "#52665a", "#859a8c"],
-      "#1c7248", "#165d3a", WHITE, LIGHT_STATUS,
-    ),
-    dark: palette(
-      ["#0c1611", "#12201a", "#192b23", "#162720", "#23382e", "#325043", "#e0efe6", "#8faa9c", "#62796d"],
-      "#46c98b", "#6bd7a4", INK, DARK_STATUS,
-    ),
-  },
-  {
-    id: "plum",
-    name: "Plum",
-    hint: "Soft purple",
-    light: palette(
-      ["#f8f5fb", "#ffffff", "#f1ebf7", "#ffffff", "#e7ddf0", "#d3c4e2", "#1d1428", "#62566f", "#948aa1"],
-      "#7c3aed", "#6d28d9", WHITE, LIGHT_STATUS,
-    ),
-    dark: palette(
-      ["#140f1e", "#1d1630", "#271e3f", "#221a37", "#34284f", "#4a3a6e", "#ebe4f7", "#a598be", "#746990"],
-      "#b08cff", "#c4a8ff", INK, DARK_STATUS,
-    ),
-  },
-  {
-    id: "sand",
-    name: "Sand",
-    hint: "Warm paper",
-    light: palette(
-      ["#f7f2e8", "#fffcf5", "#efe8d9", "#fffcf5", "#e4dac6", "#cfc2a8", "#2b2419", "#6b604e", "#998d78"],
-      "#9a4a08", "#7f3d07", WHITE, LIGHT_STATUS,
-    ),
-    dark: palette(
-      ["#1a1611", "#231e17", "#2d271e", "#29231b", "#3b3327", "#534838", "#f0e7d6", "#b0a28a", "#7d715d"],
-      "#e9a23b", "#f0b660", INK, DARK_STATUS,
-    ),
-  },
-  {
-    id: "contrast",
-    name: "High contrast",
-    hint: "Easiest to read",
-    light: palette(
-      ["#ffffff", "#ffffff", "#f2f2f2", "#ffffff", "#767676", "#333333", "#000000", "#262626", "#4d4d4d"],
-      "#0047b3", "#00368a", WHITE, ["#006b3c", "#7a4f00", "#b00020"],
-    ),
-    dark: palette(
-      ["#000000", "#000000", "#141414", "#0a0a0a", "#8c8c8c", "#d0d0d0", "#ffffff", "#e0e0e0", "#b0b0b0"],
-      "#6cb2ff", "#99caff", "#000000", ["#4ee3a0", "#ffd24d", "#ff8a8a"],
-    ),
-  },
-];
+/**
+ * The themes, the default first. Studio's colours must match `:root` and
+ * `.dark` in index.css (a test checks it).
+ */
+export const THEMES: ThemeDef[] = themes;
 
 export const ACCENTS = [
   { id: "blue", name: "Blue", color: "#2581e0" },
@@ -221,7 +103,7 @@ export function loadAppearance(): Appearance {
 type Rgb = [number, number, number];
 
 function rgb(hex: string): Rgb {
-  const n = parseInt(hex.slice(1), 16);
+  const n = Number.parseInt(hex.slice(1), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
