@@ -1,5 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { isTauri } from "@tauri-apps/api/core";
 import { ipc, ThemePreference } from "@bindings";
+import { applyAppearance, DEFAULT_APPEARANCE, loadAppearance, type Appearance } from "./appearance";
 
 type Resolved = "light" | "dark";
 
@@ -10,6 +12,10 @@ interface ThemeContextValue {
   resolved: Resolved;
   setPref: (pref: ThemePreference) => void;
   toggle: () => void;
+  /** Colour theme, accent, size and motion (see `appearance.ts`). */
+  appearance: Appearance;
+  setAppearance: (change: Partial<Appearance>) => void;
+  resetAppearance: () => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
@@ -44,6 +50,19 @@ function readStored(): ThemePreference {
 export function ThemeProvider({ children }: { children: ReactNode }): JSX.Element {
   const [pref, setPrefState] = useState<ThemePreference>(() => readStored());
   const [resolved, setResolved] = useState<Resolved>(() => resolve(readStored()));
+
+  const [appearance, setAppearanceState] = useState<Appearance>(loadAppearance);
+
+  useEffect(() => applyAppearance(appearance, resolved), [appearance, resolved]);
+
+  // The webview does the scaling; outside Tauri there is none to ask.
+  useEffect(() => {
+    if (isTauri()) void ipc.ui.setScale(appearance.scale).catch(() => {});
+  }, [appearance.scale]);
+
+  const setAppearance = (change: Partial<Appearance>): void =>
+    setAppearanceState((a) => ({ ...a, ...change }));
+  const resetAppearance = (): void => setAppearanceState(DEFAULT_APPEARANCE);
 
   // Apply on preference change; follow the OS while on "system".
   useEffect(() => {
@@ -90,7 +109,9 @@ export function ThemeProvider({ children }: { children: ReactNode }): JSX.Elemen
     setPref(resolved === "dark" ? ThemePreference.Light : ThemePreference.Dark);
 
   return (
-    <ThemeContext.Provider value={{ pref, resolved, setPref, toggle }}>
+    <ThemeContext.Provider
+      value={{ pref, resolved, setPref, toggle, appearance, setAppearance, resetAppearance }}
+    >
       {children}
     </ThemeContext.Provider>
   );

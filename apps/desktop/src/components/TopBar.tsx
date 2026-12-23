@@ -8,11 +8,12 @@ import { useWindowChrome, windowActions } from "../lib/windowChrome";
 import { findNavItem } from "../nav";
 import { Icon } from "./Icon";
 import { PageGuidePanel } from "./PageGuide";
+import { AppearancePanel } from "./AppearancePanel";
 import { PAGE_GUIDES } from "../lib/pageGuides";
 import { Badge, cx, IconButton, StatusDot, statusMeta } from "./ui";
 
 /**
- * Top bar: sidebar toggle, view title, connection switcher, theme toggle.
+ * Top bar: sidebar toggle, view title, connection switcher, theme and appearance.
  *
  * When the window is frameless (Linux — see `main.rs`) it doubles as the title
  * bar: the empty/title area drags the window (double-click maximizes) and
@@ -28,6 +29,8 @@ export function TopBar(): JSX.Element {
   const drag = frameless ? { "data-tauri-drag-region": true } : {};
   const [guideOpen, setGuideOpen] = useState(false);
   const closeGuide = useCallback(() => setGuideOpen(false), []);
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
+  const closeAppearance = useCallback(() => setAppearanceOpen(false), []);
 
   return (
     <header
@@ -64,7 +67,9 @@ export function TopBar(): JSX.Element {
       )}
       <ConnectionSwitcher />
       <ThemeToggle />
+      <IconButton icon="palette" label="Appearance" aria-haspopup="dialog" onClick={() => setAppearanceOpen(true)} />
       {guideOpen && <PageGuidePanel key={view} view={view} onClose={closeGuide} />}
+      {appearanceOpen && <AppearancePanel onClose={closeAppearance} />}
       {frameless && <WindowControls maximized={maximized} />}
     </header>
   );

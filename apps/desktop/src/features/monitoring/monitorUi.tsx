@@ -10,7 +10,7 @@ import { LineChart } from "../../components/Chart";
 import { HISTORY_WINDOW_MS } from "../../lib/useTrafficRates";
 
 export const IN_COLOR = "rgb(var(--c-accent))";
-export const OUT_COLOR = "#27c6a0";
+export const OUT_COLOR = "rgb(var(--c-series-out))";
 
 type Tone = "default" | "warning" | "danger" | "positive";
 const TONE_TEXT: Record<Tone, string> = {

@@ -8,6 +8,12 @@ All notable changes to this project are documented here. Format follows
 
 ### Added
 
+- **Themes and appearance settings.** A new button in the top bar opens
+  Appearance: eight colour themes (Studio, Graphite, Midnight, Ocean, Forest,
+  Plum, Sand and High contrast), each in light and dark; an accent colour from
+  six presets or any colour you pick, adjusted where needed so text stays
+  readable; an interface size from 90% to 125%; and a reduce-motion switch.
+  The choice is kept on this computer.
 - Recently used suggestions. Every subject field offers the subjects you used
   lately, newest first (remove one with × or Shift+Delete), and the queue group
   field does the same. Stream, bucket and consumer dropdowns list your recent

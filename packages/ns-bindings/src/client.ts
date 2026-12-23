@@ -199,6 +199,10 @@ export const ipc = {
     info: () => call<AppInfo>("app_info"),
     health: () => call<HealthStatus>("app_health"),
   },
+  ui: {
+    /** Interface size as a percentage (100 = normal). */
+    setScale: (percent: number) => call<void>("ui_set_scale", percent),
+  },
   settings: {
     get: () => call<Settings>("settings_get"),
     update: (settings: Settings) => call<void>("settings_update", { settings }),

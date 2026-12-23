@@ -23,6 +23,7 @@
   --c-positive: 22 160 96;
   --c-warning: 202 138 4;
   --c-danger: 216 62 62;
+  --c-series-out: 39 198 160; /* the second line in traffic charts */
 
   color-scheme: light;
 }
@@ -51,6 +52,14 @@ html,
 body,
 #root {
   height: 100%;
+}
+
+/* Appearance → Reduce motion. Spinners keep turning: they mean "still working". */
+:root[data-motion="reduced"] *:not(.animate-spin),
+:root[data-motion="reduced"] *::before,
+:root[data-motion="reduced"] *::after {
+  animation: none !important;
+  transition: none !important;
 }
 
 /* Touch screens: scroll, but don't pinch-zoom the app. */
