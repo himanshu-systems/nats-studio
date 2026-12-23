@@ -5,6 +5,7 @@ import type { KvRevisionDto, KvWatchEvent } from "@bindings";
 import { Badge, Panel, SectionLabel } from "../../components/ui";
 import { errorMessage } from "../messaging/message";
 import { base64ToUtf8 } from "./kvShared";
+import { useTimeFormat } from "../../lib/time";
 
 /** How many changes the feed keeps. */
 const MAX_CHANGES = 100;
@@ -35,6 +36,7 @@ export function KvWatchFeed({
   bucket: string;
   onSelect: (key: string) => void;
 }): JSX.Element {
+  const times = useTimeFormat();
   const qc = useQueryClient();
   const [changes, setChanges] = useState<Change[]>([]);
   const [skipped, setSkipped] = useState(0);
@@ -153,7 +155,7 @@ export function KvWatchFeed({
                 onClick={() => onSelect(c.key)}
               >
                 <span className="w-20 shrink-0 font-mono text-faint" title={c.created}>
-                  {new Date(c.created).toLocaleTimeString()}
+                  {times.clock(c.created)}
                 </span>
                 <Badge tone={c.operation === KvOperation.Put ? "positive" : "danger"}>{c.operation}</Badge>
                 <span className="shrink-0 font-mono text-content">{c.key}</span>

@@ -15,6 +15,7 @@ import { fmtBytes } from "../jetstream/jsFormat";
 import { UsageBar } from "../jetstream/jsUi";
 import { IN_COLOR, MetricLabel, MetricTile, OUT_COLOR, spaceDuration, splitUnit } from "./monitorUi";
 import { clientRates, filterClients, fmtGoDuration, PENDING_WARN_BYTES, sortClients, type ClientRate, type ClientSort } from "./clientRates";
+import { useTimeFormat } from "../../lib/time";
 
 /** Poll cadence for /varz and /connz while this view is on screen. */
 export const METRICS_POLL_MS = 1000;
@@ -28,6 +29,7 @@ type Target =
   | { kind: "ok" };
 
 export function MetricsView(): JSX.Element {
+  const times = useTimeFormat();
   const { active } = useActiveConnection();
   const info = active?.status === "connected" ? active.serverInfo : undefined;
   const { url, isCustom } = useMonitorUrl();
@@ -96,7 +98,7 @@ export function MetricsView(): JSX.Element {
               {v && show && <Fact label="NATS version">{v.version}</Fact>}
               {v && show && (
                 <Fact label="Up" tip="Time since the server process started (/varz uptime). Every counter on this page restarts from zero with it.">
-                  <span title={Number.isFinite(parseServerTime(v.start)) ? `since ${new Date(parseServerTime(v.start)).toLocaleString()}` : undefined}>
+                  <span title={Number.isFinite(parseServerTime(v.start)) ? `since ${times.dateTime(parseServerTime(v.start))}` : undefined}>
                     {spaceDuration(v.uptime || "—")}
                   </span>
                 </Fact>

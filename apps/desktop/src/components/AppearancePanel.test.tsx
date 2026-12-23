@@ -55,6 +55,28 @@ describe("AppearancePanel", () => {
     expect(tauri.invoke).toHaveBeenCalledWith("ui_set_scale", { req: 125 });
   });
 
+  it("changes fonts, code size, ligatures and times at once", async () => {
+    const user = userEvent.setup();
+    open();
+
+    await user.click(screen.getByRole("radio", { name: "IBM Plex Sans" }));
+    expect(root.style.getPropertyValue("--font-ui")).toBe('"IBM Plex Sans"');
+    await user.click(screen.getByRole("radio", { name: "Source Code Pro" }));
+    expect(root.style.getPropertyValue("--font-code")).toBe('"Source Code Pro Variable"');
+    await user.click(screen.getByRole("radio", { name: "16 px" }));
+    expect(root.style.getPropertyValue("--code-size")).toBe("16px");
+    await user.click(screen.getByRole("checkbox", { name: "Font ligatures" }));
+    expect(root.dataset.ligatures).toBe("on");
+    await user.click(screen.getByRole("radio", { name: "ISO 8601 (UTC)" }));
+    await user.click(screen.getByRole("checkbox", { name: "Reopen the last page" }));
+    expect(JSON.parse(localStorage.getItem("appearance")!)).toMatchObject({ time: "iso", reopenLastPage: true });
+
+    await user.click(screen.getByRole("button", { name: "Reset to defaults" }));
+    expect(root.style.getPropertyValue("--font-ui")).toBe("");
+    expect(screen.getByRole("radio", { name: "JetBrains Mono" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Reopen the last page" })).not.toBeChecked();
+  });
+
   it("closes with Escape", async () => {
     const onClose = open();
     await userEvent.keyboard("{Escape}");

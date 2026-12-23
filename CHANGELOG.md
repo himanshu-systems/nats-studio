@@ -14,6 +14,14 @@ All notable changes to this project are documented here. Format follows
   six presets or any colour you pick, adjusted where needed so text stays
   readable; an interface size from 90% to 125%; and a reduce-motion switch.
   The choice is kept on this computer.
+- **Fonts and text settings**, in Appearance. The fonts now ship with the app:
+  Inter, IBM Plex Sans or Atkinson Hyperlegible for the interface, and
+  JetBrains Mono, Fira Code, IBM Plex Mono or Source Code Pro for subjects,
+  keys and payloads, or your system's own. Set the code text size (13, 14 or
+  16 px), turn ligatures on, and wrap long payload lines.
+- Write times as local time, with milliseconds, or as ISO 8601 (UTC).
+- Reopen the last page when the app starts (off unless you turn it on). The
+  sidebar stays collapsed or open as you left it.
 - Recently used suggestions. Every subject field offers the subjects you used
   lately, newest first (remove one with × or Shift+Delete), and the queue group
   field does the same. Stream, bucket and consumer dropdowns list your recent
@@ -36,6 +44,7 @@ All notable changes to this project are documented here. Format follows
 
 ### Fixed
 
+- Ages read in whole seconds ("20s ago", not "20s868ms ago").
 - A bucket with many thousands of keys or objects no longer stalls the window.
   Keys and objects are listed by name instead of by last write.
 - NATS's internal subjects (`$KV.`, `$O.`) are only suggested once you type `$`.

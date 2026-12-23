@@ -14,6 +14,7 @@ import { Select } from "../../components/Select";
 import { ErrorNote } from "../../components/ErrorNote";
 import { useConfirm } from "../../components/ConfirmDialog";
 import { PayloadView, exportMessages, FlashBadge, fmtBytes, useFlash } from "../messaging/message";
+import { useTimeFormat } from "../../lib/time";
 
 const PAGE = 50;
 
@@ -56,6 +57,7 @@ export function MessageBrowserView(): JSX.Element {
 }
 
 function Browser({ connId }: { connId: string }): JSX.Element {
+  const times = useTimeFormat();
   const inFront = useInFront();
   const streams = useQuery({
     queryKey: streamsKey(connId),
@@ -229,7 +231,7 @@ function Browser({ connId }: { connId: string }): JSX.Element {
                       </span>
                       <span className="shrink-0 tabular-nums text-faint">{fmtBytes(m.size)}</span>
                       <span className="hidden shrink-0 text-faint sm:inline">
-                        {new Date(m.timeRfc3339).toLocaleTimeString()}
+                        {times.clock(m.timeRfc3339)}
                       </span>
                     </button>
                   </li>
@@ -315,6 +317,7 @@ function MessageDetail({
   msg: StoredMessageDto;
   onDeleted: () => void;
 }): JSX.Element {
+  const times = useTimeFormat();
   const qc = useQueryClient();
   const confirm = useConfirm();
   const { writeBlocked } = useAccess(connId);
@@ -363,7 +366,7 @@ function MessageDetail({
 
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted">
         <span className="tabular-nums">{fmtBytes(msg.size)}</span>
-        <span>{new Date(msg.timeRfc3339).toLocaleString()}</span>
+        <span>{times.dateTime(msg.timeRfc3339)}</span>
       </div>
 
       <PayloadView view={toView(msg)} />

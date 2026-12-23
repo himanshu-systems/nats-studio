@@ -34,6 +34,8 @@ It’s built with **Rust + Tauri v2** (small, secure, no Electron) and **React +
 
 **Appearance**
 - Eight colour themes in light and dark, your own accent colour, interface size and reduced motion.
+- Choose the interface font and the code font (shipped with the app, so it looks the same on every machine), the size of subjects and payloads, ligatures and line wrapping.
+- Times as local, with milliseconds, or ISO 8601 (UTC). It can reopen the last page you were on.
 
 **Messages**
 - **Live Tail** subscribes with wildcards and queue groups, with filtering, pause, export and manual replies to requests.

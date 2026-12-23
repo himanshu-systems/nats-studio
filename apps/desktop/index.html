@@ -22,7 +22,7 @@
         if (boot) {
           var vars = boot[dark ? "dark" : "light"];
           for (var name in vars) root.style.setProperty(name, vars[name]);
-          root.dataset.motion = boot.motion;
+          Object.assign(root.dataset, boot.data);
         }
       } catch (e) {}
     </script>

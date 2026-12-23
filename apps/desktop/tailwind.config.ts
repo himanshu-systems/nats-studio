@@ -32,26 +32,10 @@ export default {
           navy: "#131a29",
         },
       },
+      // Appearance picks the first of each; the rest cover missing glyphs.
       fontFamily: {
-        sans: [
-          '"Inter"',
-          '"Inter var"',
-          '"Segoe UI Variable Text"',
-          '"Segoe UI"',
-          "system-ui",
-          "-apple-system",
-          "sans-serif",
-        ],
-        mono: [
-          '"JetBrains Mono"',
-          '"Cascadia Code"',
-          '"Cascadia Mono"',
-          "ui-monospace",
-          "SFMono-Regular",
-          "Menlo",
-          "Consolas",
-          "monospace",
-        ],
+        sans: ["var(--font-ui)", '"Segoe UI"', "system-ui", "-apple-system", "sans-serif"],
+        mono: ["var(--font-code)", "ui-monospace", "SFMono-Regular", "Menlo", "Consolas", "monospace"],
       },
       boxShadow: {
         panel: "0 1px 2px rgb(2 6 23 / 0.04), 0 1px 3px rgb(2 6 23 / 0.06)",

@@ -1,10 +1,12 @@
 /**
- * Appearance: colour themes, accent colour, interface size and motion.
+ * Appearance: colour themes, accent colour, interface size, fonts and how text
+ * and times are shown, and motion.
  *
  * Light/dark itself is the `theme` setting (see `theme.tsx`); this is what sits
  * on top of it. A theme is a set of the CSS tokens declared in `index.css`,
  * written onto <html> when it isn't the default one. Kept on this device.
  */
+import { useSyncExternalStore } from "react";
 import themes from "./themes.json";
 
 export type Mode = "light" | "dark";
@@ -62,12 +64,53 @@ export const SCALES = [
   { percent: 125, name: "Larger" },
 ];
 
+/** Fonts shipped with the app (see `fonts.ts`), and the machine's own. */
+export const UI_FONTS = [
+  { id: "inter", name: "Inter", stack: '"Inter Variable"' },
+  { id: "system", name: "System font", stack: "system-ui" },
+  { id: "plex", name: "IBM Plex Sans", stack: '"IBM Plex Sans"' },
+  { id: "atkinson", name: "Atkinson Hyperlegible", stack: '"Atkinson Hyperlegible"' },
+];
+
+export const CODE_FONTS = [
+  { id: "jetbrains", name: "JetBrains Mono", stack: '"JetBrains Mono Variable"' },
+  // Not every webview knows `ui-monospace`, so name what to fall back to.
+  { id: "system", name: "System monospace", stack: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" },
+  { id: "fira", name: "Fira Code", stack: '"Fira Code Variable"' },
+  { id: "plex", name: "IBM Plex Mono", stack: '"IBM Plex Mono"' },
+  { id: "source", name: "Source Code Pro", stack: '"Source Code Pro Variable"' },
+];
+
+/** Size of subjects, keys and payloads, in pixels; 0 leaves it as designed. */
+export const CODE_SIZES = [
+  { px: 0, name: "As designed" },
+  { px: 13, name: "13 px" },
+  { px: 14, name: "14 px" },
+  { px: 16, name: "16 px" },
+];
+
+export const TIME_STYLES = [
+  { id: "local", name: "Local time" },
+  { id: "ms", name: "With milliseconds" },
+  { id: "iso", name: "ISO 8601 (UTC)" },
+] as const;
+export type TimeStyle = (typeof TIME_STYLES)[number]["id"];
+
 export interface Appearance {
   theme: string;
   /** "theme" (the theme's own), an `ACCENTS` id, or a custom "#rrggbb". */
   accent: string;
   scale: number;
   reduceMotion: boolean;
+  uiFont: string;
+  codeFont: string;
+  codeSize: number;
+  /** Draw `->`, `!=` and the like as one glyph, where the code font can. */
+  ligatures: boolean;
+  /** Wrap long payload lines instead of scrolling sideways. */
+  wrap: boolean;
+  time: TimeStyle;
+  reopenLastPage: boolean;
 }
 
 export const DEFAULT_APPEARANCE: Appearance = {
@@ -75,6 +118,13 @@ export const DEFAULT_APPEARANCE: Appearance = {
   accent: "theme",
   scale: 100,
   reduceMotion: false,
+  uiFont: "inter",
+  codeFont: "jetbrains",
+  codeSize: 0,
+  ligatures: false,
+  wrap: false,
+  time: "local",
+  reopenLastPage: false,
 };
 
 const STORAGE_KEY = "appearance";
@@ -97,6 +147,13 @@ export function loadAppearance(): Appearance {
     accent: HEX.test(accent) || ACCENTS.some((a) => a.id === accent) ? accent : "theme",
     scale: SCALES.some((s) => s.percent === raw.scale) ? raw.scale! : DEFAULT_APPEARANCE.scale,
     reduceMotion: raw.reduceMotion === true,
+    uiFont: UI_FONTS.some((f) => f.id === raw.uiFont) ? raw.uiFont! : DEFAULT_APPEARANCE.uiFont,
+    codeFont: CODE_FONTS.some((f) => f.id === raw.codeFont) ? raw.codeFont! : DEFAULT_APPEARANCE.codeFont,
+    codeSize: CODE_SIZES.some((s) => s.px === raw.codeSize) ? raw.codeSize! : DEFAULT_APPEARANCE.codeSize,
+    ligatures: raw.ligatures === true,
+    wrap: raw.wrap === true,
+    time: TIME_STYLES.some((t) => t.id === raw.time) ? raw.time! : DEFAULT_APPEARANCE.time,
+    reopenLastPage: raw.reopenLastPage === true,
   };
 }
 
@@ -171,14 +228,39 @@ export function paletteFor(appearance: Appearance, mode: Mode): Palette {
 
 const triplet = (hex: string): string => rgb(hex).join(" ");
 
+/** Fonts and code size, where they differ from what the stylesheet sets. */
+function textVars(appearance: Appearance): Record<string, string> {
+  const vars: Record<string, string> = {};
+  const ui = UI_FONTS.find((f) => f.id === appearance.uiFont);
+  if (ui && ui.id !== DEFAULT_APPEARANCE.uiFont) {
+    vars["--font-ui"] = ui.stack;
+    // The stylesheet's letter variants are Inter's; other fonts read them differently.
+    vars["--font-features"] = "normal";
+  }
+  const code = CODE_FONTS.find((f) => f.id === appearance.codeFont);
+  if (code && code.id !== DEFAULT_APPEARANCE.codeFont) vars["--font-code"] = code.stack;
+  if (appearance.codeSize > 0) vars["--code-size"] = `${appearance.codeSize}px`;
+  return vars;
+}
+
+/** Switches the stylesheet reads as `data-` attributes on <html>. */
+function rootData(appearance: Appearance): Record<string, string> {
+  return {
+    motion: appearance.reduceMotion ? "reduced" : "",
+    ligatures: appearance.ligatures ? "on" : "",
+    wrap: appearance.wrap ? "on" : "",
+    codeSize: appearance.codeSize > 0 ? "set" : "",
+  };
+}
+
 /**
- * The CSS properties to set on <html>. Empty for the default theme and accent,
- * which leaves the stylesheet in charge.
+ * The CSS properties to set on <html>. Empty for the defaults, which leaves the
+ * stylesheet in charge.
  */
 export function cssVars(appearance: Appearance, mode: Mode): Record<string, string> {
-  if (appearance.theme === "studio" && appearance.accent === "theme") return {};
+  const vars = textVars(appearance);
+  if (appearance.theme === "studio" && appearance.accent === "theme") return vars;
   const colors = paletteFor(appearance, mode);
-  const vars: Record<string, string> = {};
   for (const [token, value] of Object.entries(colors)) vars[`--c-${token}`] = triplet(value);
   // Charts draw "out" in teal; keep it apart from a green or teal accent.
   const h = hue(colors.accent);
@@ -186,25 +268,42 @@ export function cssVars(appearance: Appearance, mode: Mode): Record<string, stri
   return vars;
 }
 
-const MANAGED = [...Object.keys(THEMES[0]!.light).map((t) => `--c-${t}`), "--c-series-out"];
+const MANAGED = [
+  ...Object.keys(THEMES[0]!.light).map((t) => `--c-${t}`),
+  "--c-series-out",
+  "--font-ui",
+  "--font-features",
+  "--font-code",
+  "--code-size",
+];
+
+const listeners = new Set<() => void>();
 
 /** Put a choice into effect and remember it. */
 export function applyAppearance(appearance: Appearance, mode: Mode): void {
   const root = document.documentElement;
   for (const name of MANAGED) root.style.removeProperty(name);
   for (const [name, value] of Object.entries(cssVars(appearance, mode))) root.style.setProperty(name, value);
-  root.dataset.motion = appearance.reduceMotion ? "reduced" : "";
+  const data = rootData(appearance);
+  Object.assign(root.dataset, data);
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(appearance));
     localStorage.setItem(
       BOOT_KEY,
-      JSON.stringify({
-        light: cssVars(appearance, "light"),
-        dark: cssVars(appearance, "dark"),
-        motion: root.dataset.motion,
-      }),
+      JSON.stringify({ light: cssVars(appearance, "light"), dark: cssVars(appearance, "dark"), data }),
     );
   } catch {
     /* storage unavailable — the choice lasts for this session */
   }
+  listeners.forEach((changed) => changed());
+}
+
+const subscribe = (changed: () => void): (() => void) => {
+  listeners.add(changed);
+  return () => listeners.delete(changed);
+};
+
+/** How times are written, for whatever shows them. */
+export function useTimeStyle(): TimeStyle {
+  return useSyncExternalStore(subscribe, () => loadAppearance().time);
 }

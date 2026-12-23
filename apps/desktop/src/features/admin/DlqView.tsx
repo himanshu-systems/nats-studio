@@ -4,6 +4,7 @@ import { useAccess } from "../../lib/access";
 import { RequireConnection } from "../../components/RequireConnection";
 import { Badge, Button, EmptyState, SectionLabel, cx } from "../../components/ui";
 import { PUBLISH_CONFIRM_MS } from "../messaging/message";
+import { useTimeFormat } from "../../lib/time";
 
 const MAX_ROWS = 500;
 
@@ -44,6 +45,7 @@ export function DlqView(): JSX.Element {
 }
 
 function Dlq({ connId }: { connId: string }): JSX.Element {
+  const times = useTimeFormat();
   const [rows, setRows] = useState<DlqRow[]>([]);
   const [listening, setListening] = useState(false);
   const { writeBlocked } = useAccess(connId);
@@ -230,7 +232,7 @@ function Dlq({ connId }: { connId: string }): JSX.Element {
                   className={cx("border-b border-border/60", i % 2 === 1 && "bg-surface-2/40")}
                 >
                   <td className="whitespace-nowrap px-4 py-1.5 font-mono text-xs text-muted">
-                    {new Date(r.ts).toLocaleTimeString()}
+                    {times.clock(r.ts)}
                   </td>
                   <td className="px-4 py-1.5">
                     <Badge tone={KIND_META[r.kind].tone}>{KIND_META[r.kind].label}</Badge>

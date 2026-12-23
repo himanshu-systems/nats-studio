@@ -1,5 +1,24 @@
 import { useEffect } from "react";
 import { create } from "zustand";
+import { findNavItem } from "../nav";
+import { loadAppearance } from "./appearance";
+
+const LAST_PAGE_KEY = "ns.lastPage";
+const SIDEBAR_KEY = "ns.sidebarCollapsed";
+
+function stored(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+/** Overview, unless Appearance says to carry on where you were. */
+export function startPage(): string {
+  const last = loadAppearance().reopenLastPage ? stored(LAST_PAGE_KEY) : null;
+  return last && findNavItem(last) ? last : "overview";
+}
 
 interface UiState {
   /** Active nav item id (see `nav.ts`). */
@@ -50,9 +69,9 @@ export interface JsTarget {
 
 /** Client-only UI state: which feature view is showing, sidebar collapse. */
 export const useUiStore = create<UiState>((set) => ({
-  view: "overview",
+  view: startPage(),
   setView: (view) => set({ view }),
-  sidebarCollapsed: false,
+  sidebarCollapsed: stored(SIDEBAR_KEY) === "true",
   toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
   tailSubject: null,
   tailQueueGroup: null,
@@ -65,6 +84,15 @@ export const useUiStore = create<UiState>((set) => ({
   editProfile: (target) => set({ view: "connections", profileToEdit: target }),
   clearProfileToEdit: () => set({ profileToEdit: null }),
 }));
+
+useUiStore.subscribe((state, before) => {
+  try {
+    if (state.view !== before.view) localStorage.setItem(LAST_PAGE_KEY, state.view);
+    if (state.sidebarCollapsed !== before.sidebarCollapsed) localStorage.setItem(SIDEBAR_KEY, String(state.sidebarCollapsed));
+  } catch {
+    /* storage unavailable — nothing is remembered */
+  }
+});
 
 /**
  * Consume a `jsTarget` addressed to `view`: calls `apply` once, then clears it.

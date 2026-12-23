@@ -323,7 +323,7 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
                       )}
                     >
                       <span className="block truncate font-mono text-xs">{o.name}</span>
-                      <span className="text-[11px] text-muted">{formatBytes(o.size)}</span>
+                      <span className="block text-[11px] leading-5 text-muted">{formatBytes(o.size)}</span>
                     </button>
                   )}
                 </LongList>

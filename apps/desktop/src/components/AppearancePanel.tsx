@@ -1,8 +1,20 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ThemePreference } from "@bindings";
-import { ACCENTS, paletteFor, SCALES, THEMES, type Appearance, type Palette } from "../lib/appearance";
+import {
+  ACCENTS,
+  CODE_FONTS,
+  CODE_SIZES,
+  paletteFor,
+  SCALES,
+  THEMES,
+  TIME_STYLES,
+  UI_FONTS,
+  type Appearance,
+  type Palette,
+} from "../lib/appearance";
 import { useTheme } from "../lib/theme";
+import { fmtClock } from "../lib/time";
 import { Button, cx, IconButton } from "./ui";
 
 const MODES = [
@@ -12,13 +24,16 @@ const MODES = [
 ];
 
 /**
- * The Appearance panel. Slides over the right edge without dimming the app, so
+ * The Appearance panel: colours, size, fonts and how text and times are shown.
+ * Slides over the right edge without dimming the app, so
  * every change can be seen as it's made. Escape or the close button dismisses it.
  */
 export function AppearancePanel({ onClose }: { onClose: () => void }): JSX.Element {
   const { pref, resolved, setPref, appearance, setAppearance, resetAppearance } = useTheme();
   const panelRef = useRef<HTMLElement>(null);
   const custom = appearance.accent.startsWith("#") ? appearance.accent : null;
+  // The moment shown beside each time style.
+  const [opened] = useState(() => new Date());
 
   useEffect(() => {
     panelRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
@@ -137,24 +152,115 @@ export function AppearancePanel({ onClose }: { onClose: () => void }): JSX.Eleme
             </div>
           </Group>
 
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <label htmlFor="reduce-motion" className="block cursor-pointer font-medium text-content">
-                Reduce motion
-              </label>
-              <p id="reduce-motion-hint" className="text-xs text-muted">
-                Turn off page fades and sliding panels.
-              </p>
+          <Group title="Interface font">
+            <div className="grid grid-cols-2 gap-2">
+              {UI_FONTS.map((f) => (
+                <Choice
+                  key={f.id}
+                  group="ui-font"
+                  label={f.name}
+                  checked={appearance.uiFont === f.id}
+                  onSelect={() => setAppearance({ uiFont: f.id })}
+                >
+                  <span className="block px-1.5 py-1" style={{ fontFamily: f.stack }}>
+                    <span className="block text-base leading-6">Il1 O0 Ag</span>
+                    <span className="block text-xs text-muted">{f.name}</span>
+                  </span>
+                </Choice>
+              ))}
             </div>
-            <input
-              id="reduce-motion"
-              type="checkbox"
-              aria-describedby="reduce-motion-hint"
-              className="h-4 w-4 cursor-pointer accent-[rgb(var(--c-accent))]"
-              checked={appearance.reduceMotion}
-              onChange={(e) => setAppearance({ reduceMotion: e.target.checked })}
-            />
-          </div>
+          </Group>
+
+          <Group title="Code font">
+            <p className="-mt-1 mb-2 text-xs text-muted">For subjects, keys and payloads.</p>
+            <div className="space-y-2">
+              {CODE_FONTS.map((f) => (
+                <Choice
+                  key={f.id}
+                  group="code-font"
+                  label={f.name}
+                  checked={appearance.codeFont === f.id}
+                  onSelect={() => setAppearance({ codeFont: f.id })}
+                >
+                  <span className="flex items-baseline justify-between gap-3 px-1.5 py-1" style={{ fontFamily: f.stack }}>
+                    <span className="truncate text-[13px]">orders.eu.&gt; Il1 O0</span>
+                    <span className="shrink-0 text-xs text-muted">{f.name}</span>
+                  </span>
+                </Choice>
+              ))}
+            </div>
+          </Group>
+
+          <Group title="Code text size">
+            <div className="grid grid-cols-4 gap-2">
+              {CODE_SIZES.map((s) => (
+                <Choice
+                  key={s.px}
+                  group="code-size"
+                  label={s.name}
+                  checked={appearance.codeSize === s.px}
+                  onSelect={() => setAppearance({ codeSize: s.px })}
+                >
+                  <span className="flex h-full items-center justify-center py-1 text-center text-xs font-medium">{s.name}</span>
+                </Choice>
+              ))}
+            </div>
+            <pre
+              aria-label="Text preview"
+              className="mt-2 overflow-x-auto rounded-lg border border-border bg-surface-2 p-3 font-mono text-xs leading-relaxed text-content"
+            >
+              {'orders.eu.created -> 3 subscribers\n{"id": 1042, "total": 42.5, "paid": true, "note": "retry if status != 200 or age >= 5s"}'}
+            </pre>
+          </Group>
+
+          <Toggle
+            id="ligatures"
+            label="Font ligatures"
+            hint="Join character pairs, such as arrows and “not equal”, where the code font can."
+            checked={appearance.ligatures}
+            onChange={(ligatures) => setAppearance({ ligatures })}
+          />
+          <Toggle
+            id="wrap"
+            label="Wrap long lines"
+            hint="Fold long payload lines instead of scrolling sideways."
+            checked={appearance.wrap}
+            onChange={(wrap) => setAppearance({ wrap })}
+          />
+
+          <Group title="Times">
+            <div className="space-y-2">
+              {TIME_STYLES.map((t) => (
+                <Choice
+                  key={t.id}
+                  group="time"
+                  label={t.name}
+                  checked={appearance.time === t.id}
+                  onSelect={() => setAppearance({ time: t.id })}
+                >
+                  <span className="flex items-baseline justify-between gap-3 px-1.5 py-1">
+                    <span className="text-xs font-medium">{t.name}</span>
+                    <span className="text-[11px] tabular-nums text-muted">{fmtClock(opened, t.id)}</span>
+                  </span>
+                </Choice>
+              ))}
+            </div>
+          </Group>
+
+          <Toggle
+            id="reopen"
+            label="Reopen the last page"
+            hint="Start where you left off instead of on Overview."
+            checked={appearance.reopenLastPage}
+            onChange={(reopenLastPage) => setAppearance({ reopenLastPage })}
+          />
+          <Toggle
+            id="reduce-motion"
+            label="Reduce motion"
+            hint="Turn off page fades and sliding panels."
+            checked={appearance.reduceMotion}
+            onChange={(reduceMotion) => setAppearance({ reduceMotion })}
+          />
         </div>
 
         <footer className="border-t border-border px-5 py-3">
@@ -177,10 +283,41 @@ export function AppearancePanel({ onClose }: { onClose: () => void }): JSX.Eleme
 
 function Group({ title, children }: { title: string; children: ReactNode }): JSX.Element {
   return (
-    <fieldset>
+    // A fieldset is otherwise as wide as its widest line, and pushes the panel sideways.
+    <fieldset className="min-w-0">
       <legend className="mb-2 font-semibold text-content">{title}</legend>
       {children}
     </fieldset>
+  );
+}
+
+/** An on/off setting with a line saying what it does. */
+function Toggle(props: {
+  id: string;
+  label: string;
+  hint: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}): JSX.Element {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <div>
+        <label htmlFor={props.id} className="block cursor-pointer font-medium text-content">
+          {props.label}
+        </label>
+        <p id={`${props.id}-hint`} className="text-xs text-muted">
+          {props.hint}
+        </p>
+      </div>
+      <input
+        id={props.id}
+        type="checkbox"
+        aria-describedby={`${props.id}-hint`}
+        className="h-4 w-4 shrink-0 cursor-pointer accent-[rgb(var(--c-accent))]"
+        checked={props.checked}
+        onChange={(e) => props.onChange(e.target.checked)}
+      />
+    </div>
   );
 }
 
@@ -199,7 +336,7 @@ function Choice({
   children: ReactNode;
 }): JSX.Element {
   return (
-    <label className="cursor-pointer">
+    <label className="block cursor-pointer">
       <input type="radio" name={group} aria-label={label} className="peer sr-only" checked={checked} onChange={onSelect} />
       <span className="block h-full rounded-lg border border-border p-1 text-content transition-colors hover:bg-surface-2 peer-checked:border-accent peer-checked:ring-1 peer-checked:ring-accent peer-focus-visible:ring-2 peer-focus-visible:ring-accent">
         {children}

@@ -3,6 +3,7 @@ import type { MessageView, MessageHeader } from "@bindings";
 import { NatsStudioError } from "@bindings";
 import { Badge, cx } from "../../components/ui";
 import { Icon } from "../../components/Icon";
+import { useTimeFormat } from "../../lib/time";
 
 /** How long an interactive publish waits for the server to refuse it. Core
  *  NATS never acknowledges a publish, so silence for this long counts as sent
@@ -169,6 +170,7 @@ const FORMAT_TONE: Record<string, "accent" | "positive" | "neutral" | "warning">
 
 /** Compact one-line metadata row for a decoded message. */
 export function MessageMeta({ view }: { view: MessageView }): JSX.Element {
+  const times = useTimeFormat();
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
       <span className="font-medium text-content">{view.subject}</span>
@@ -176,7 +178,7 @@ export function MessageMeta({ view }: { view: MessageView }): JSX.Element {
       <span className="tabular-nums">{fmtBytes(view.size)}</span>
       {view.compression !== "none" && <Badge tone="warning">{view.compression}</Badge>}
       {view.reply && <span className="truncate">reply → {view.reply}</span>}
-      <span className="text-faint">{new Date(view.ts).toLocaleTimeString()}</span>
+      <span className="text-faint">{times.clock(view.ts)}</span>
     </div>
   );
 }

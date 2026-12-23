@@ -7,6 +7,7 @@ import { SubjectInput } from "../../components/SubjectInput";
 import { rememberSubject } from "../../lib/subjectSuggest";
 import { explainError } from "../messaging/message";
 import { predict, suggestTrySubject, trySubjectError, TRY_HEADER, verdict, type TryOp, type TryResult } from "./accessTryModel";
+import { useTimeFormat } from "../../lib/time";
 
 /** How long the server gets to refuse before a try counts as accepted. */
 const REFUSAL_WINDOW_MS = 750;
@@ -95,7 +96,7 @@ export function AccessTry({ connId, me }: { connId: string; me?: SessionIdentity
 }
 
 function TryRow({ r }: { r: TryResult }): JSX.Element {
-  const time = new Date(r.at).toLocaleTimeString();
+  const time = useTimeFormat().clock(r.at);
   const surprise = !r.failed && r.predicted !== "unknown" && r.ok !== (r.predicted === "allowed");
   return (
     <li className="flex items-start gap-3 px-3 py-2.5 text-sm">

@@ -46,6 +46,7 @@ import {
   type Draft,
   type JsonCheck,
 } from "./publishDraft";
+import { useTimeFormat } from "../../lib/time";
 
 const SAVED_REQUESTS_KEY = ["savedRequests"] as const;
 /** How long to wait for a stream to confirm it stored a message. */
@@ -471,7 +472,8 @@ function Publisher({ connId }: { connId: string }): JSX.Element {
         </Panel>
       </div>
 
-      <div className="flex h-full min-h-0 flex-col gap-4">
+      {/* The cards keep a readable height; in a short or zoomed window the column scrolls. */}
+      <div className="flex h-full min-h-0 flex-col gap-4 overflow-auto">
         <Preview
           built={preview.built}
           problem={preview.problem}
@@ -810,7 +812,7 @@ function Preview(props: {
   const limit = props.maxPayload && props.maxPayload > 0 ? props.maxPayload : undefined;
   const body = m ? payloadText(m, props.format) : "";
   return (
-    <Panel className="flex max-h-[58%] min-h-0 shrink-0 flex-col p-0">
+    <Panel className="flex max-h-[58%] min-h-[7rem] shrink-0 flex-col p-0">
       <div className="flex items-center gap-2 border-b border-border px-3 py-2">
         <h2 className="text-sm font-medium text-content">{props.count > 1 ? "Message 1 as sent" : "Message as sent"}</h2>
         {m && <span className="text-xs tabular-nums text-muted">{fmtBytes(props.size)}</span>}
@@ -822,63 +824,66 @@ function Preview(props: {
           </span>
         )}
       </div>
-      <div className="min-h-0 flex-1 overflow-auto px-3 py-2.5 font-mono text-xs leading-relaxed">
-        {props.problem || !m ? (
-          <p className="flex items-start gap-1.5 font-sans text-danger">
-            <Icon name="alert" size={14} className="mt-px shrink-0" />
-            <span>
-              {props.problem ?? "Nothing to send yet."}
-              <span className="block text-muted">Publish stays off until this is fixed.</span>
-            </span>
-          </p>
-        ) : (
-          <>
-            <p className="break-all text-content">
-              <span className="text-faint">subject </span>
-              {m.subject}
-              {props.reply && (
-                <>
-                  <span className="text-faint"> reply </span>
-                  {props.reply}
-                </>
-              )}
+      {/* The notes sit under the message and scroll with it, so a short card shows the message first. */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-auto">
+        <div className="shrink-0 px-3 py-2.5 font-mono text-xs leading-relaxed">
+          {props.problem || !m ? (
+            <p className="flex items-start gap-1.5 font-sans text-danger">
+              <Icon name="alert" size={14} className="mt-px shrink-0" />
+              <span>
+                {props.problem ?? "Nothing to send yet."}
+                <span className="block text-muted">Publish stays off until this is fixed.</span>
+              </span>
             </p>
-            {m.headers.map((h, i) => (
-              <p key={`${h.name}-${i}`} className="break-all">
-                <span className="text-muted">{h.name}:</span> <span className="text-content">{h.value}</span>
-                {m.added.includes(h.name) && (
-                  <span className="ml-2 font-sans">
-                    <Badge>added by Studio</Badge>
-                  </span>
+          ) : (
+            <>
+              <p className="break-all text-content">
+                <span className="text-faint">subject </span>
+                {m.subject}
+                {props.reply && (
+                  <>
+                    <span className="text-faint"> reply </span>
+                    {props.reply}
+                  </>
                 )}
               </p>
-            ))}
-            <pre className={cx("mt-2 whitespace-pre-wrap break-all border-t border-border pt-2", body === "" ? "text-faint" : "text-content")}>
-              {body === "" ? "(empty body)" : body}
-            </pre>
-          </>
-        )}
-      </div>
-      {m && !props.problem && (
-        <div className="space-y-0.5 border-t border-border px-3 py-1.5 text-[11px] text-muted">
-          <p className="tabular-nums">
-            Body {fmtBytes(m.bytes.length)}
-            {m.headerBytes > 0 && ` + headers ${fmtBytes(m.headerBytes)}`}
-            {limit && (
-              <span className={props.size > limit ? "text-danger" : undefined}>
-                {props.size > limit ? `: over this server's limit of ${fmtBytes(limit)}` : ` of ${fmtBytes(limit)} allowed`}
-              </span>
-            )}
-            <InfoTip text="NATS counts the headers and the body against the server's max_payload (from the INFO it sent on connect)." />
-          </p>
-          {props.varies && <p>Placeholders get new values in every message; this is message 1.</p>}
-          {props.cli && props.context && (
-            <p>
-              The command uses the <code className="font-mono">{props.context}</code> context: save it from Connections.
-            </p>
+              {m.headers.map((h, i) => (
+                <p key={`${h.name}-${i}`} className="break-all">
+                  <span className="text-muted">{h.name}:</span> <span className="text-content">{h.value}</span>
+                  {m.added.includes(h.name) && (
+                    <span className="ml-2 font-sans">
+                      <Badge>added by Studio</Badge>
+                    </span>
+                  )}
+                </p>
+              ))}
+              <pre className={cx("mt-2 whitespace-pre-wrap break-all border-t border-border pt-2", body === "" ? "text-faint" : "text-content")}>
+                {body === "" ? "(empty body)" : body}
+              </pre>
+            </>
           )}
         </div>
-      )}
+        {m && !props.problem && (
+          <div className="mt-auto shrink-0 space-y-0.5 border-t border-border px-3 py-1.5 text-[11px] text-muted">
+            <p className="tabular-nums">
+              Body {fmtBytes(m.bytes.length)}
+              {m.headerBytes > 0 && ` + headers ${fmtBytes(m.headerBytes)}`}
+              {limit && (
+                <span className={props.size > limit ? "text-danger" : undefined}>
+                  {props.size > limit ? `: over this server's limit of ${fmtBytes(limit)}` : ` of ${fmtBytes(limit)} allowed`}
+                </span>
+              )}
+              <InfoTip text="NATS counts the headers and the body against the server's max_payload (from the INFO it sent on connect)." />
+            </p>
+            {props.varies && <p>Placeholders get new values in every message; this is message 1.</p>}
+            {props.cli && props.context && (
+              <p>
+                The command uses the <code className="font-mono">{props.context}</code> context: save it from Connections.
+              </p>
+            )}
+          </div>
+        )}
+      </div>
     </Panel>
   );
 }
@@ -900,7 +905,7 @@ function Sent(props: {
   onBrowse: (stream: string) => void;
 }): JSX.Element {
   return (
-    <Panel className="flex min-h-0 flex-1 flex-col p-0">
+    <Panel className="flex min-h-[5.5rem] flex-1 flex-col p-0">
       <div className="flex items-center gap-2 border-b border-border px-3 py-2">
         <h2 className="text-sm font-medium text-content">Sent</h2>
         {props.runs.length > 0 && <span className="text-xs tabular-nums text-muted">{props.runs.length}</span>}
@@ -943,6 +948,7 @@ function Sent(props: {
 }
 
 function RunRow({ run, onLoad, onBrowse }: { run: Run; onLoad: () => void; onBrowse: (stream: string) => void }): JSX.Element {
+  const times = useTimeFormat();
   const icon = run.outcome === "failed" ? "alert" : run.outcome === "stopped" ? "x" : "check";
   const color = run.outcome === "failed" ? "text-danger" : run.outcome === "stopped" ? "text-muted" : "text-positive";
   return (
@@ -953,7 +959,7 @@ function RunRow({ run, onLoad, onBrowse }: { run: Run; onLoad: () => void; onBro
           {run.draft.subject.trim()}
         </span>
         <time className="shrink-0 tabular-nums text-faint" dateTime={run.at.toISOString()}>
-          {run.at.toLocaleTimeString()}
+          {times.clock(run.at)}
         </time>
       </div>
       <p className={cx("mt-0.5 pl-[22px]", run.outcome === "failed" ? "text-danger" : "text-muted")}>{summary(run)}</p>
