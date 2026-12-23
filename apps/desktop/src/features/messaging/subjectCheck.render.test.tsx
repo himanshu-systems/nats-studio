@@ -80,7 +80,7 @@ describe("Subject Checker", () => {
   it("shows subscribers, storing streams and the consumers that would deliver", async () => {
     await check("orders.new");
     expect(await screen.findByText("billing")).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("Stored by ORDERS. one member of a queue group gets it.");
+    expect(screen.getByRole("status")).toHaveTextContent("Stored by ORDERS. One member of a queue group gets it.");
     expect(screen.getByText("workers")).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "shipper" })).toBeInTheDocument();
     expect(screen.getByText("paused")).toBeInTheDocument();
@@ -91,6 +91,22 @@ describe("Subject Checker", () => {
   it("warns when nothing would receive it", async () => {
     await check("payments.new");
     expect(await screen.findByText(/Nothing would receive a message on this right now/)).toBeInTheDocument();
+  });
+
+  it("doesn't say nothing would receive it when another account is listening", async () => {
+    api.connz.mockResolvedValue({
+      total: 2,
+      connections: [
+        { cid: 9, account: "APP", subscriptionsDetail: [] },
+        { cid: 5, name: "billing", account: "OTHER", subscriptionsDetail: [{ subject: "shared.*" }] },
+      ],
+    });
+    await check("shared.lonely");
+    expect(await screen.findByText("billing")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Not stored. No client in this account is subscribed. 1 subscription in another account would get it only if the subject is shared with that account.",
+    );
+    expect(screen.queryByText(/Nothing would receive/)).not.toBeInTheDocument();
   });
 
   it("reads the server again when Check is pressed a second time", async () => {

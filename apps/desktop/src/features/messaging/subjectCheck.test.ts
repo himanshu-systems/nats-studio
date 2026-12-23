@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ConnInfoDto, ConsumerInfoDto, StreamInfoDto } from "@bindings";
-import { consumerReceives, describeReceivers, findReceivers, findStreams } from "./subjectCheck";
+import { consumerReceives, describeElsewhere, describeReceivers, findReceivers, findStreams } from "./subjectCheck";
 
 function client(cid: number, subs: [string, string?][], over: Partial<ConnInfoDto> = {}): ConnInfoDto {
   return {
@@ -34,6 +34,10 @@ describe("findReceivers", () => {
     expect(elsewhere).toEqual([]);
     expect(describeReceivers(here)).toBe("1 subscription gets a copy, and one member of a queue group gets it");
     expect(describeReceivers([])).toBe("No connected client is subscribed");
+    expect(describeReceivers([], 1)).toBe("No client in this account is subscribed");
+    expect(describeReceivers(here.filter((r) => r.queue))).toBe("One member of a queue group gets it");
+    expect(describeElsewhere(1)).toContain("1 subscription in another account would get it only if");
+    expect(describeElsewhere(2)).toContain("2 subscriptions in other accounts");
   });
 
   it("keeps other accounts apart from this app's", () => {

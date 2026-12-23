@@ -15,6 +15,7 @@ import { consumerFilters } from "../jetstream/jsModel";
 import { errorMessage } from "./message";
 import {
   consumerReceives,
+  describeElsewhere,
   describeReceivers,
   findReceivers,
   findStreams,
@@ -156,14 +157,16 @@ function Verdict(props: {
 }): JSX.Element {
   const { subscribers, storing, storageKnown } = props;
   const known = subscribers.kind === "ok";
-  const nobody = known && storageKnown && storing.length === 0 && subscribers.here.length === 0;
+  const elsewhere = subscribers.kind === "ok" ? subscribers.elsewhere.length : 0;
+  const unheard = known && storageKnown && storing.length === 0 && subscribers.here.length === 0;
+  const nobody = unheard && elsewhere === 0;
   const stored = !storageKnown
     ? "Checking streams"
     : storing.length === 0
       ? "Not stored"
       : `Stored by ${storing.map((s) => s.name).join(", ")}${storing.some((s) => !s.all) ? " (not all of it)" : ""}`;
   const delivered = known
-    ? describeReceivers(subscribers.here)
+    ? describeReceivers(subscribers.here, elsewhere)
     : subscribers.kind === "checking"
       ? "Checking subscribers"
       : "Subscribers unknown";
@@ -171,11 +174,13 @@ function Verdict(props: {
   return (
     <div
       role="status"
-      className={cx("rounded-lg border px-4 py-3", nobody ? "border-warning/30 bg-warning/10" : "border-accent/25 bg-accent/10")}
+      className={cx("rounded-lg border px-4 py-3", unheard ? "border-warning/30 bg-warning/10" : "border-accent/25 bg-accent/10")}
     >
       <p className="font-mono text-sm font-semibold text-content">{props.subject}</p>
       <p className="mt-1 text-xs text-content">
-        {nobody ? "Nothing would receive a message on this right now: no subscriber and no stream." : `${stored}. ${delivered}.`}
+        {nobody
+          ? "Nothing would receive a message on this right now: no subscriber and no stream."
+          : `${stored}. ${delivered}.${elsewhere > 0 ? ` ${describeElsewhere(elsewhere)}.` : ""}`}
       </p>
     </div>
   );
@@ -206,7 +211,9 @@ function SubscriberList({ state, profileId }: { state: Subscribers; profileId: s
   return (
     <div className="space-y-2">
       {state.here.length === 0 ? (
-        <p className="text-xs text-muted">No connected client is subscribed to it.</p>
+        <p className="text-xs text-muted">
+          {state.elsewhere.length > 0 ? "No client in this account" : "No connected client"} is subscribed to it.
+        </p>
       ) : (
         <ReceiverTable receivers={state.here} />
       )}

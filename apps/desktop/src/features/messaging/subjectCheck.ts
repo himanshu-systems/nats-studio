@@ -77,12 +77,22 @@ export function consumerReceives(subject: string, consumer: ConsumerInfoDto): bo
 const plural = (n: number, word: string): string => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
 
 /** "2 subscriptions get a copy, and one member of each of 1 queue group". */
-export function describeReceivers(receivers: Receiver[]): string {
-  if (receivers.length === 0) return "No connected client is subscribed";
+export function describeReceivers(receivers: Receiver[], inOtherAccounts = 0): string {
+  if (receivers.length === 0) {
+    return inOtherAccounts > 0 ? "No client in this account is subscribed" : "No connected client is subscribed";
+  }
   const direct = receivers.filter((r) => !r.queue).length;
   const queues = new Set(receivers.flatMap((r) => (r.queue ? [r.queue] : []))).size;
   const parts: string[] = [];
   if (direct > 0) parts.push(`${plural(direct, "subscription")} ${direct === 1 ? "gets" : "get"} a copy`);
   if (queues > 0) parts.push(`one member of ${queues === 1 ? "a queue group" : `each of ${queues} queue groups`} gets it`);
-  return parts.join(", and ");
+  const sentence = parts.join(", and ");
+  return sentence.charAt(0).toUpperCase() + sentence.slice(1);
+}
+
+/** Whether another account gets it depends on what is shared, which isn't known here. */
+export function describeElsewhere(count: number): string {
+  return count === 1
+    ? "1 subscription in another account would get it only if the subject is shared with that account"
+    : `${count.toLocaleString()} subscriptions in other accounts would get it only if the subject is shared with theirs`;
 }
