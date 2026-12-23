@@ -609,7 +609,7 @@ function JetStreamSection(props: {
               <UsageBar label="Streams" used={a.streams} limit={a.maxStreams} fmt={count} />
               <UsageBar label="Consumers" used={a.consumers} limit={a.maxConsumers} fmt={count} />
               <p className="text-xs text-muted">
-                {count(a.apiTotal)} JetStream API requests from this account
+                {count(a.apiTotal)} JetStream API {a.apiTotal === 1 ? "request" : "requests"} from this account
                 {a.apiErrors > 0 && <span className="text-warning">, {count(a.apiErrors)} failed</span>}.
               </p>
             </>
