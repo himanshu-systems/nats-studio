@@ -297,7 +297,7 @@ function Publisher({ connId }: { connId: string }): JSX.Element {
               ) : (
                 <Button icon="send" onClick={() => void send()} disabled={!canSend} title={blocker ?? `Publish (${MOD}+Enter)`}>
                   {draft.count > 1 ? `Publish ${clampCount(draft.count).toLocaleString()}` : "Publish"}
-                  <kbd className="ml-1 rounded border border-white/30 px-1 text-[10px] font-normal opacity-80">{MOD} ↵</kbd>
+                  <kbd className="ml-1 rounded border border-accent-content/30 px-1 text-[10px] font-normal opacity-80">{MOD} ↵</kbd>
                 </Button>
               )}
             </div>

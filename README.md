@@ -32,6 +32,9 @@ It’s built with **Rust + Tauri v2** (small, secure, no Electron) and **React +
 - Set a connection to **read-only** or **write-only** to guard against mistakes. Your server's permissions remain the real limit.
 - The overview shows who you are logged in as and what you may publish and subscribe to, with a live test against the server, plus server health and JetStream usage.
 
+**Appearance**
+- Eight colour themes in light and dark, your own accent colour, interface size and reduced motion.
+
 **Messages**
 - **Live Tail** subscribes with wildcards and queue groups, with filtering, pause, export and manual replies to requests.
 - **Publisher** offers templates with `{{uuid}}`, `{{seq}}` and `{{timestamp}}` variables, JSON validation, headers and burst mode.

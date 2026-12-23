@@ -6,6 +6,15 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Themes and appearance settings.** A new button in the top bar opens
+  Appearance: eight colour themes (Studio, Graphite, Midnight, Ocean, Forest,
+  Plum, Sand and High contrast), each in light and dark; an accent colour from
+  six presets or any colour you pick, adjusted where needed so text stays
+  readable; an interface size from 90% to 125%; and a reduce-motion switch.
+  The choice is kept on this computer.
+
 ## [0.5.0] - 2026-12-22
 
 ### Added

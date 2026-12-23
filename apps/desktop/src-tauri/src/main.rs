@@ -40,8 +40,10 @@ fn no_page_zoom(webview: &webkit2gtk::WebView) {
         }
     });
     webview.connect_zoom_level_notify(|view| {
-        if (view.zoom_level() - 1.0).abs() > f64::EPSILON {
-            view.set_zoom_level(1.0);
+        // The only zoom allowed is the interface size chosen in Appearance.
+        let chosen = commands::ui_scale();
+        if (view.zoom_level() - chosen).abs() > f64::EPSILON {
+            view.set_zoom_level(chosen);
         }
     });
 }
@@ -91,6 +93,7 @@ fn main() {
             commands::app_health,
             commands::settings_get,
             commands::settings_update,
+            commands::ui_set_scale,
             commands::log_query,
             commands::connection_list_profiles,
             commands::connection_create_profile,

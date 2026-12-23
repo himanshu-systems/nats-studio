@@ -24,6 +24,7 @@ const COMMANDS: &[(&str, Gate)] = &[
     ("app_health", Open),
     ("settings_get", Open),
     ("settings_update", Open),
+    ("ui_set_scale", Open),
     ("log_query", Open),
     ("connection_list_profiles", Open),
     ("connection_create_profile", Open),

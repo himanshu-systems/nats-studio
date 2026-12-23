@@ -1,6 +1,8 @@
 //! The `#[tauri::command]` surface: thin handlers that delegate to the services
 //! and map domain errors to the wire `IpcError` via `ns_ipc::map_ipc`.
 
+use std::sync::atomic::{AtomicU32, Ordering};
+
 use ns_connection::{publish_access, Access};
 use ns_core::{SavedRequestId, SavedRequestRepo, SettingsRepo, SubscriptionId};
 use ns_ipc::{map_ipc, to_ipc_error};
@@ -9,10 +11,10 @@ use ns_types::{
     ConnectionSummary, ConnzDto, ConnzRequest, ConsumerInfoDto, CreateConsumerRequest,
     CreateProfileRequest, CreateSavedRequestRequest, CreateStreamRequest, DeleteConsumerRequest,
     DeleteMessageRequest, DeleteObjectRequest, DeleteProfileRequest, DeleteSavedRequestRequest,
-    DeleteStreamRequest, FetchMessagesRequest, FetchMessagesResponse, GetMessagesRequest,
-    GetMessagesResponse, GetObjectRequest, GetObjectResponse, GetStreamRequest, HealthStatus,
-    IpcError, JsAccountInfoDto, JsAccountInfoRequest, KvCreateBucketRequest, KvDeleteRequest,
-    KvGetRequest, KvGetResponse, KvPutRequest, KvPutResponse, ListBucketsRequest,
+    DeleteStreamRequest, ErrorCode, FetchMessagesRequest, FetchMessagesResponse,
+    GetMessagesRequest, GetMessagesResponse, GetObjectRequest, GetObjectResponse, GetStreamRequest,
+    HealthStatus, IpcError, JsAccountInfoDto, JsAccountInfoRequest, KvCreateBucketRequest,
+    KvDeleteRequest, KvGetRequest, KvGetResponse, KvPutRequest, KvPutResponse, ListBucketsRequest,
     ListBucketsResponse, ListConnectionsResponse, ListConsumersRequest, ListConsumersResponse,
     ListKeysRequest, ListKeysResponse, ListObjectBucketsRequest, ListObjectBucketsResponse,
     ListObjectsRequest, ListObjectsResponse, ListProfilesResponse, ListSavedRequestsResponse,
@@ -73,6 +75,22 @@ pub async fn settings_update(
     state: State<'_, AppState>,
 ) -> Result<(), IpcError> {
     map_ipc(state.settings_repo.save(&req.settings).await)
+}
+
+/// The interface size chosen in Appearance, as a percentage.
+static UI_SCALE_PERCENT: AtomicU32 = AtomicU32::new(100);
+
+/// The same as a zoom factor, for the Linux zoom guard in `main.rs`.
+pub fn ui_scale() -> f64 {
+    f64::from(UI_SCALE_PERCENT.load(Ordering::Relaxed)) / 100.0
+}
+
+#[tauri::command]
+pub fn ui_set_scale(req: u32, webview: tauri::Webview) -> Result<(), IpcError> {
+    UI_SCALE_PERCENT.store(req.clamp(80, 150), Ordering::Relaxed);
+    webview
+        .set_zoom(ui_scale())
+        .map_err(|e| IpcError::new(ErrorCode::Internal, e.to_string(), false))
 }
 
 #[tauri::command]
