@@ -9,3 +9,6 @@ publish = false
 [dependencies]
 serde = { workspace = true }
 typeshare = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

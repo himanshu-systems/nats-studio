@@ -6,6 +6,10 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Opening a consumer's Config tab could blank the whole window.
+
 ## [0.5.0] - 2026-12-22
 
 ### Added
