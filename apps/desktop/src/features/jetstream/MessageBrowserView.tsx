@@ -65,7 +65,7 @@ function Browser({ connId }: { connId: string }): JSX.Element {
   });
   const streamNames = (streams.data?.streams ?? []).map((s) => s.config.name);
 
-  const streamChoice = useListChoice(streamNames, streams.dataUpdatedAt, () => resetTo(1));
+  const streamChoice = useListChoice(streamNames, streams.dataUpdatedAt, () => resetTo(1), "stream");
   const stream = streamChoice.chosen;
 
   const streamInfo = streams.data?.streams.find((s) => s.config.name === stream);
@@ -126,6 +126,7 @@ function Browser({ connId }: { connId: string }): JSX.Element {
         <div className="flex items-center gap-2">
           <Select
             className="max-w-[220px]"
+            recentKind="stream"
             value={stream ?? ""}
             onChange={(v) => {
               streamChoice.pick(v);

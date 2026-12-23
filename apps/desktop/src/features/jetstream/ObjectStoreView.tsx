@@ -106,7 +106,7 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
   });
   const bucketNames = (buckets.data?.buckets ?? []).map((b) => b.bucket);
 
-  const bucketChoice = useListChoice(bucketNames, buckets.dataUpdatedAt, () => setSelected(null));
+  const bucketChoice = useListChoice(bucketNames, buckets.dataUpdatedAt, () => setSelected(null), "objectBucket");
   const bucket = bucketChoice.chosen;
   const pickBucket = bucketChoice.pick;
 
@@ -238,6 +238,7 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
           </Button>
             <Select
               className="w-44"
+              recentKind="objectBucket"
               value={bucket ?? ""}
               onChange={(v) => {
                 pickBucket(v);

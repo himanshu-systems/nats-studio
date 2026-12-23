@@ -14,7 +14,7 @@ import { CopyButton } from "../jetstream/jsUi";
 import { useActiveConnection } from "../../lib/activeConnection";
 import { useIdentity, shortUser } from "../../lib/identity";
 import { useUiStore } from "../../lib/uiStore";
-import { loadRecentSubjects, rememberSubject } from "../../lib/subjectSuggest";
+import { rememberSubject } from "../../lib/subjectSuggest";
 import { contextName } from "../connections/profileText";
 import { explainError, fmtBytes, headersToRaw, hexdump, PUBLISH_CONFIRM_MS } from "./message";
 import {
@@ -94,7 +94,6 @@ function Publisher({ connId }: { connId: string }): JSX.Element {
   const openJetStream = useUiStore((s) => s.openJetStream);
   const [draft, setDraft] = useState<Draft>(DEFAULT_DRAFT);
   const patch = (p: Partial<Draft>): void => setDraft((d) => ({ ...d, ...p }));
-  const [recent, setRecent] = useState<string[]>(() => loadRecentSubjects());
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const varRefs = useRef<Map<number, HTMLInputElement>>(new Map());
   const [focusVar, setFocusVar] = useState<number | null>(null);
@@ -213,7 +212,7 @@ function Publisher({ connId }: { connId: string }): JSX.Element {
       }
       if (sent < total) log({ outcome: "stopped", stored });
       else log({ outcome: d.confirm ? "stored" : "published", stored });
-      setRecent(rememberSubject(d.subject.trim()));
+      rememberSubject(d.subject);
     } catch (e) {
       log({ outcome: "failed", stored, error: explainSend(e, d) });
     } finally {
@@ -285,7 +284,6 @@ function Publisher({ connId }: { connId: string }): JSX.Element {
                   connId={connId}
                   value={draft.subject}
                   onChange={(v) => patch({ subject: v })}
-                  recent={recent}
                   placeholder="orders.new"
                   aria-label="Subject"
                 />

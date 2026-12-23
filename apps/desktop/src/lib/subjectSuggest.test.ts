@@ -65,3 +65,38 @@ describe("recent subjects", () => {
     expect(loadRecentSubjects(storage)).toEqual([]);
   });
 });
+
+describe("recently used subjects in suggestions", () => {
+  const recent = (subject: string, age: number) => ({ subject, source: "recent" as const, age });
+
+  it("are offered newest first, not alphabetically", () => {
+    const out = suggestSubjects("", [recent("z.last.used", 0), recent("a.used.before", 1)]);
+    expect(out.map((s) => s.subject)).toEqual(["z.last.used", "a.used.before"]);
+  });
+
+  it("leave room for what's on the server", () => {
+    const pool = [
+      ...Array.from({ length: 15 }, (_, i) => recent(`used.${i}`, i)),
+      ...Array.from({ length: 15 }, (_, i) => ({ subject: `stored.${i}`, source: "stored" as const, count: i })),
+    ];
+    const out = suggestSubjects("", pool);
+    expect(out.filter((s) => s.source === "recent").map((s) => s.subject)).toEqual(
+      Array.from({ length: 8 }, (_, i) => `used.${i}`),
+    );
+    expect(out.filter((s) => s.source === "stored")).toHaveLength(4);
+  });
+});
+
+describe("NATS's own subjects", () => {
+  const pool = [
+    { subject: "$KV.config.timeout", source: "stored" as const, count: 9 },
+    { subject: "$O.files.C.x1", source: "stored" as const, count: 1 },
+    { subject: "orders.new", source: "stored" as const, count: 1 },
+    { subject: "$JS.API.INFO", source: "recent" as const, age: 0 },
+  ];
+
+  it("stay out of the way until a $ is typed, unless used before", () => {
+    expect(suggestSubjects("", pool).map((s) => s.subject)).toEqual(["$JS.API.INFO", "orders.new"]);
+    expect(suggestSubjects("$KV", pool).map((s) => s.subject)).toContain("$KV.config.timeout");
+  });
+});

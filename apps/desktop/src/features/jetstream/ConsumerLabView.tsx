@@ -70,10 +70,15 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
   const streamNames = (streams.data?.streams ?? []).map((s) => s.config.name);
   const { writeBlocked } = useAccess(connId);
 
-  const streamChoice = useListChoice(streamNames, streams.dataUpdatedAt, () => {
-    consumerChoice.pick(null);
-    clearResults();
-  });
+  const streamChoice = useListChoice(
+    streamNames,
+    streams.dataUpdatedAt,
+    () => {
+      consumerChoice.pick(null);
+      clearResults();
+    },
+    "stream",
+  );
   const stream = streamChoice.chosen;
 
   const consumers = useQuery({
@@ -85,7 +90,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
   const consumerList = consumers.data?.consumers ?? [];
   const consumerNames = consumerList.map((c) => c.name);
 
-  const consumerChoice = useListChoice(consumerNames, consumers.dataUpdatedAt, () => clearResults());
+  const consumerChoice = useListChoice(consumerNames, consumers.dataUpdatedAt, () => clearResults(), "consumer");
   const consumer = consumerChoice.chosen;
   const consumerInfo = consumerList.find((c) => c.name === consumer) ?? null;
   const isPushConsumer = consumerInfo !== null && !consumerInfo.isPull;
@@ -235,6 +240,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
         <SectionLabel>Consumer Lab</SectionLabel>
         <Select
           className="max-w-[200px]"
+          recentKind="stream"
           value={stream ?? ""}
           onChange={pickStream}
           options={streamNames.map((n) => ({ value: n, label: n }))}
@@ -243,6 +249,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
         />
         <Select
           className="max-w-[240px]"
+          recentKind="consumer"
           value={consumer ?? ""}
           onChange={pickConsumer}
           options={consumerList.map((c) => ({

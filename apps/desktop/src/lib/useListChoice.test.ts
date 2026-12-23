@@ -48,3 +48,12 @@ describe("useListChoice", () => {
     expect(result.current.gone).toBe("a");
   });
 });
+
+describe("useListChoice with recently used names", () => {
+  it("opens on the one used last that still exists", () => {
+    localStorage.setItem("ns.recent.stream", JSON.stringify(["deleted", "b", "c"]));
+    const { result } = renderHook(() => useListChoice(["a", "b", "c"], 1, undefined, "stream"));
+    expect(result.current.chosen).toBe("b");
+    localStorage.clear();
+  });
+});

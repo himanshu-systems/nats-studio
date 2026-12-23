@@ -7,6 +7,8 @@ import { SplitPane } from "../../components/SplitPane";
 import { Button, Panel, SectionLabel } from "../../components/ui";
 import { Select } from "../../components/Select";
 import { useConfirm } from "../../components/ConfirmDialog";
+import { SubjectInput } from "../../components/SubjectInput";
+import { rememberSubject } from "../../lib/subjectSuggest";
 import { errorMessage, headersToRaw, MessageMeta, parseHeaders, PayloadView } from "./message";
 
 const SAVED_REQUESTS_KEY = ["savedRequests"] as const;
@@ -25,15 +27,17 @@ function RequestReply({ connId }: { connId: string }): JSX.Element {
   const { writeBlocked } = useAccess(connId);
 
   const request = useMutation({
-    mutationFn: () =>
-      ipc.pubsub.request({
+    mutationFn: () => {
+      rememberSubject(subject);
+      return ipc.pubsub.request({
         connectionId: connId,
         subject: subject.trim(),
         payload,
         encoding,
         headers: parseHeaders(headersRaw),
         timeoutMs,
-      }),
+      });
+    },
     onSuccess: (view) => setReply(view),
   });
 
@@ -173,10 +177,10 @@ function RequestReply({ connId }: { connId: string }): JSX.Element {
             </div>
           )}
         </div>
-        <label className="block space-y-1.5">
+        <div className="space-y-1.5">
           <SectionLabel>Subject</SectionLabel>
-          <input className="field" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="svc.echo" />
-        </label>
+          <SubjectInput connId={connId} value={subject} onChange={setSubject} placeholder="svc.echo" literal />
+        </div>
         <label className="block space-y-1.5">
           <SectionLabel>Request payload</SectionLabel>
           <textarea

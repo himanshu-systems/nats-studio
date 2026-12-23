@@ -13,6 +13,8 @@ import { SplitPane } from "../../components/SplitPane";
 import { Badge, Button, EmptyState, IconButton, SearchInput, SectionLabel, cx } from "../../components/ui";
 import { Select } from "../../components/Select";
 import { useConfirm } from "../../components/ConfirmDialog";
+import { SubjectInput } from "../../components/SubjectInput";
+import { rememberSubject } from "../../lib/subjectSuggest";
 import { errorMessage } from "../messaging/message";
 import { fmtCount, parseCount, parseDuration } from "./jsFormat";
 import {
@@ -716,6 +718,7 @@ function ConsumerForm({
       return isEdit ? ipc.jetstream.updateConsumer(req) : ipc.jetstream.createConsumer(req);
     },
     onSuccess: (_d, config) => {
+      if (config.filterSubject) rememberSubject(config.filterSubject);
       void qc.invalidateQueries({ queryKey: consumersKey(connId, stream ?? "") });
       void qc.invalidateQueries({ queryKey: streamsKey(connId) });
       onSaved(stream ?? "", config.durableName);
@@ -767,6 +770,7 @@ function ConsumerForm({
       <div className="grid grid-cols-2 gap-3">
         <Field label="Stream">
           <Select
+            recentKind="stream"
             value={stream ?? ""}
             onChange={setPickedStream}
             options={streamNames.map((n) => ({ value: n, label: n }))}
@@ -823,7 +827,14 @@ function ConsumerForm({
           label="Filter subject (optional)"
           hint={streamSubjects.length > 0 ? `Stream carries: ${streamSubjects.join(", ")}` : "Blank = every subject in the stream."}
         >
-          <input className="field font-mono" value={filterSubject} onChange={(e) => setFilterSubject(e.target.value)} placeholder="orders.eu.>" spellCheck={false} />
+          <SubjectInput
+            connId={connId}
+            aria-label="Filter subject"
+            value={filterSubject}
+            onChange={setFilterSubject}
+            placeholder="orders.eu.>"
+            within={streamSubjects}
+          />
         </Field>
       )}
       {filterMismatch && (

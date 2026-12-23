@@ -86,6 +86,7 @@ describe("Subject Checker", () => {
     expect(screen.getByText("paused")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "eu-only" })).not.toBeInTheDocument();
     expect(await screen.findByText(/12 stored now/)).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem("ns.recentSubjects")!)).toContain("orders.new");
   });
 
   it("warns when nothing would receive it", async () => {

@@ -8,6 +8,12 @@ All notable changes to this project are documented here. Format follows
 
 ### Added
 
+- Recently used suggestions. Every subject field offers the subjects you used
+  lately, newest first (remove one with × or Shift+Delete), and the queue group
+  field does the same. Stream, bucket and consumer dropdowns list your recent
+  picks first, and pages reopen on the one you used last. Only names are
+  remembered, never message bodies or headers.
+- A filter box above the Key-Value and Object Store lists.
 - **Subject Checker.** Type a subject or a pattern and see who would get it:
   connected subscribers with their queue groups, the streams that store it, and
   the consumers that would deliver it. Subscribers come from the server's
@@ -24,6 +30,9 @@ All notable changes to this project are documented here. Format follows
 
 ### Fixed
 
+- A bucket with many thousands of keys or objects no longer stalls the window.
+  Keys and objects are listed by name instead of by last write.
+- NATS's internal subjects (`$KV.`, `$O.`) are only suggested once you type `$`.
 - **Leaving the app running could end in a frozen or blank window.**
   - If the window's web process dies, for instance when it runs out of memory,
     the window now reloads itself (Linux and Windows; macOS already did).

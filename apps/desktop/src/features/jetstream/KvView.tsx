@@ -33,10 +33,15 @@ function Kv({ connId }: { connId: string }): JSX.Element {
   });
   const bucketNames = (buckets.data?.buckets ?? []).map((b) => b.bucket);
 
-  const bucketChoice = useListChoice(bucketNames, buckets.dataUpdatedAt, () => {
-    setSelectedKey(null);
-    setWatching(false);
-  });
+  const bucketChoice = useListChoice(
+    bucketNames,
+    buckets.dataUpdatedAt,
+    () => {
+      setSelectedKey(null);
+      setWatching(false);
+    },
+    "kvBucket",
+  );
   const bucket = bucketChoice.chosen;
   const pickBucket = bucketChoice.pick;
 
@@ -102,6 +107,7 @@ function Kv({ connId }: { connId: string }): JSX.Element {
           <div className="flex flex-wrap items-center gap-2">
             <Select
               className="w-48"
+              recentKind="kvBucket"
               value={bucket ?? ""}
               onChange={(v) => {
                 pickBucket(v);

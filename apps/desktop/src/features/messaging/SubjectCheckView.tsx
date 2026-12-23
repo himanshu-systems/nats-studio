@@ -11,6 +11,7 @@ import { useUiStore } from "../../lib/uiStore";
 import { RequireConnection } from "../../components/RequireConnection";
 import { SubjectInput } from "../../components/SubjectInput";
 import { Badge, Button, EmptyState, Panel, SectionLabel, cx } from "../../components/ui";
+import { rememberSubject } from "../../lib/subjectSuggest";
 import { consumerFilters } from "../jetstream/jsModel";
 import { errorMessage } from "./message";
 import {
@@ -47,13 +48,14 @@ function SubjectCheck({ connId }: { connId: string }): JSX.Element {
           e.preventDefault();
           if (subjectError(input.trim()) !== null) return;
           setSubject(input.trim());
+          rememberSubject(input.trim());
           // Pressing Check again means "look again", even for the same subject.
           for (const queryKey of CHECKED) void qc.invalidateQueries({ queryKey });
         }}
       >
         <SectionLabel>Who receives a subject?</SectionLabel>
         <div className="flex items-start gap-2">
-          <SubjectInput connId={connId} value={input} onChange={setInput} recent={[]} placeholder="orders.new" />
+          <SubjectInput connId={connId} value={input} onChange={setInput} placeholder="orders.new" />
           <Button type="submit" icon="search" disabled={input.trim() === "" || problem !== null}>
             Check
           </Button>

@@ -8,6 +8,8 @@ import { Button, Badge, EmptyState, cx } from "../../components/ui";
 import { Select } from "../../components/Select";
 import { ErrorNote } from "../../components/ErrorNote";
 import { useConfirm } from "../../components/ConfirmDialog";
+import { SubjectInput } from "../../components/SubjectInput";
+import { rememberSubject } from "../../lib/subjectSuggest";
 import { errorMessage, fmtBytes, FlashBadge, MessageMeta, PayloadView, useFlash } from "./message";
 
 /** One recorded message: the decoded view plus its arrival offset (ms) from
@@ -145,6 +147,7 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
         }
       });
       // Full before the subscription's id even came back.
+      rememberSubject(subj);
       if (full.current) return void ipc.pubsub.unsubscribe(handle.subscriptionId);
       setSubId(handle.subscriptionId);
       setRecording(true);
@@ -340,11 +343,13 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
         className="space-y-2 border-b border-border bg-surface px-4 py-3"
       >
         <div className="flex flex-wrap items-center gap-2">
-          <input
-            className="field max-w-[260px]"
+          <SubjectInput
+            connId={connId}
+            className="max-w-[260px]"
             value={subject}
-            onChange={(e) => setSubject(e.target.value)}
+            onChange={setSubject}
             placeholder="events.>"
+            aria-label="Subject to record"
             disabled={recording}
           />
           {!recording ? (

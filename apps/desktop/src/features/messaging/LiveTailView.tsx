@@ -10,7 +10,9 @@ import { Button, Badge, Panel, SectionLabel, cx } from "../../components/ui";
 import { Icon } from "../../components/Icon";
 import { ErrorNote } from "../../components/ErrorNote";
 import { SubjectInput } from "../../components/SubjectInput";
-import { loadRecentSubjects, rememberSubject } from "../../lib/subjectSuggest";
+import { rememberSubject } from "../../lib/subjectSuggest";
+import { RecentInput } from "../../components/RecentInput";
+import { remember } from "../../lib/recents";
 import {
   errorMessage,
   exportMessages,
@@ -49,7 +51,6 @@ function LiveTail({ connId }: { connId: string }): JSX.Element {
   const { writeBlocked } = useAccess(connId);
   const [subject, setSubject] = useState("demo.>");
   const [queueGroup, setQueueGroup] = useState("");
-  const [recent, setRecent] = useState<string[]>(() => loadRecentSubjects());
   const [subs, setSubs] = useState<ActiveSub[]>([]);
   const [messages, setMessages] = useState<Tagged[]>([]);
   const [selected, setSelected] = useState<MessageView | null>(null);
@@ -132,7 +133,8 @@ function LiveTail({ connId }: { connId: string }): JSX.Element {
         makeOnEvent(cid),
       );
       setSubs((prev) => [...prev, { id: handle.subscriptionId, cid, subject: subj }]);
-      setRecent(rememberSubject(subj));
+      rememberSubject(subj);
+      remember("queueGroup", queueGroup);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -160,14 +162,15 @@ function LiveTail({ connId }: { connId: string }): JSX.Element {
             connId={connId}
             value={subject}
             onChange={setSubject}
-            recent={recent}
             placeholder="events.>"
             aria-label="Subject to subscribe to"
           />
-          <input
-            className="field max-w-[160px]"
+          <RecentInput
+            kind="queueGroup"
+            aria-label="Queue group"
+            className="max-w-[160px]"
             value={queueGroup}
-            onChange={(e) => setQueueGroup(e.target.value)}
+            onChange={setQueueGroup}
             placeholder="queue group (opt.)"
           />
           <Button type="submit" icon="signal" disabled={starting || subject.trim() === "" || groupBlocked}>

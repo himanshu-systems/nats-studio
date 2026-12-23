@@ -14,6 +14,8 @@ import { Badge, Button, EmptyState, Panel, SectionLabel } from "../../components
 import { Select } from "../../components/Select";
 import { ErrorNote } from "../../components/ErrorNote";
 import { useConfirm } from "../../components/ConfirmDialog";
+import { RecentInput } from "../../components/RecentInput";
+import { rememberSubject } from "../../lib/subjectSuggest";
 import { errorMessage, headersToRaw, MessageMeta, parseHeaders, PayloadView, PUBLISH_CONFIRM_MS } from "./message";
 import { buildMessage, DEFAULT_DRAFT, messageValues } from "./publishDraft";
 
@@ -265,6 +267,7 @@ function SavedRequestForm(props: {
   const [timeoutMs, setTimeoutMs] = useState(init?.timeoutMs ?? 2000);
 
   const submit = (): void => {
+    rememberSubject(subject);
     props.onSubmit({
       name: name.trim(),
       subject: subject.trim(),
@@ -295,7 +298,7 @@ function SavedRequestForm(props: {
           ]}
         />
       </div>
-      <input className="field font-mono" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="orders.new" />
+      <RecentInput kind="subject" aria-label="Subject" value={subject} onChange={setSubject} placeholder="orders.new" />
       <textarea
         className="field-mono min-h-[120px]"
         value={payload}

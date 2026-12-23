@@ -4,6 +4,7 @@ import { ipc, NatsStudioError, PayloadEncoding, type SessionIdentityDto, type Su
 import { Button, cx } from "../../components/ui";
 import { Icon } from "../../components/Icon";
 import { SubjectInput } from "../../components/SubjectInput";
+import { rememberSubject } from "../../lib/subjectSuggest";
 import { explainError } from "../messaging/message";
 import { predict, suggestTrySubject, trySubjectError, TRY_HEADER, verdict, type TryOp, type TryResult } from "./accessTryModel";
 
@@ -29,6 +30,7 @@ export function AccessTry({ connId, me }: { connId: string; me?: SessionIdentity
 
   const run = async (op: TryOp): Promise<void> => {
     setBusy(op);
+    rememberSubject(subj);
     const predicted = predict(me, op, subj);
     let outcome: Pick<TryResult, "ok" | "reason" | "failed">;
     try {
@@ -52,7 +54,7 @@ export function AccessTry({ connId, me }: { connId: string; me?: SessionIdentity
       </div>
       <div className="flex flex-wrap items-start gap-2">
         <div className="min-w-[14rem] flex-1">
-          <SubjectInput connId={connId} value={subject} onChange={setSubject} recent={[]} placeholder="orders.new" aria-label="Subject to try" />
+          <SubjectInput connId={connId} value={subject} onChange={setSubject} placeholder="orders.new" aria-label="Subject to try" />
         </div>
         <Button
           variant="outline"
