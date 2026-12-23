@@ -35,12 +35,10 @@ export function explainConnectFailure(message: string, code?: string | null): Fa
         : "The creds file, JWT or seed is malformed.";
     return { summary: "The login details can't be used.", hint: why, fix: "edit" };
   }
-  if (m.includes("tls") || code === "TLS_ERROR") {
-    return {
-      summary: "The TLS handshake failed.",
-      hint: "Check the address scheme (tls:// or nats://), the CA certificate, and whether the server asks for a client certificate.",
-      fix: "edit",
-    };
+  // A bad certificate is reported without the word "TLS": "invalid peer
+  // certificate: UnknownIssuer", "received fatal alert: CertificateRequired".
+  if (m.includes("tls") || m.includes("certificate") || m.includes("fatal alert") || code === "TLS_ERROR") {
+    return { summary: "The TLS handshake failed.", hint: tlsHint(m), fix: "edit" };
   }
   if (m.includes("invalid server address") || code === "INVALID_ARGUMENT") {
     return {
@@ -74,4 +72,14 @@ export function explainConnectFailure(message: string, code?: string | null): Fa
   }
   const text = message.trim();
   return { summary: text ? text.charAt(0).toUpperCase() + text.slice(1) : "The connection failed.", hint: "", fix: "retry" };
+}
+
+function tlsHint(message: string): string {
+  if (message.includes("unknownissuer")) return "No CA this profile trusts signed the server's certificate. Set the CA certificate that did.";
+  if (message.includes("not valid for") || message.includes("notvalidforname")) {
+    return "The server's certificate is for another name. Use that name in the address, or set it as SNI.";
+  }
+  if (message.includes("expired")) return "The server's certificate has expired.";
+  if (message.includes("certificaterequired")) return "The server asks for a client certificate. Set one, with its key, in the profile.";
+  return "Check the address scheme (tls:// or nats://), the CA certificate, and whether the server asks for a client certificate.";
 }
