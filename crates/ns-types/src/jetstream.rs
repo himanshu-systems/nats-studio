@@ -48,17 +48,23 @@ pub struct StreamConfigDto {
     pub storage: StreamStorage,
     pub discard: StreamDiscard,
     /// Max messages before the discard policy kicks in. `None` = unlimited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_messages: Option<U64>,
     /// Max total bytes before the discard policy kicks in. `None` = unlimited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_bytes: Option<U64>,
     /// Max age of any message, in milliseconds. `None` = unlimited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_age_ms: Option<U64>,
     /// Largest accepted message size, in bytes. `None` = unlimited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_message_size: Option<U64>,
     /// Number of replicas (clustered JetStream). `0` lets the server default it.
     pub num_replicas: U64,
     /// Duplicate-tracking window, in milliseconds. `None` = server default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duplicate_window_ms: Option<U64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
 }
 
@@ -166,9 +172,12 @@ pub struct PurgeStreamResponse {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConsumerInfoDto {
+    // `None` is left out, never sent as `null`: the TypeScript type says these
+    // fields may be missing, and the UI tests for `undefined`.
     pub name: String,
     pub stream_name: String,
     /// `Some` for durable consumers, `None` for ephemeral.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub durable_name: Option<String>,
     /// `true` if this consumer can be fetched from (no `deliver_subject`
     /// configured). `false` = a push consumer — Consumer Lab can't pull from
@@ -176,10 +185,12 @@ pub struct ConsumerInfoDto {
     pub is_pull: bool,
     /// Push consumers only: the subject messages are delivered to — watch it
     /// with Live Tail. `None` for pull consumers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deliver_subject: Option<String>,
     pub deliver_policy: String,
     pub ack_policy: String,
     /// The single subject filter, if any (empty on the wire -> `None`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filter_subject: Option<String>,
     pub num_pending: U64,
     pub num_ack_pending: U64,
@@ -188,22 +199,22 @@ pub struct ConsumerInfoDto {
     pub ack_floor_stream_seq: U64,
     pub delivered_stream_seq: U64,
     /// Push consumers only: the queue group delivering to `deliver_subject`.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deliver_group: Option<String>,
     /// Max delivery attempts; `None` = unlimited.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_deliver: Option<U64>,
     /// Redelivery wait in whole seconds; `None` = not reported.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ack_wait_seconds: Option<U64>,
     /// Max unacknowledged messages in flight; `None` = unlimited.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_ack_pending: Option<U64>,
     /// Starting sequence for `byStartSequence` (immutable after creation).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opt_start_seq: Option<U64>,
     /// Starting time (RFC 3339) for `byStartTime` (immutable after creation).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opt_start_time: Option<String>,
 }
 
@@ -443,4 +454,46 @@ pub struct JsAccountInfoDto {
 #[serde(rename_all = "camelCase")]
 pub struct JsAccountInfoRequest {
     pub connection_id: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A `null` here once blanked the app: the UI treats only a missing field
+    /// as "not set".
+    #[test]
+    fn unset_consumer_fields_are_left_out_of_the_json() {
+        let info = ConsumerInfoDto {
+            name: "worker".into(),
+            stream_name: "orders".into(),
+            durable_name: None,
+            is_pull: true,
+            deliver_subject: None,
+            deliver_policy: "all".into(),
+            ack_policy: "explicit".into(),
+            filter_subject: None,
+            num_pending: 0,
+            num_ack_pending: 0,
+            num_redelivered: 0,
+            num_waiting: 0,
+            ack_floor_stream_seq: 0,
+            delivered_stream_seq: 0,
+            deliver_group: None,
+            max_deliver: None,
+            ack_wait_seconds: None,
+            max_ack_pending: None,
+            opt_start_seq: None,
+            opt_start_time: None,
+        };
+        let json = serde_json::to_value(&info).expect("serializes");
+        let nulls: Vec<&String> = json
+            .as_object()
+            .expect("an object")
+            .iter()
+            .filter(|(_, v)| v.is_null())
+            .map(|(k, _)| k)
+            .collect();
+        assert!(nulls.is_empty(), "sent as null: {nulls:?}");
+    }
 }
