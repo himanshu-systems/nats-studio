@@ -3,6 +3,7 @@ import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ipc } from "@bindings";
 import type { ConnectionSummary, ConsumerInfoDto } from "@bindings";
 import { useAccess } from "../../lib/access";
+import { useInFront } from "../../lib/inFront";
 import { useActiveConnection } from "../../lib/activeConnection";
 import { useMonitorUrl } from "../../lib/monitorUrl";
 import { subjectError } from "../../lib/subjectMatch";
@@ -81,7 +82,7 @@ function useSubscribers(summary: ConnectionSummary, connId: string, subject: str
   const { url } = useMonitorUrl();
   const { readBlocked } = useAccess(connId);
   // Views stay mounted in the background: poll only while this one is in front.
-  const inFront = useUiStore((s) => s.view) === "subjectcheck";
+  const inFront = useInFront();
   const info = summary.serverInfo;
   const varz = useQuery({
     queryKey: ["monitor", "varz", url, connId],
@@ -93,8 +94,8 @@ function useSubscribers(summary: ConnectionSummary, connId: string, subject: str
   const connz = useQuery({
     queryKey: ["monitor", "connz-detail", url, connId],
     queryFn: () => ipc.monitor.connz({ connectionId: connId, baseUrl: url, details: true }),
-    enabled: !readBlocked && varz.data !== undefined && otherServer === null,
-    refetchInterval: inFront ? REFRESH_MS : false,
+    enabled: inFront && !readBlocked && varz.data !== undefined && otherServer === null,
+    refetchInterval: REFRESH_MS,
   });
 
   if (readBlocked) return { kind: "blocked", why: readBlocked };

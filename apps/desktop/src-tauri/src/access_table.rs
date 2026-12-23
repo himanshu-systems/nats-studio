@@ -40,6 +40,7 @@ const COMMANDS: &[(&str, Gate)] = &[
     ("saved_requests_update", Open),
     ("saved_requests_delete", Open),
     ("pubsub_unsubscribe", Open),
+    ("pubsub_ack", Open),
     // names and settings
     ("js_account_info", Open),
     ("js_list_streams", Open),

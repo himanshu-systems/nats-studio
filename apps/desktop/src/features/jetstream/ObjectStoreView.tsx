@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { ipc } from "@bindings";
 import type { ListObjectBucketsResponse, ObjectInfoDto, ObjectProgress } from "@bindings";
+import { useInFront } from "../../lib/inFront";
 import { LIST_REFETCH_MS } from "../../lib/liveEvents";
 import { useAccess } from "../../lib/access";
 import { RequireConnection } from "../../components/RequireConnection";
@@ -93,10 +94,12 @@ export function ObjectStoreView(): JSX.Element {
 function ObjectStore({ connId }: { connId: string }): JSX.Element {
   const qc = useQueryClient();
   const { writeBlocked } = useAccess(connId);
+  const inFront = useInFront();
   const buckets = useQuery({
     queryKey: bucketsKey(connId),
     queryFn: () => ipc.jetstream.listObjectBuckets({ connectionId: connId }),
     refetchInterval: LIST_REFETCH_MS,
+    enabled: inFront,
   });
   const bucketNames = (buckets.data?.buckets ?? []).map((b) => b.bucket);
 
@@ -108,7 +111,7 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
   const objects = useQuery({
     queryKey: objectsKey(connId, bucket ?? ""),
     queryFn: () => ipc.jetstream.listObjects({ connectionId: connId, bucket: bucket ?? "" }),
-    enabled: bucket !== null,
+    enabled: inFront && bucket !== null,
     refetchInterval: LIST_REFETCH_MS,
   });
   const objectList = objects.data?.objects ?? [];
@@ -191,7 +194,8 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
 
   return (
     <SplitPane id="objectstore" className="h-full gap-4 p-4" initial={72} min={40} max={85} stackBelow={1024}>
-      <div className="flex h-full min-h-0 flex-col gap-3 overflow-hidden">
+      {/* Stacked in a narrow window: keep it usable, and let the page scroll. */}
+      <div className="flex h-full min-h-[24rem] shrink-0 flex-col gap-3 overflow-hidden lg:min-h-0">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <SectionLabel>Object Store{bucket ? ` — ${bucket} (${objectList.length})` : ""}</SectionLabel>
           <div className="flex flex-wrap items-center gap-2">
@@ -317,7 +321,7 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
       )}
       </div>
 
-      <div className="space-y-4 overflow-auto">
+      <div className="shrink-0 space-y-4 overflow-auto">
         <CreateObjectBucketForm
           connId={connId}
           onCreated={(b) => {

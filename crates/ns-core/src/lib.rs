@@ -34,7 +34,7 @@ pub use ports::{
     ResolvedAuth, ResolvedTls, SavedRequestRepo, SecretStore, SettingsRepo, Subscription,
 };
 pub use redact::{Redacted, SecretString};
-pub use runtime::{CancellationRegistry, TaskRegistry};
+pub use runtime::{Backlog, BacklogRegistry, CancellationRegistry, TaskRegistry};
 pub use subject::{subject_matches, SubjectPermission};
 
 pub use ns_types::ErrorCode;

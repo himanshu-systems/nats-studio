@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ipc, StreamDiscard, StreamRetention, StreamStorage } from "@bindings";
 import type { StreamConfigDto, StreamInfoDto } from "@bindings";
+import { useInFront } from "../../lib/inFront";
 import { LIST_REFETCH_MS } from "../../lib/liveEvents";
 import { useJsTarget, useUiStore } from "../../lib/uiStore";
 import { useAccess } from "../../lib/access";
@@ -67,10 +68,12 @@ function Streams({ connId }: { connId: string }): JSX.Element {
   const qc = useQueryClient();
   const confirm = useConfirm();
   const { writeBlocked } = useAccess(connId);
+  const inFront = useInFront();
   const streams = useQuery({
     queryKey: streamsKey(connId),
     queryFn: () => ipc.jetstream.listStreams({ connectionId: connId }),
     refetchInterval: LIST_REFETCH_MS,
+    enabled: inFront,
   });
 
   const remove = useMutation({

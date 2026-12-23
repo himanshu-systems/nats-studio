@@ -1,3 +1,4 @@
+import { useInFront } from "../../lib/inFront";
 import { accessFor } from "../../lib/access";
 import { useState, type ReactNode } from "react";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
@@ -103,14 +104,12 @@ function NotConnected({ summary }: { summary: ConnectionSummary }): JSX.Element 
 function Dashboard({ summary }: { summary: ConnectionSummary }): JSX.Element {
   const connId = summary.connectionId;
   const info = summary.serverInfo;
-  const { activeId } = useActiveConnection();
-  const currentView = useUiStore((s) => s.view);
   const editProfile = useUiStore((s) => s.editProfile);
   const openJetStream = useUiStore((s) => s.openJetStream);
 
   // Views stay mounted in the background, so polls run only while this is
   // the page in front: otherwise our own polling would show up as traffic.
-  const isActive = currentView === "overview" && activeId === connId;
+  const isActive = useInFront();
 
   const { url, isCustom } = useMonitorUrl();
   const { readBlocked } = accessFor(summary.authority);

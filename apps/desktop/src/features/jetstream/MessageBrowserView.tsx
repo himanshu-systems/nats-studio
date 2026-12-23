@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ipc, StreamRetention } from "@bindings";
 import type { MessageView, StoredMessageDto, StreamInfoDto } from "@bindings";
+import { useInFront } from "../../lib/inFront";
 import { LIST_REFETCH_MS } from "../../lib/liveEvents";
 import { useJsTarget } from "../../lib/uiStore";
 import { useAccess } from "../../lib/access";
@@ -54,10 +55,12 @@ export function MessageBrowserView(): JSX.Element {
 }
 
 function Browser({ connId }: { connId: string }): JSX.Element {
+  const inFront = useInFront();
   const streams = useQuery({
     queryKey: streamsKey(connId),
     queryFn: () => ipc.jetstream.listStreams({ connectionId: connId }),
     refetchInterval: LIST_REFETCH_MS,
+    enabled: inFront,
   });
   const streamNames = (streams.data?.streams ?? []).map((s) => s.config.name);
 

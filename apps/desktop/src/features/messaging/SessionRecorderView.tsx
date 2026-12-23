@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ipc, PayloadEncoding, type MessageView } from "@bindings";
 import { useAccess } from "../../lib/access";
+import { rowWindow, useCoalesced } from "../../lib/messageBuffer";
 import { RequireConnection } from "../../components/RequireConnection";
 import { SplitPane } from "../../components/SplitPane";
 import { Button, Badge, EmptyState, cx } from "../../components/ui";
@@ -22,6 +23,12 @@ interface RecordedSession {
   createdAt: string;
   messages: SessionMessage[];
 }
+
+/** A recording stops by itself here: much past this it would take the window down. */
+const MAX_RECORDED = 20_000;
+const MAX_RECORDED_BYTES = 64 * 1024 * 1024;
+/** Rows drawn at once; the slider and the filter reach the rest. */
+const MAX_ROWS = 500;
 
 type Speed = 1 | 2 | 5 | "instant";
 const SPEED_OPTIONS = [
@@ -73,6 +80,14 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
   const startRef = useRef(0);
   const subIdRef = useRef<string | null>(null);
   subIdRef.current = subId;
+  // Arrivals go here; the screen catches up a few times a second.
+  const recorded = useRef<SessionMessage[]>([]);
+  const recordedBytes = useRef(0);
+  const full = useRef(false);
+  const [stoppedFull, setStoppedFull] = useState(false);
+  const [missed, setMissed] = useState(0);
+  const publish = useCoalesced(() => setBuffer(recorded.current.slice()), 200);
+  const stopRef = useRef<() => void>(() => {});
 
   // Tear down a live subscription if the view unmounts mid-recording.
   useEffect(() => () => { if (subIdRef.current) void ipc.pubsub.unsubscribe(subIdRef.current); }, []);
@@ -102,17 +117,35 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
         if (!ok) return;
       }
       setRecordError(null);
+      recorded.current = [];
+      recordedBytes.current = 0;
+      full.current = false;
+      setStoppedFull(false);
+      setMissed(0);
       setBuffer([]);
       setSession(null);
       setDirty(false);
       startRef.current = Date.now();
       const handle = await ipc.pubsub.subscribe({ connectionId: connId, subject: subj }, (event) => {
         if (event.kind === "message") {
-          setBuffer((prev) => [...prev, { message: event.data, receivedAtMs: Date.now() - startRef.current }]);
+          if (full.current) return;
+          recorded.current.push({ message: event.data, receivedAtMs: Date.now() - startRef.current });
+          recordedBytes.current += event.data.size;
+          if (recorded.current.length >= MAX_RECORDED || recordedBytes.current >= MAX_RECORDED_BYTES) {
+            full.current = true;
+            setStoppedFull(true);
+            stopRef.current();
+          } else {
+            publish();
+          }
+        } else if (event.kind === "skipped") {
+          if (!full.current) setMissed((n) => n + event.data);
         } else if (event.kind === "error") {
           setRecordError(`${event.data.code}: ${event.data.message}`);
         }
       });
+      // Full before the subscription's id even came back.
+      if (full.current) return void ipc.pubsub.unsubscribe(handle.subscriptionId);
       setSubId(handle.subscriptionId);
       setRecording(true);
     } catch (e) {
@@ -123,14 +156,18 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
   };
 
   const stopRecording = (): void => {
-    if (subId) void ipc.pubsub.unsubscribe(subId);
+    if (subIdRef.current) void ipc.pubsub.unsubscribe(subIdRef.current);
+    subIdRef.current = null;
     setSubId(null);
     setRecording(false);
-    setSession({ subject: subject.trim(), createdAt: new Date().toISOString(), messages: buffer });
-    setDirty(buffer.length > 0);
+    const messages = recorded.current.slice();
+    setBuffer(messages);
+    setSession({ subject: subject.trim(), createdAt: new Date().toISOString(), messages });
+    setDirty(messages.length > 0);
     setJustStopped(true);
     window.setTimeout(() => setJustStopped(false), 600);
   };
+  stopRef.current = stopRecording;
 
   const saveSession = (): void => {
     if (!session) return;
@@ -290,6 +327,8 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
   };
 
   const current = filtered[Math.min(idx, Math.max(filtered.length - 1, 0))] ?? null;
+  // While recording the newest are what matter; after it, those around the playhead.
+  const rows = rowWindow(filtered.length, recording ? filtered.length : idx, MAX_ROWS);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -318,6 +357,7 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
             </Button>
           )}
           {recording && <Badge tone="positive">{buffer.length} captured</Badge>}
+          {missed > 0 && <Badge tone="warning">{missed.toLocaleString()} missed: they arrived too fast</Badge>}
           {session && !recording && (
             <>
               <Badge tone={dirty ? "warning" : "neutral"}>
@@ -344,6 +384,12 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
             Load session
           </Button>
         </div>
+        {stoppedFull && (
+          <p role="status" className="text-xs text-warning">
+            Recording stopped by itself: one holds up to {MAX_RECORDED.toLocaleString()} messages or{" "}
+            {MAX_RECORDED_BYTES / 1024 / 1024} MB. Save it, then start another.
+          </p>
+        )}
         {recordError && <p className="text-xs text-danger">{recordError}</p>}
         {loadError && <p className="text-xs text-danger">{loadError}</p>}
       </form>
@@ -415,27 +461,38 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
                       : "No messages match this filter."}
                 </li>
               )}
-              {filtered.map((m, i) => (
-                <li key={`${m.message.subject}-${m.receivedAtMs}-${i}`}>
-                  <button
-                    type="button"
-                    onClick={() => seekTo(i)}
-                    className={cx(
-                      "block w-full border-b border-border/60 px-4 py-2 text-left transition-colors hover:bg-surface-2",
-                      i === idx && "bg-surface-2",
-                    )}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-sm font-medium text-content">{m.message.subject}</span>
-                      <span className="flex shrink-0 items-center gap-2 text-[10px] text-faint">
-                        <span className="tabular-nums">+{(m.receivedAtMs / 1000).toFixed(2)}s</span>
-                        <span className="tabular-nums">{fmtBytes(m.message.size)}</span>
-                      </span>
-                    </div>
-                    <div className="truncate font-mono text-xs text-muted">{m.message.preview.slice(0, 100)}</div>
-                  </button>
+              {rows.from > 0 && (
+                <li className="px-4 py-1.5 text-[11px] text-muted">
+                  {rows.from.toLocaleString()} earlier. Move the slider or filter to reach them.
                 </li>
-              ))}
+              )}
+              {filtered.slice(rows.from, rows.to).map((m, n) => {
+                const i = rows.from + n;
+                return (
+                  <li key={`${m.message.subject}-${m.receivedAtMs}-${i}`}>
+                    <button
+                      type="button"
+                      onClick={() => seekTo(i)}
+                      className={cx(
+                        "block w-full border-b border-border/60 px-4 py-2 text-left transition-colors hover:bg-surface-2",
+                        i === idx && "bg-surface-2",
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-sm font-medium text-content">{m.message.subject}</span>
+                        <span className="flex shrink-0 items-center gap-2 text-[10px] text-faint">
+                          <span className="tabular-nums">+{(m.receivedAtMs / 1000).toFixed(2)}s</span>
+                          <span className="tabular-nums">{fmtBytes(m.message.size)}</span>
+                        </span>
+                      </div>
+                      <div className="truncate font-mono text-xs text-muted">{m.message.preview.slice(0, 100)}</div>
+                    </button>
+                  </li>
+                );
+              })}
+              {rows.to < filtered.length && (
+                <li className="px-4 py-1.5 text-[11px] text-muted">{(filtered.length - rows.to).toLocaleString()} later.</li>
+              )}
             </ul>
 
             <div className="min-h-0 overflow-auto p-4">

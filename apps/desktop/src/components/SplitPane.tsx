@@ -68,6 +68,8 @@ export interface SplitPaneProps {
  * Implemented as a CSS grid whose template is driven by one percentage, so a
  * drag only rewrites that value — the panes themselves never re-render from
  * layout, and each pane keeps `min-*-0` so its own scrolling still works.
+ * A pane whose content doesn't fit scrolls: clipped, a small window would put
+ * buttons out of reach.
  */
 export function SplitPane({
   id,
@@ -150,7 +152,7 @@ export function SplitPane({
 
   if (!split) {
     return (
-      <div className={cx("flex min-h-0 flex-col", className)}>
+      <div className={cx("flex min-h-0 flex-col overflow-auto", className)}>
         {children[0]}
         {children[1]}
       </div>
@@ -165,7 +167,7 @@ export function SplitPane({
       className={cx("grid min-h-0 min-w-0", className)}
       style={horizontal ? { gridTemplateColumns: template } : { gridTemplateRows: template }}
     >
-      <div className="min-h-0 min-w-0 overflow-hidden">{children[0]}</div>
+      <div className="min-h-0 min-w-0 overflow-auto">{children[0]}</div>
 
       <div
         role="separator"
@@ -195,7 +197,7 @@ export function SplitPane({
         />
       </div>
 
-      <div className="min-h-0 min-w-0 overflow-hidden">{children[1]}</div>
+      <div className="min-h-0 min-w-0 overflow-auto">{children[1]}</div>
     </div>
   );
 }

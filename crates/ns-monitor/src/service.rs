@@ -2,22 +2,45 @@
 //! endpoint. GETs `{base}/varz` and `{base}/connz` and maps the (snake_case)
 //! server JSON into the camelCase `ns-types` DTOs.
 
+use std::time::Duration;
+
 use ns_types::{ConnInfoDto, ConnSubscriptionDto, ConnzDto, VarzDto, VarzJetStreamDto};
 use serde::Deserialize;
 
 use crate::error::MonitorError;
 
+/// A server that takes the connection and then says nothing (a link gone
+/// half-dead after sleep or a network change) must not freeze the pages that
+/// poll it.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(8);
+
 /// Reads server metrics (`/varz`) and client connections (`/connz`). Holds a
 /// pooled `reqwest::Client`; the base URL is supplied per call.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct MonitorService {
     http: reqwest::Client,
+    timeout: Duration,
+}
+
+impl Default for MonitorService {
+    fn default() -> Self {
+        Self::with_timeout(REQUEST_TIMEOUT)
+    }
 }
 
 impl MonitorService {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A service that gives up on a request after `timeout`.
+    #[must_use]
+    pub fn with_timeout(timeout: Duration) -> Self {
+        Self {
+            http: reqwest::Client::default(),
+            timeout,
+        }
     }
 
     /// GET `{base_url}/varz` — general server metrics.
@@ -49,6 +72,7 @@ impl MonitorService {
         let json = self
             .http
             .get(&url)
+            .timeout(self.timeout)
             .send()
             .await?
             .error_for_status()?
@@ -500,5 +524,32 @@ mod tests {
         );
         assert!(MonitorError::Unreachable("x".into()).retriable());
         assert!(!MonitorError::Parse("x".into()).retriable());
+    }
+
+    #[tokio::test]
+    async fn a_server_that_never_answers_is_reported_unreachable() {
+        // Takes connections and holds them open without ever replying.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let url = format!("http://{}", listener.local_addr().expect("address"));
+        let holding = tokio::spawn(async move {
+            let mut open = Vec::new();
+            while let Ok((stream, _)) = listener.accept().await {
+                open.push(stream);
+            }
+        });
+
+        // As the app does at start. Deprecated for lacking post-quantum key
+        // exchange, which a test that never leaves this machine can do without.
+        #[allow(deprecated)]
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let service = MonitorService::with_timeout(Duration::from_millis(200));
+        let err = tokio::time::timeout(Duration::from_secs(5), service.varz(&url))
+            .await
+            .expect("gives up by itself")
+            .expect_err("nothing was answered");
+        assert!(matches!(err, MonitorError::Unreachable(_)), "{err}");
+        holding.abort();
     }
 }

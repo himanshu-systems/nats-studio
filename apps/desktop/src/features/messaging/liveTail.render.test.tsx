@@ -114,3 +114,36 @@ describe("Live Tail on a read-only connection (ADR-0020)", () => {
     expect(screen.getByText(/Joining a queue group takes messages away/)).toBeInTheDocument();
   });
 });
+
+describe("Live Tail under load", () => {
+  /** Subscribe to `>`, and hand back what delivers events to it. */
+  async function subscribed(): Promise<(event: unknown) => void> {
+    const user = userEvent.setup();
+    renderView();
+    const input = screen.getByRole("combobox", { name: "Subject to subscribe to" });
+    await user.clear(input);
+    await user.type(input, "load.a{Escape}");
+    await user.click(screen.getByRole("button", { name: "Subscribe" }));
+    await waitFor(() => expect(pubsub.subscribe).toHaveBeenCalled());
+    return pubsub.subscribe.mock.calls[0]![1] as (event: unknown) => void;
+  }
+  const message = (seq: number) => ({
+    kind: "message",
+    data: { seq, subject: "load.a", payloadBase64: "", size: 1, format: "text", compression: "none", preview: `n${seq}`, ts: "", headers: [] },
+  });
+
+  it("keeps the newest thousand", async () => {
+    const emit = await subscribed();
+    for (let seq = 1; seq <= 1500; seq += 1) emit(message(seq));
+    expect(await screen.findByText("n1500", { selector: "div" })).toBeInTheDocument();
+    expect(screen.queryByText("n500", { selector: "div" })).not.toBeInTheDocument();
+    expect(screen.getByText("n501", { selector: "div" })).toBeInTheDocument();
+  });
+
+  it("says how many it couldn't show", async () => {
+    const emit = await subscribed();
+    emit({ kind: "skipped", data: 1200 });
+    emit({ kind: "skipped", data: 34 });
+    expect(await screen.findByText("1,234 not shown")).toBeInTheDocument();
+  });
+});

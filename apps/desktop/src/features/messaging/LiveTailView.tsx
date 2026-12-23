@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { ipc, PayloadEncoding, type MessageView, type SubStreamEvent } from "@bindings";
+import { keepNewest, useCoalesced } from "../../lib/messageBuffer";
 import { useUiStore } from "../../lib/uiStore";
 import { useAccess } from "../../lib/access";
 import { RequireConnection } from "../../components/RequireConnection";
@@ -23,6 +24,8 @@ import {
 } from "./message";
 
 const MAX_MESSAGES = 1000;
+/** Payload kept at most: a thousand big messages would take the window down. */
+const MAX_BYTES = 32 * 1024 * 1024;
 
 interface ActiveSub {
   /** Server-side subscription id (for unsubscribe). */
@@ -94,12 +97,24 @@ function LiveTail({ connId }: { connId: string }): JSX.Element {
     [],
   );
 
+  const [skipped, setSkipped] = useState(0);
+  // Arrivals are collected and shown together, a few times a second.
+  const arrived = useRef<{ cid: string; view: MessageView }[]>([]);
+  const show = useCoalesced(() => {
+    const batch = arrived.current.splice(0).reverse();
+    setMessages((prev) => keepNewest([...batch, ...prev], (m) => m.view.size, MAX_MESSAGES, MAX_BYTES));
+  }, 100);
+
   const makeOnEvent =
     (cid: string) =>
     (event: SubStreamEvent): void => {
       if (event.kind === "message") {
         if (pausedRef.current) return;
-        setMessages((prev) => [{ cid, view: event.data }, ...prev].slice(0, MAX_MESSAGES));
+        arrived.current.push({ cid, view: event.data });
+        if (arrived.current.length > MAX_MESSAGES * 2) arrived.current.splice(0, MAX_MESSAGES);
+        show();
+      } else if (event.kind === "skipped") {
+        if (!pausedRef.current) setSkipped((n) => n + event.data);
       } else if (event.kind === "error") {
         setError(`${event.data.code}: ${event.data.message}`);
       }
@@ -190,6 +205,11 @@ function LiveTail({ connId }: { connId: string }): JSX.Element {
         <div className="flex items-center gap-2">
           <SectionLabel>{filter === null ? "Live messages" : `Filtered: ${subs.find((s) => s.cid === filter)?.subject ?? ""}`}</SectionLabel>
           <Badge tone={paused ? "warning" : "positive"}>{shown.length}</Badge>
+          {skipped > 0 && (
+            <span className="text-[11px] text-warning" title="They arrived faster than the window could take them.">
+              {skipped.toLocaleString()} not shown
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-1">
           <FlashBadge message={downloaded} />
@@ -219,7 +239,9 @@ function LiveTail({ connId }: { connId: string }): JSX.Element {
             variant="ghost"
             icon="trash"
             onClick={() => {
+              arrived.current = [];
               setMessages([]);
+              setSkipped(0);
               setSelected(null);
             }}
             disabled={messages.length === 0}
@@ -238,8 +260,9 @@ function LiveTail({ connId }: { connId: string }): JSX.Element {
                 : "No messages for this subscription yet."}
             </li>
           )}
-          {shown.map((m, i) => (
-            <li key={`${m.cid}-${m.view.seq}-${m.view.ts}-${i}`}>
+          {shown.map((m) => (
+            // Not keyed by position: that shifts with every arrival and would redraw every row.
+            <li key={`${m.cid}-${m.view.seq}`}>
               <button
                 type="button"
                 onClick={() => setSelected(m.view)}

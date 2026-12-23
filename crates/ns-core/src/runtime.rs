@@ -6,7 +6,8 @@
 //!   shutdown or when their owning connection goes away.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use tokio::task::AbortHandle;
 use tokio_util::sync::CancellationToken;
@@ -84,6 +85,82 @@ impl CancellationRegistry {
     }
 }
 
+/// What a subscription has sent to the UI and not yet had confirmed. The sender
+/// skips messages while too much is outstanding, so a window that falls behind
+/// can't make the backend hold an ever-growing queue of them.
+#[derive(Debug, Default)]
+pub struct Backlog {
+    messages: AtomicU64,
+    bytes: AtomicU64,
+}
+
+impl Backlog {
+    pub const MAX_MESSAGES: u64 = 5_000;
+    pub const MAX_BYTES: u64 = 16 * 1024 * 1024;
+
+    /// Count a message about to be sent, unless the window is too far behind.
+    /// A message larger than the limit still goes when nothing is waiting.
+    pub fn try_add(&self, bytes: u64) -> bool {
+        if self.messages.load(Ordering::Relaxed) >= Self::MAX_MESSAGES
+            || self.bytes.load(Ordering::Relaxed) >= Self::MAX_BYTES
+        {
+            return false;
+        }
+        self.messages.fetch_add(1, Ordering::Relaxed);
+        self.bytes.fetch_add(bytes, Ordering::Relaxed);
+        true
+    }
+
+    /// The UI has received this much.
+    pub fn confirm(&self, messages: u64, bytes: u64) {
+        let less = |counter: &AtomicU64, by: u64| {
+            let _ = counter.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |now| {
+                Some(now.saturating_sub(by))
+            });
+        };
+        less(&self.messages, messages);
+        less(&self.bytes, bytes);
+    }
+}
+
+/// The [`Backlog`] of each live subscription, by the id returned to the UI.
+#[derive(Default)]
+pub struct BacklogRegistry {
+    inner: Mutex<HashMap<String, Arc<Backlog>>>,
+}
+
+impl BacklogRegistry {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn register(&self, id: impl Into<String>) -> Arc<Backlog> {
+        let backlog = Arc::new(Backlog::default());
+        self.inner
+            .lock()
+            .expect("backlog registry poisoned")
+            .insert(id.into(), backlog.clone());
+        backlog
+    }
+
+    #[must_use]
+    pub fn get(&self, id: &str) -> Option<Arc<Backlog>> {
+        self.inner
+            .lock()
+            .expect("backlog registry poisoned")
+            .get(id)
+            .cloned()
+    }
+
+    pub fn remove(&self, id: &str) {
+        self.inner
+            .lock()
+            .expect("backlog registry poisoned")
+            .remove(id);
+    }
+}
+
 /// Registry of abort handles for tracked background tasks.
 #[derive(Default)]
 pub struct TaskRegistry {
@@ -157,5 +234,23 @@ mod tests {
         reg.abort("job-1");
         // The joined task should report cancellation.
         assert!(handle.await.unwrap_err().is_cancelled());
+    }
+
+    #[test]
+    fn a_backlog_stops_accepting_until_the_ui_catches_up() {
+        let backlog = Backlog::default();
+        assert!(
+            backlog.try_add(Backlog::MAX_BYTES + 1),
+            "one big message always goes"
+        );
+        assert!(!backlog.try_add(1));
+        backlog.confirm(1, Backlog::MAX_BYTES + 1);
+        for _ in 0..Backlog::MAX_MESSAGES {
+            assert!(backlog.try_add(1));
+        }
+        assert!(!backlog.try_add(1));
+        // Confirming more than was sent must not wrap round.
+        backlog.confirm(u64::MAX, u64::MAX);
+        assert!(backlog.try_add(1));
     }
 }

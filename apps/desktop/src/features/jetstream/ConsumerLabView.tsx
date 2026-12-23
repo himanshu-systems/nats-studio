@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ipc, NatsStudioError, PayloadEncoding } from "@bindings";
 import type { FetchedMessageDto, MessageView } from "@bindings";
+import { useInFront } from "../../lib/inFront";
 import { LIST_REFETCH_MS } from "../../lib/liveEvents";
 import { useJsTarget, useUiStore } from "../../lib/uiStore";
 import { useAccess } from "../../lib/access";
@@ -58,10 +59,12 @@ export function ConsumerLabView(): JSX.Element {
 function ConsumerLab({ connId }: { connId: string }): JSX.Element {
   const qc = useQueryClient();
   const openLiveTail = useUiStore((s) => s.openLiveTail);
+  const inFront = useInFront();
   const streams = useQuery({
     queryKey: streamsKey(connId),
     queryFn: () => ipc.jetstream.listStreams({ connectionId: connId }),
     refetchInterval: LIST_REFETCH_MS,
+    enabled: inFront,
   });
   const streamNames = (streams.data?.streams ?? []).map((s) => s.config.name);
   const { writeBlocked } = useAccess(connId);
@@ -72,7 +75,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
   const consumers = useQuery({
     queryKey: consumersKey(connId, stream ?? ""),
     queryFn: () => ipc.jetstream.listConsumers({ connectionId: connId, streamName: stream ?? "" }),
-    enabled: stream !== null,
+    enabled: inFront && stream !== null,
     refetchInterval: LIST_REFETCH_MS,
   });
   const consumerList = consumers.data?.consumers ?? [];

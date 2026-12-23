@@ -50,3 +50,9 @@ tauri-plugin-process = "2"
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = "3.1"
 gtk = "0.19"
+
+# Windows: to reload the page if WebView2's renderer process ends (the same
+# versions Tauri uses).
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows-core = "0.62"

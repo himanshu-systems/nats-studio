@@ -55,6 +55,23 @@ export function ActiveConnectionProvider({ children }: { children: ReactNode }):
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
+/**
+ * Pins everything below to one connection. Pages stay mounted in the background,
+ * and without this a hidden page would follow whichever connection is active and
+ * mix its own state with another server's.
+ */
+export function ConnectionScope({ connectionId, children }: { connectionId: string | null; children: ReactNode }): JSX.Element {
+  const all = useActiveConnection();
+  const active = all.connections.find((c) => c.connectionId === connectionId) ?? null;
+  const value: ActiveConnectionValue = {
+    ...all,
+    active,
+    activeId: connectionId,
+    isConnected: active?.status === ConnectionStatus.Connected,
+  };
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
 export function useActiveConnection(): ActiveConnectionValue {
   const ctx = useContext(Ctx);
   if (!ctx) throw new Error("useActiveConnection must be used within an ActiveConnectionProvider");

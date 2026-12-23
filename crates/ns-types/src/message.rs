@@ -68,6 +68,16 @@ pub struct UnsubscribeRequest {
     pub subscription_id: String,
 }
 
+/// The UI confirming what has arrived on a subscription, so more can be sent.
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AckRequest {
+    pub subscription_id: String,
+    pub messages: U64,
+    pub bytes: U64,
+}
+
 #[typeshare]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -105,4 +115,6 @@ pub enum SubStreamEvent {
     Message(MessageView),
     Error(IpcError),
     Ended,
+    /// This many messages were left out because the UI had fallen behind.
+    Skipped(U64),
 }
