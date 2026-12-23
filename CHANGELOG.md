@@ -50,7 +50,8 @@ All notable changes to this project are documented here. Format follows
 - NATS's internal subjects (`$KV.`, `$O.`) are only suggested once you type `$`.
 - **Leaving the app running could end in a frozen or blank window.**
   - If the window's web process dies, for instance when it runs out of memory,
-    the window now reloads itself (Linux and Windows; macOS already did).
+    the window now reloads itself (Linux and Windows; macOS already did), back
+    on the page you were on.
   - A very busy subject could push memory into gigabytes. The backend now
     stops sending when the window falls behind, and the page says how many
     messages weren't shown.

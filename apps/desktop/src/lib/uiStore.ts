@@ -3,21 +3,26 @@ import { create } from "zustand";
 import { findNavItem } from "../nav";
 import { loadAppearance } from "./appearance";
 
-const LAST_PAGE_KEY = "ns.lastPage";
+/** In `localStorage`, for the next start; in `sessionStorage`, for a reload. */
+const PAGE_KEY = "ns.lastPage";
 const SIDEBAR_KEY = "ns.sidebarCollapsed";
 
-function stored(key: string): string | null {
+function stored(key: string, store: "localStorage" | "sessionStorage" = "localStorage"): string | null {
   try {
-    return localStorage.getItem(key);
+    return window[store].getItem(key);
   } catch {
     return null;
   }
 }
 
-/** Overview, unless Appearance says to carry on where you were. */
+/**
+ * The page to open on. A reload of the window, such as the one after its web
+ * process died, comes back to the same page. A fresh start opens Overview,
+ * unless Appearance says to carry on where you were.
+ */
 export function startPage(): string {
-  const last = loadAppearance().reopenLastPage ? stored(LAST_PAGE_KEY) : null;
-  return last && findNavItem(last) ? last : "overview";
+  const page = stored(PAGE_KEY, "sessionStorage") ?? (loadAppearance().reopenLastPage ? stored(PAGE_KEY) : null);
+  return page && findNavItem(page) ? page : "overview";
 }
 
 interface UiState {
@@ -87,7 +92,10 @@ export const useUiStore = create<UiState>((set) => ({
 
 useUiStore.subscribe((state, before) => {
   try {
-    if (state.view !== before.view) localStorage.setItem(LAST_PAGE_KEY, state.view);
+    if (state.view !== before.view) {
+      sessionStorage.setItem(PAGE_KEY, state.view);
+      localStorage.setItem(PAGE_KEY, state.view);
+    }
     if (state.sidebarCollapsed !== before.sidebarCollapsed) localStorage.setItem(SIDEBAR_KEY, String(state.sidebarCollapsed));
   } catch {
     /* storage unavailable — nothing is remembered */

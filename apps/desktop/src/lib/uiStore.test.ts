@@ -26,16 +26,28 @@ describe("JetStream deep links", () => {
 });
 
 describe("what is remembered", () => {
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+  /** A restart of the app keeps `localStorage` only. */
+  const restart = () => sessionStorage.clear();
 
   it("starts on the last page only when asked to", () => {
     useUiStore.setState({ view: "overview" });
     useUiStore.getState().setView("publisher");
+    restart();
     expect(startPage()).toBe("overview");
     applyAppearance({ ...DEFAULT_APPEARANCE, reopenLastPage: true }, "light");
     expect(startPage()).toBe("publisher");
     localStorage.setItem("ns.lastPage", "a-page-that-is-gone");
     expect(startPage()).toBe("overview");
+  });
+
+  it("comes back to the same page when the window reloads", () => {
+    useUiStore.setState({ view: "overview" });
+    useUiStore.getState().setView("livetail");
+    expect(startPage()).toBe("livetail");
   });
 
   it("keeps the sidebar as it was left", () => {
