@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ipc } from "@bindings";
 import type { ConnectionSummary, ConsumerInfoDto } from "@bindings";
 import { useAccess } from "../../lib/access";
@@ -23,6 +23,8 @@ import {
 
 /** Subscriptions come and go; a result left on screen keeps up with them. */
 const REFRESH_MS = 3000;
+/** What Check reads again from the server. */
+const CHECKED = [["streams"], ["consumers"], ["streamSubjects"], ["monitor", "varz"], ["monitor", "connz-detail"]];
 
 export function SubjectCheckView(): JSX.Element {
   return <RequireConnection>{(connId) => <SubjectCheck connId={connId} />}</RequireConnection>;
@@ -30,6 +32,7 @@ export function SubjectCheckView(): JSX.Element {
 
 function SubjectCheck({ connId }: { connId: string }): JSX.Element {
   const { active } = useActiveConnection();
+  const qc = useQueryClient();
   const [input, setInput] = useState("");
   const [subject, setSubject] = useState<string | null>(null);
   const problem = input.trim() === "" ? null : subjectError(input.trim());
@@ -40,7 +43,10 @@ function SubjectCheck({ connId }: { connId: string }): JSX.Element {
         className="space-y-1.5"
         onSubmit={(e) => {
           e.preventDefault();
-          if (subjectError(input.trim()) === null) setSubject(input.trim());
+          if (subjectError(input.trim()) !== null) return;
+          setSubject(input.trim());
+          // Pressing Check again means "look again", even for the same subject.
+          for (const queryKey of CHECKED) void qc.invalidateQueries({ queryKey });
         }}
       >
         <SectionLabel>Who receives a subject?</SectionLabel>

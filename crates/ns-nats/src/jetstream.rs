@@ -294,10 +294,15 @@ impl JetStreamManager for AsyncJetStream {
                 // The server takes a point in time, so this relies on the
                 // computer's clock being roughly right.
                 let until = OffsetDateTime::now_utc() + Duration::from_secs(seconds);
-                let response = stream
-                    .pause_consumer(name, until)
-                    .await
-                    .map_err(|e| js_err("pause consumer", &e, ErrorCode::Internal))?;
+                let response = stream.pause_consumer(name, until).await.map_err(|e| {
+                    // An older server doesn't answer the request at all,
+                    // which on its own reads as a bare timeout.
+                    let mut reason = e.to_string();
+                    if !self.ctx.client().is_server_compatible(2, 11, 0) {
+                        reason.push_str(" (pausing needs NATS server 2.11 or later)");
+                    }
+                    js_err("pause consumer", &reason, ErrorCode::Internal)
+                })?;
                 if !response.paused {
                     return Err(js_err(
                         "pause consumer",

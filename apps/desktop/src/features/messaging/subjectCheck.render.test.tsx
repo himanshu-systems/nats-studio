@@ -93,6 +93,14 @@ describe("Subject Checker", () => {
     expect(await screen.findByText(/Nothing would receive a message on this right now/)).toBeInTheDocument();
   });
 
+  it("reads the server again when Check is pressed a second time", async () => {
+    await check("payments.new");
+    expect(await screen.findByText(/Nothing would receive/)).toBeInTheDocument();
+    api.listStreams.mockResolvedValue({ streams: [{ config: { name: "PAYMENTS", subjects: ["payments.>"] }, state: {} }] });
+    await userEvent.setup().click(screen.getByRole("button", { name: "Check" }));
+    expect(await screen.findByRole("button", { name: "PAYMENTS" })).toBeInTheDocument();
+  });
+
   it("doesn't list another server's clients", async () => {
     api.varz.mockResolvedValue({ serverName: "nats-2" });
     await check("orders.new");
