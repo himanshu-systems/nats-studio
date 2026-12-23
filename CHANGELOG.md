@@ -45,6 +45,13 @@ All notable changes to this project are documented here. Format follows
 ### Fixed
 
 - Ages read in whole seconds ("20s ago", not "20s868ms ago").
+- Connecting or reconnecting a server could leave the previous one active, so
+  the pages went on showing, and acting on, the other server.
+- The SNI name in a profile's TLS settings had no effect. It is now the name the
+  server's certificate is checked against.
+- A certificate problem was reported as an unreachable server. It is now a TLS
+  failure that says what to change.
+- A profile whose connect had failed offered to "reconnect".
 - A bucket with many thousands of keys or objects no longer stalls the window.
   Keys and objects are listed by name instead of by last write.
 - NATS's internal subjects (`$KV.`, `$O.`) are only suggested once you type `$`.

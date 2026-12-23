@@ -253,7 +253,8 @@ export function ConnectionsView(): JSX.Element {
       </FormPane>
     );
   } else if (editing) {
-    const live = editing.handles.length > 0;
+    // A failed attempt leaves a handle behind, with nothing to reconnect.
+    const live = editing.handles.some((c) => c.status !== ConnectionStatus.Failed && c.status !== ConnectionStatus.Disconnected);
     detail = (
       <FormPane title={`Edit "${editing.profile.name}"`}>
         <ProfileForm
