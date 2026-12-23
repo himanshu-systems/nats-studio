@@ -169,7 +169,7 @@ jobs:
           SHA256: 9f831cfb5d03a5093c0810091a7bd3b5e4724a1288cbe5718d8ce8cef2590adf
         run: |
           file="cargo-deny-$VERSION-x86_64-unknown-linux-musl.tar.gz"
-          curl -sSfL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/$file" \
+          curl --proto '=https' --tlsv1.2 -sSfL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/$file" \
             "https://github.com/EmbarkStudios/cargo-deny/releases/download/$VERSION/$file"
           echo "$SHA256  $RUNNER_TEMP/$file" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/$file" -C "$HOME/.cargo/bin" --strip-components=1
