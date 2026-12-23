@@ -92,6 +92,7 @@ impl CancellationRegistry {
 pub struct Backlog {
     messages: AtomicU64,
     bytes: AtomicU64,
+    skipped: AtomicU64,
 }
 
 impl Backlog {
@@ -104,11 +105,17 @@ impl Backlog {
         if self.messages.load(Ordering::Relaxed) >= Self::MAX_MESSAGES
             || self.bytes.load(Ordering::Relaxed) >= Self::MAX_BYTES
         {
+            self.skipped.fetch_add(1, Ordering::Relaxed);
             return false;
         }
         self.messages.fetch_add(1, Ordering::Relaxed);
         self.bytes.fetch_add(bytes, Ordering::Relaxed);
         true
+    }
+
+    /// How many were turned away since this was last asked, if any.
+    pub fn take_skipped(&self) -> Option<u64> {
+        Some(self.skipped.swap(0, Ordering::Relaxed)).filter(|&n| n > 0)
     }
 
     /// The UI has received this much.
@@ -243,7 +250,11 @@ mod tests {
             backlog.try_add(Backlog::MAX_BYTES + 1),
             "one big message always goes"
         );
+        assert_eq!(backlog.take_skipped(), None);
         assert!(!backlog.try_add(1));
+        assert!(!backlog.try_add(1));
+        assert_eq!(backlog.take_skipped(), Some(2));
+        assert_eq!(backlog.take_skipped(), None);
         backlog.confirm(1, Backlog::MAX_BYTES + 1);
         for _ in 0..Backlog::MAX_MESSAGES {
             assert!(backlog.try_add(1));

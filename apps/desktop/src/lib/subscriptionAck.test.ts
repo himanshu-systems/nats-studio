@@ -55,6 +55,17 @@ describe("subscription acknowledgements", () => {
     expect(acks()).toHaveLength(2);
   });
 
+  it("confirms a bucket watch's changes the same way", async () => {
+    tauri.invoke.mockImplementation(async (command: string) =>
+      command === "js_kv_watch" ? { subscriptionId: "watch-1" } : undefined,
+    );
+    await ipc.jetstream.kvWatch({ connectionId: "c", bucket: "b" }, () => {});
+    tauri.channels[0]!.onmessage({ kind: "change", data: { valueBase64: "aGVsbG8=" } });
+    tauri.channels[0]!.onmessage({ kind: "skipped", data: 5 });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(acks()).toEqual([{ subscriptionId: "watch-1", messages: 1, bytes: 8 }]);
+  });
+
   it("doesn't count events that aren't messages", async () => {
     await ipc.pubsub.subscribe({ connectionId: "c", subject: "a" }, () => {});
     tauri.channels[0]!.onmessage({ kind: "skipped", data: 5 });

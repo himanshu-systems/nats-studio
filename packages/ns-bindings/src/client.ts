@@ -149,6 +149,33 @@ function acknowledger(): { received: (bytes: number) => void; start: (subscripti
   };
 }
 
+/** Opens a stream of events, confirming each as it arrives. */
+function openStream<E>(
+  command: string,
+  req: unknown,
+  onEvent: (event: E) => void,
+  /** The size the backend counted for an event, or `null` if it counts none. */
+  size: (event: E) => number | null,
+): Promise<SubscriptionHandle> {
+  const channel = new Channel<E>();
+  const ack = acknowledger();
+  channel.onmessage = (event) => {
+    const bytes = size(event);
+    if (bytes !== null) ack.received(bytes);
+    onEvent(event);
+  };
+  return invoke<SubscriptionHandle>(command, { req, onEvent: channel }).then(
+    (handle) => {
+      ack.start(handle.subscriptionId);
+      return handle;
+    },
+    (raw: unknown) => {
+      if (isIpcError(raw)) throw new NatsStudioError(raw);
+      throw raw;
+    },
+  );
+}
+
 /**
  * The single choke point for every Tauri command. Commands take one argument
  * named `req` and reject with an `IpcError`, which we normalize to a typed
@@ -212,24 +239,10 @@ export const ipc = {
     subscribe: (
       req: SubscribeRequest,
       onEvent: (event: SubStreamEvent) => void,
-    ): Promise<SubscriptionHandle> => {
-      const channel = new Channel<SubStreamEvent>();
-      const ack = acknowledger();
-      channel.onmessage = (event) => {
-        if (event.kind === "message") ack.received(event.data.size);
-        onEvent(event);
-      };
-      return invoke<SubscriptionHandle>("pubsub_subscribe", { req, onEvent: channel }).then(
-        (handle) => {
-          ack.start(handle.subscriptionId);
-          return handle;
-        },
-        (raw: unknown) => {
-          if (isIpcError(raw)) throw new NatsStudioError(raw);
-          throw raw;
-        },
-      );
-    },
+    ): Promise<SubscriptionHandle> =>
+      openStream<SubStreamEvent>("pubsub_subscribe", req, onEvent, (event) =>
+        event.kind === "message" ? event.data.size : null,
+      ),
     unsubscribe: (subscriptionId: string) =>
       call<void>("pubsub_unsubscribe", { subscriptionId }),
   },
@@ -268,21 +281,16 @@ export const ipc = {
     kvDeleteBucket: (req: DeleteBucketRequest) => call<void>("js_kv_delete_bucket", req),
     /**
      * Watch every key of a bucket. Changes made from now on arrive on `onEvent`
-     * via a Tauri Channel; stop with `pubsub.unsubscribe`.
+     * via a Tauri Channel, carrying only the start of a large value; stop with
+     * `pubsub.unsubscribe`.
      */
     kvWatch: (
       req: KvWatchRequest,
       onEvent: (event: KvWatchEvent) => void,
-    ): Promise<SubscriptionHandle> => {
-      const channel = new Channel<KvWatchEvent>();
-      channel.onmessage = onEvent;
-      return invoke<SubscriptionHandle>("js_kv_watch", { req, onEvent: channel }).catch(
-        (raw: unknown) => {
-          if (isIpcError(raw)) throw new NatsStudioError(raw);
-          throw raw;
-        },
-      );
-    },
+    ): Promise<SubscriptionHandle> =>
+      openStream<KvWatchEvent>("js_kv_watch", req, onEvent, (event) =>
+        event.kind === "change" ? event.data.valueBase64.length : null,
+      ),
     getMessages: (req: GetMessagesRequest) =>
       call<GetMessagesResponse>("js_get_messages", req),
     deleteMessage: (req: DeleteMessageRequest) => call<void>("js_delete_message", req),

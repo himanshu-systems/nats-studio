@@ -1373,7 +1373,10 @@ export interface VarzDto {
 
 /** Events delivered over a bucket watch's Tauri Channel. */
 export type KvWatchEvent = 
+	/** `valueBase64` holds only the start of a large value. */
 	| { kind: "change", data: KvRevisionDto }
+	/** This many changes were left out because the UI had fallen behind. */
+	| { kind: "skipped", data: number }
 	| { kind: "error", data: IpcError }
 	| { kind: "ended", data?: undefined };
 

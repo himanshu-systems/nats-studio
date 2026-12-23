@@ -118,7 +118,8 @@ pub trait JetStreamManager: Send + Sync {
     async fn kv_delete(&self, bucket: &str, key: &str) -> Result<(), CoreError>;
     /// The revisions the bucket still keeps for a key, newest first.
     async fn kv_history(&self, bucket: &str, key: &str) -> Result<Vec<KvRevisionDto>, CoreError>;
-    /// Watch every key of a bucket for changes made from now on.
+    /// Watch every key of a bucket for changes made from now on. A change
+    /// carries only the start of a large value.
     async fn kv_watch(&self, bucket: &str) -> Result<Box<dyn KvWatch>, CoreError>;
     /// Delete a KV bucket and everything in it.
     async fn kv_delete_bucket(&self, bucket: &str) -> Result<(), CoreError>;

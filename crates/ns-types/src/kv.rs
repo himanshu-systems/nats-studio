@@ -176,7 +176,10 @@ pub struct KvWatchRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "data", rename_all = "camelCase")]
 pub enum KvWatchEvent {
+    /// `valueBase64` holds only the start of a large value.
     Change(KvRevisionDto),
+    /// This many changes were left out because the UI had fallen behind.
+    Skipped(U64),
     Error(IpcError),
     Ended,
 }

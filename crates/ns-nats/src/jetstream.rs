@@ -509,7 +509,11 @@ impl JetStreamManager for AsyncJetStream {
             .await
             .map_err(|e| js_err("kv history", &e, ErrorCode::Internal))?;
         // The server sends oldest first.
-        Ok(entries.iter().rev().map(revision_to_dto).collect())
+        Ok(entries
+            .iter()
+            .rev()
+            .map(|e| revision_to_dto(e, usize::MAX))
+            .collect())
     }
 
     async fn kv_watch(&self, bucket: &str) -> Result<Box<dyn KvWatch>, CoreError> {
@@ -920,15 +924,32 @@ impl KvWatch for AsyncKvWatch {
     async fn next(&mut self) -> Option<Result<KvRevisionDto, CoreError>> {
         let entry = self.inner.next().await?;
         Some(match entry {
-            Ok(e) => Ok(revision_to_dto(&e)),
+            Ok(e) => Ok(revision_to_dto(&e, WATCH_VALUE_BYTES)),
             Err(e) => Err(js_err("kv watch", &e, ErrorCode::Internal)),
         })
     }
 }
 
-fn revision_to_dto(entry: &kv::Entry) -> KvRevisionDto {
+/// How much of a value a watch reports: enough for a feed to show, so a busy
+/// bucket of large values doesn't flood the window.
+const WATCH_VALUE_BYTES: usize = 4096;
+
+/// The first `max` bytes at most, cut between characters when it is text.
+fn head(value: &[u8], max: usize) -> &[u8] {
+    if value.len() <= max {
+        return value;
+    }
+    let cut = &value[..max];
+    match std::str::from_utf8(cut) {
+        // Only the last character was cut through.
+        Err(e) if e.error_len().is_none() => &cut[..e.valid_up_to()],
+        _ => cut,
+    }
+}
+
+fn revision_to_dto(entry: &kv::Entry, max_value: usize) -> KvRevisionDto {
     let (operation, value): (KvOperation, &[u8]) = match entry.operation {
-        Operation::Put => (KvOperation::Put, &entry.value),
+        Operation::Put => (KvOperation::Put, head(&entry.value, max_value)),
         Operation::Delete => (KvOperation::Delete, &[]),
         Operation::Purge => (KvOperation::Purge, &[]),
     };
@@ -1301,6 +1322,18 @@ mod tests {
 
     fn account(json: &str) -> jetstream::account::Account {
         serde_json::from_str(json).expect("account info parses")
+    }
+
+    #[test]
+    fn a_watched_value_is_cut_between_characters() {
+        assert_eq!(head(b"short", 8), b"short");
+        assert_eq!(head(b"0123456789", 4), b"0123");
+        // "é" is two bytes: cutting through it must not turn text into "binary".
+        assert_eq!(head("abcé".as_bytes(), 4), b"abc");
+        assert_eq!(
+            head(&[0xff, 0x00, 0xff, 0x00, 0xff], 4),
+            &[0xff, 0x00, 0xff, 0x00]
+        );
     }
 
     #[test]

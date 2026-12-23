@@ -130,12 +130,26 @@ describe("Key-Value watch", () => {
     // Hold the first refresh open, so the second change arrives during it.
     let finish: () => void = () => {};
     api.listKeys.mockImplementationOnce(() => new Promise((resolve) => (finish = () => resolve({ keys: ["timeout"] }))));
+    const calls = api.listKeys.mock.calls.length;
     act(() => emit({ kind: "change", data: revision("45", 3) }));
+    await waitFor(() => expect(api.listKeys).toHaveBeenCalledTimes(calls + 1));
     api.listKeys.mockResolvedValue({ keys: ["timeout", "retries"] });
     act(() => emit({ kind: "change", data: { ...revision("3", 4), key: "retries" } }));
     await act(async () => finish());
 
     expect(await screen.findByRole("button", { name: "retries" })).toBeInTheDocument();
+  });
+
+  it("says how many changes it left out, and reads the open key again", async () => {
+    const user = userEvent.setup();
+    const editor = await openKey(user);
+    await user.click(screen.getByRole("button", { name: "Watch" }));
+    await screen.findByText("watching");
+
+    api.kvGet.mockResolvedValue(entry("77", 9));
+    act(() => emit({ kind: "skipped", data: 1200 }));
+    expect(screen.getByText("1,200 not shown")).toBeInTheDocument();
+    await waitFor(() => expect(editor.value).toBe("77"));
   });
 
   it("keeps an unsaved edit when the key changes underneath it", async () => {

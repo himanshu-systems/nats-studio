@@ -215,9 +215,8 @@ pub async fn pubsub_subscribe(
 
     tauri::async_runtime::spawn(async move {
         let mut seq: u64 = 0;
-        // Left out since the UI was last told: it confirms what arrives, and
-        // while too much is unconfirmed nothing more is sent.
-        let mut skipped: u64 = 0;
+        // The UI confirms what arrives; while too much is unconfirmed nothing
+        // more is sent, and it is told how much was left out.
         let mut report = tokio::time::interval(Duration::from_millis(500));
         loop {
             tokio::select! {
@@ -226,15 +225,16 @@ pub async fn pubsub_subscribe(
                     break;
                 }
                 _ = report.tick() => {
-                    if skipped > 0 && on_event.send(SubStreamEvent::Skipped(std::mem::take(&mut skipped))).is_err() {
-                        break;
+                    if let Some(skipped) = backlog.take_skipped() {
+                        if on_event.send(SubStreamEvent::Skipped(skipped)).is_err() {
+                            break;
+                        }
                     }
                 }
                 message = subscription.next() => match message {
                     Some(msg) => {
                         seq += 1;
                         if !backlog.try_add(msg.payload.len() as u64) {
-                            skipped += 1;
                             continue;
                         }
                         if on_event.send(SubStreamEvent::Message(pubsub.view(seq, &msg))).is_err() {
@@ -242,7 +242,7 @@ pub async fn pubsub_subscribe(
                         }
                     }
                     None => {
-                        if skipped > 0 {
+                        if let Some(skipped) = backlog.take_skipped() {
                             let _ = on_event.send(SubStreamEvent::Skipped(skipped));
                         }
                         // e.g. the server refused the subscription (ADR-0023 §2.3).
@@ -519,15 +519,28 @@ pub async fn js_kv_watch(
 
     let subscription_id = SubscriptionId::new().to_string();
     let cancel = state.subscriptions.register(&subscription_id);
+    let backlog = state.backlogs.register(&subscription_id);
     let registry = state.subscriptions.clone();
+    let backlogs = state.backlogs.clone();
     let task_id = subscription_id.clone();
 
     tauri::async_runtime::spawn(async move {
+        let mut report = tokio::time::interval(Duration::from_millis(500));
         loop {
             tokio::select! {
                 () = cancel.cancelled() => break,
+                _ = report.tick() => {
+                    if let Some(skipped) = backlog.take_skipped() {
+                        if on_event.send(KvWatchEvent::Skipped(skipped)).is_err() {
+                            break;
+                        }
+                    }
+                }
                 change = watch.next() => match change {
                     Some(Ok(entry)) => {
+                        if !backlog.try_add(entry.value_base64.len() as u64) {
+                            continue;
+                        }
                         if on_event.send(KvWatchEvent::Change(entry)).is_err() {
                             break; // the WebView listener went away
                         }
@@ -545,6 +558,7 @@ pub async fn js_kv_watch(
             }
         }
         registry.remove(&task_id);
+        backlogs.remove(&task_id);
     });
 
     Ok(SubscriptionHandle { subscription_id })

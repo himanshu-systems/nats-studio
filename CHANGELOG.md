@@ -17,7 +17,9 @@ All notable changes to this project are documented here. Format follows
   minutes up to 24 hours; it resumes by itself, or when you press Resume.
 - **Key-Value history.** See the stored revisions of a key and restore an
   earlier value.
-- **Key-Value watch.** Follow changes to a bucket as they happen.
+- **Key-Value watch.** Follow changes to a bucket as they happen. The feed
+  shows the start of each value, and says how many changes it left out when a
+  bucket is busier than the window can follow.
 - **Delete a whole bucket**, in Key-Value and in Object Store.
 
 ### Fixed
