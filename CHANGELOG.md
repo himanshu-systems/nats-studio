@@ -44,6 +44,10 @@ All notable changes to this project are documented here. Format follows
 
 ### Fixed
 
+- Sessions: pressing Play after Pause sent the last message a second time, and
+  the confirm dialog counted the whole session when starting part way. Changing
+  the speed now applies while playing. Loading a file that only looks like a
+  session no longer breaks the page.
 - Publisher reported "Stored … as #0" when a stream refused a message it was
   asked to confirm, for example because the stream was full. The message had
   not been stored; the refusal and its reason are now shown.

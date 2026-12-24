@@ -41,6 +41,12 @@ const SPEED_OPTIONS = [
   { value: "instant", label: "Instant" },
 ];
 
+/** The parts of a recorded message the page cannot do without. */
+function isRecorded(entry: unknown): boolean {
+  const m = (entry as Partial<SessionMessage> | null)?.message;
+  return typeof m?.subject === "string" && typeof m.payloadBase64 === "string" && typeof m.preview === "string" && Array.isArray(m.headers);
+}
+
 function sanitizeForFilename(s: string): string {
   return s.replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 60) || "session";
 }
@@ -200,7 +206,9 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
     reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result)) as Partial<RecordedSession>;
-        if (!Array.isArray(parsed.messages)) throw new Error('Not a session file — missing a "messages" array.');
+        if (!Array.isArray(parsed.messages) || !parsed.messages.every(isRecorded)) {
+          throw new Error('Not a session file — it needs a "messages" list of recorded messages.');
+        }
         setSession({
           subject: typeof parsed.subject === "string" ? parsed.subject : "",
           createdAt: typeof parsed.createdAt === "string" ? parsed.createdAt : new Date().toISOString(),
@@ -224,6 +232,10 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
   const [replayError, setReplayError] = useState<unknown>(null);
   const cancelRef = useRef<(() => void) | null>(null);
   const genRef = useRef(0);
+  // The last message playback published, so resuming doesn't send it twice.
+  const sentRef = useRef(-1);
+  const speedRef = useRef(speed);
+  speedRef.current = speed;
 
   const filtered = useMemo((): SessionMessage[] => {
     const messages = session?.messages ?? (recording ? buffer : []);
@@ -243,6 +255,7 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
 
   const seekTo = (i: number): void => {
     pause();
+    sentRef.current = -1;
     setIdx(i);
   };
 
@@ -306,10 +319,12 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
       const cur = list[i]!;
       setIdx(i);
       publishOne(cur.message);
+      sentRef.current = i;
       const next = list[i + 1];
       if (!next) break;
-      if (speed !== "instant") {
-        const delayMs = Math.max(0, (next.receivedAtMs - cur.receivedAtMs) / speed);
+      const rate = speedRef.current;
+      if (rate !== "instant") {
+        const delayMs = Math.max(0, (next.receivedAtMs - cur.receivedAtMs) / rate);
         const completed = await sleep(delayMs);
         if (!completed || genRef.current !== gen) return;
       }
@@ -320,16 +335,18 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
 
   const play = async (): Promise<void> => {
     if (filtered.length === 0 || playing) return;
+    // From the chosen message, or the one after the last sent; then start over.
+    const start = sentRef.current !== idx ? Math.min(idx, filtered.length - 1) : idx + 1 < filtered.length ? idx + 1 : 0;
+    const count = start === 0 ? `${filtered.length} message(s)` : `${filtered.length - start} of ${filtered.length} message(s), from number ${start + 1},`;
     const ok = await confirm({
       title: "Replay this session?",
-      description: `${filtered.length} message(s) will be republished to the connected server${speed === "instant" ? ", instantly" : ` at ${speed}x speed`}.`,
+      description: `${count} will be republished to the connected server${speed === "instant" ? ", instantly" : ` at ${speed}x speed`}.`,
       consequences: ["Anything subscribed to these subjects right now will receive them again."],
       confirmLabel: "Replay",
       confirmIcon: "replay",
       danger: false,
     });
     if (!ok) return;
-    const start = idx >= filtered.length - 1 ? 0 : idx;
     void runPlayback(start);
   };
 
