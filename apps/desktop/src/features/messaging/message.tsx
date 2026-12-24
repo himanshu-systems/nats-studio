@@ -3,6 +3,7 @@ import type { MessageView, MessageHeader } from "@bindings";
 import { NatsStudioError } from "@bindings";
 import { Badge, cx } from "../../components/ui";
 import { Icon } from "../../components/Icon";
+import { prettifyJson } from "../../lib/json";
 import { useTimeFormat } from "../../lib/time";
 
 /** How long an interactive publish waits for the server to refuse it. Core
@@ -201,12 +202,69 @@ export function b64ToBytes(b64: string): Uint8Array {
 
 const utf8 = (b: Uint8Array): string => new TextDecoder("utf-8", { fatal: false }).decode(b);
 
+/** Indented, or null when it isn't JSON. */
 function prettyJson(bytes: Uint8Array): string | null {
+  const text = utf8(bytes);
   try {
-    return JSON.stringify(JSON.parse(utf8(bytes)), null, 2);
+    JSON.parse(text);
   } catch {
     return null;
   }
+  // Not JSON.stringify(JSON.parse(..)): that rounds integers past 2^53.
+  return prettifyJson(text) ?? text;
+}
+
+function isUtf8(bytes: Uint8Array): boolean {
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** gzip or zlib, going by how the payload opens. */
+export function packingOf(bytes: Uint8Array): "gzip" | "deflate" | null {
+  if (bytes[0] === 0x1f && bytes[1] === 0x8b) return "gzip";
+  if (bytes[0] === 0x78 && [0x01, 0x5e, 0x9c, 0xda].includes(bytes[1] ?? -1)) return "deflate";
+  return null;
+}
+
+/** What one message may unpack to, so a few KB from a stranger can't fill memory. */
+const UNPACK_LIMIT = 4 * 1024 * 1024;
+
+/** Unpack a compressed payload, stopping at `limit` bytes. Rejects if it isn't one. */
+export async function unpack(
+  bytes: Uint8Array,
+  format: "gzip" | "deflate",
+  limit = UNPACK_LIMIT,
+): Promise<{ bytes: Uint8Array; cut: boolean }> {
+  const stream = new DecompressionStream(format);
+  const writer = stream.writable.getWriter();
+  // A broken payload rejects these too; reading reports it.
+  writer.write(bytes.slice()).catch(() => {});
+  writer.close().catch(() => {});
+  const reader = stream.readable.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  let cut = false;
+  for (let next = await reader.read(); !next.done; next = await reader.read()) {
+    const part = next.value.subarray(0, limit - size);
+    parts.push(part);
+    size += part.length;
+    if (part.length < next.value.length) {
+      cut = true;
+      reader.cancel().catch(() => {});
+      break;
+    }
+  }
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const part of parts) {
+    out.set(part, at);
+    at += part.length;
+  }
+  return { bytes: out, cut };
 }
 
 export function hexdump(bytes: Uint8Array): string {
@@ -468,8 +526,9 @@ export function encodeProtoWire(obj: Record<string, unknown>): Uint8Array {
 /** The payload as it should appear in an export: decoded text for anything
  *  that isn't raw binary (same `preview` a non-binary format already carries),
  *  base64 for genuinely binary payloads. */
+/** The payload as it was sent. `preview` is a re-written copy (keys sorted). */
 function exportPayload(view: MessageView): string {
-  return view.format === "binary" ? view.payloadBase64 : view.preview;
+  return view.format === "binary" ? view.payloadBase64 : utf8(b64ToBytes(view.payloadBase64));
 }
 
 /** RFC 4180 field quoting — wrap in quotes (doubling embedded quotes) whenever
@@ -555,8 +614,25 @@ export function FlashBadge({ message }: { message: string | null }): JSX.Element
 /** Payload viewer: format tabs (JSON / Text / Hex / Protobuf / MessagePack / Base64) + copy. */
 export function PayloadView({ view, className }: { view: MessageView; className?: string }): JSX.Element {
   const bytes = useMemo(() => b64ToBytes(view.payloadBase64), [view.payloadBase64]);
-  const compressed = view.compression !== "none";
   const [copied, setCopied] = useState(false);
+
+  // Unpacked here, for the one message being read. `of` keeps the last message's
+  // content off the screen while the next one is still unpacking.
+  const packing = packingOf(bytes);
+  const [opened, setOpened] = useState<{ of: Uint8Array; bytes: Uint8Array; cut: boolean } | null>(null);
+  useEffect(() => {
+    if (!packing || typeof DecompressionStream === "undefined") return;
+    let live = true;
+    unpack(bytes, packing).then(
+      (result) => live && setOpened({ of: bytes, ...result }),
+      () => {}, // it only opens like a compressed payload: show it as it is
+    );
+    return () => {
+      live = false;
+    };
+  }, [bytes, packing]);
+  const unpacked = opened?.of === bytes ? opened : null;
+  const content = unpacked?.bytes ?? bytes;
 
   const looksMsgpack = (b: Uint8Array): boolean => {
     if (b.length === 0) return false;
@@ -580,34 +656,39 @@ export function PayloadView({ view, className }: { view: MessageView; className?
         : contentType.includes("text/")
           ? "text"
           : null;
-  const defaultMode: Mode =
-    modeFromCt ??
-    (view.format === "json" ? "json" : view.format === "binary" ? (looksMsgpack(bytes) ? "msgpack" : "hex") : "text");
-  const [mode, setMode] = useState<Mode>(defaultMode);
+  const defaultMode = useMemo((): Mode => {
+    if (modeFromCt) return modeFromCt;
+    if (prettyJson(content) !== null) return "json";
+    if (isUtf8(content)) return "text";
+    return looksMsgpack(content) ? "msgpack" : "hex";
+  }, [content, modeFromCt]);
+  // A tab the reader chose stays chosen from message to message; until then each
+  // message opens on the tab that suits it.
+  const [picked, setPicked] = useState<Mode | null>(null);
+  const mode = picked ?? defaultMode;
 
+  // Hex and Base64 show the bytes as they were sent; the rest read the content.
   const rendered = useMemo((): string => {
     if (bytes.length === 0) return "";
-    // Compressed payloads: the backend already decompressed into `preview`.
-    if (compressed && (mode === "json" || mode === "text")) return view.preview;
     switch (mode) {
       case "json":
-        return prettyJson(bytes) ?? "(not valid JSON)\n\n" + utf8(bytes.subarray(0, MAX_RENDER));
+        return prettyJson(content) ?? "(not valid JSON)\n\n" + utf8(content.subarray(0, MAX_RENDER));
       case "text":
-        return utf8(bytes.subarray(0, MAX_RENDER)) + (bytes.length > MAX_RENDER ? "\n… truncated" : "");
+        return utf8(content.subarray(0, MAX_RENDER)) + (content.length > MAX_RENDER ? "\n… truncated" : "");
       case "hex":
         return hexdump(bytes);
       case "proto":
-        return decodeProto(bytes) ?? "(not a valid protobuf wire-format message)";
+        return decodeProto(content) ?? "(not a valid protobuf wire-format message)";
       case "msgpack":
         try {
-          return JSON.stringify(decodeMsgpack(bytes), null, 2);
+          return JSON.stringify(decodeMsgpack(content), null, 2);
         } catch {
           return "(not a valid MessagePack message)";
         }
       case "base64":
         return view.payloadBase64;
     }
-  }, [bytes, mode, compressed, view.preview, view.payloadBase64]);
+  }, [bytes, content, mode, view.payloadBase64]);
 
   const copy = (): void => {
     void navigator.clipboard.writeText(rendered).then(() => {
@@ -639,7 +720,7 @@ export function PayloadView({ view, className }: { view: MessageView; className?
             <button
               key={m}
               type="button"
-              onClick={() => setMode(m)}
+              onClick={() => setPicked(m)}
               className={cx(
                 "rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors",
                 mode === m ? "bg-accent text-accent-content shadow-sm" : "text-muted hover:text-content",
@@ -649,14 +730,22 @@ export function PayloadView({ view, className }: { view: MessageView; className?
             </button>
           ))}
         </div>
-        <button
-          type="button"
-          onClick={copy}
-          className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-1.5 py-1 text-[11px] text-muted transition-colors hover:text-content"
-        >
-          <Icon name={copied ? "check" : "copy"} size={13} />
-          {copied ? "Copied" : "Copy"}
-        </button>
+        <div className="flex items-center gap-2">
+          {unpacked && (
+            <span className="text-[11px] text-faint">
+              {packing === "gzip" ? "gzip" : "zlib"} · {unpacked.cut ? "first " : ""}
+              {fmtBytes(unpacked.bytes.length)} unpacked
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={copy}
+            className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-1.5 py-1 text-[11px] text-muted transition-colors hover:text-content"
+          >
+            <Icon name={copied ? "check" : "copy"} size={13} />
+            {copied ? "Copied" : "Copy"}
+          </button>
+        </div>
       </div>
 
       <pre className="max-h-[60vh] overflow-auto whitespace-pre rounded-lg border border-border bg-surface-2 p-3 font-mono text-xs leading-relaxed text-content">

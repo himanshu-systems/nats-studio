@@ -44,6 +44,14 @@ All notable changes to this project are documented here. Format follows
 
 ### Fixed
 
+- The message viewer's JSON tab rounded integers above 2^53, so a large ID could
+  be shown as a different number. Numbers now appear exactly as sent.
+- gzip and zlib messages showed only a hex dump of the compressed bytes. The
+  viewer now unpacks them.
+- The viewer stayed on the first message's tab, so the next message could read
+  "(not valid JSON)".
+- Export JSON and CSV write each payload as it was sent, not re-indented with
+  its keys re-ordered.
 - At some window sizes the Object Store list jumped each time the page refreshed
   itself, and during an upload, so a click could land on the wrong object.
 - At the default window size an object's name was cut to a few letters and its
