@@ -31,6 +31,9 @@ export function Button({
   iconClassName,
   className,
   children,
+  // A bare <button> submits the form around it, so "Copy" beside a form's preview
+  // would save the form. Only one that asks to submit does.
+  type = "button",
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: Variant;
@@ -40,6 +43,7 @@ export function Button({
 }): JSX.Element {
   return (
     <button
+      type={type}
       className={cx(
         "inline-flex items-center justify-center rounded-lg font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:cursor-not-allowed",
         VARIANTS[variant],
@@ -59,10 +63,12 @@ export function IconButton({
   label,
   className,
   size = 18,
+  type = "button",
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & { icon: string; label: string; size?: number }): JSX.Element {
   return (
     <button
+      type={type}
       aria-label={label}
       title={label}
       className={cx(

@@ -44,6 +44,9 @@ All notable changes to this project are documented here. Format follows
 
 ### Fixed
 
+- Copy on the JSON / CLI preview in the stream and consumer forms no longer
+  saves the form. It created the stream or consumer, or applied an edit that had
+  not been saved.
 - Ages read in whole seconds ("20s ago", not "20s868ms ago").
 - Connecting or reconnecting a server could leave the previous one active, so
   the pages went on showing, and acting on, the other server.
