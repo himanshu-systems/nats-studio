@@ -44,6 +44,9 @@ All notable changes to this project are documented here. Format follows
 
 ### Fixed
 
+- **Session replay keeps the recorded order.** It sent messages without waiting
+  for the one before, so a fast replay, Instant above all, could reach the server
+  out of order. Instant replay can now be paused too.
 - **Publisher sends the numbers you type.** Writing a MessagePack or Protobuf
   body, integers past 2^53 were rounded. MessagePack also sent integers above
   32 bits as floating point, and turned a negative such as -3000000000 into a

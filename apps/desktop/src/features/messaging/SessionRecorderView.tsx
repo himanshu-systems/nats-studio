@@ -250,6 +250,8 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
     cancelRef.current?.();
     cancelRef.current = null;
     genRef.current += 1;
+    // An instant replay doesn't repaint for every message: show where it got to.
+    if (sentRef.current >= 0) setIdx(sentRef.current);
     setPlaying(false);
   };
 
@@ -265,8 +267,14 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, filterText, filterExact]);
 
-  // Stop any in-flight playback timer if the view unmounts.
-  useEffect(() => () => cancelRef.current?.(), []);
+  // Stop playback, and its timer, if the view unmounts.
+  useEffect(
+    () => () => {
+      genRef.current += 1;
+      cancelRef.current?.();
+    },
+    [],
+  );
 
   const sleep = (ms: number): Promise<boolean> =>
     new Promise((resolve) => {
@@ -277,8 +285,8 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
       };
     });
 
-  const publishOne = (m: MessageView): void => {
-    void ipc.pubsub
+  const publishOne = (m: MessageView): Promise<void> =>
+    ipc.pubsub
       .publish({
         connectionId: connId,
         subject: m.subject,
@@ -288,7 +296,6 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
         reply: m.reply,
       })
       .catch((e: unknown) => setReplayError(e));
-  };
 
   /** Republish a single selected message immediately (no confirmation needed —
    *  it's one message, not a whole session, so the risk is low). */
@@ -314,23 +321,34 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
     setReplayError(null);
     setPlaying(true);
     let i = startIdx;
+    let painted = -Infinity;
     while (i < list.length) {
       if (genRef.current !== gen) return;
       const cur = list[i]!;
-      setIdx(i);
-      publishOne(cur.message);
+      const began = performance.now();
       sentRef.current = i;
+      // Repainting for every message would make a long instant replay crawl.
+      if (speedRef.current !== "instant" || began - painted > 80) {
+        painted = began;
+        setIdx(i);
+      }
+      // One at a time: publishes made together can reach the server out of order.
+      await publishOne(cur.message);
+      if (genRef.current !== gen) return;
       const next = list[i + 1];
       if (!next) break;
       const rate = speedRef.current;
       if (rate !== "instant") {
-        const delayMs = Math.max(0, (next.receivedAtMs - cur.receivedAtMs) / rate);
+        // The recorded gap, less what the publish itself took.
+        const delayMs = Math.max(0, (next.receivedAtMs - cur.receivedAtMs) / rate - (performance.now() - began));
         const completed = await sleep(delayMs);
         if (!completed || genRef.current !== gen) return;
       }
       i += 1;
     }
-    if (genRef.current === gen) setPlaying(false);
+    if (genRef.current !== gen) return;
+    setIdx(sentRef.current);
+    setPlaying(false);
   };
 
   const play = async (): Promise<void> => {

@@ -28,6 +28,7 @@ const message = (seq: number) => ({
 beforeEach(() => {
   vi.clearAllMocks();
   pubsub.subscribe.mockResolvedValue({ subscriptionId: "sub-1" });
+  pubsub.publish.mockImplementation(async () => undefined);
 });
 
 describe("Session recording limits", () => {
@@ -95,6 +96,57 @@ describe("Session replay", () => {
     await user.click(screen.getByRole("button", { name: "Play" }));
     await screen.findByRole("button", { name: "Pause" });
     expect(sent()).toEqual(["events.a", "events.b"]);
+  });
+
+  /** Publishes that stay unfinished until the test lets each one go. */
+  const held = (): (() => void)[] => {
+    const finish: (() => void)[] = [];
+    pubsub.publish.mockImplementation(() => new Promise<undefined>((done) => finish.push(() => done(undefined))));
+    return finish;
+  };
+  const together = recorded.map((m) => ({ ...m, receivedAtMs: 0 }));
+  const settle = () => act(() => new Promise<void>((done) => setTimeout(done, 30)));
+  const instantly = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(await screen.findByRole("button", { name: "1x" }));
+    await user.click(screen.getByRole("button", { name: "Instant" }));
+    await user.click(screen.getByRole("button", { name: "Play" }));
+  };
+
+  // Publishes made together can reach the server in any order.
+  it.each(["1x", "Instant"])("at %s, sends a message only once the one before has gone", async (speed) => {
+    const user = userEvent.setup();
+    const finish = held();
+    await load(user, together);
+    if (speed === "Instant") await instantly(user);
+    else await user.click(await screen.findByRole("button", { name: "Play" }));
+    await settle();
+    expect(sent()).toEqual(["events.a"]);
+    await act(async () => finish[0]!());
+    await settle();
+    expect(sent()).toEqual(["events.a", "events.b"]);
+    await act(async () => finish[1]!());
+    await settle();
+    await act(async () => finish[2]!());
+    expect(sent()).toEqual(["events.a", "events.b", "events.c"]);
+    expect(screen.getByText("3 / 3")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Play" })).toBeInTheDocument();
+  });
+
+  it("can be paused while sending instantly, and carries on from there", async () => {
+    const user = userEvent.setup();
+    const finish = held();
+    await load(user, together);
+    await instantly(user);
+    await act(async () => finish[0]!());
+    await settle();
+    await user.click(screen.getByRole("button", { name: "Pause" }));
+    await act(async () => finish[1]!());
+    await settle();
+    expect(sent()).toEqual(["events.a", "events.b"]);
+    expect(screen.getByText("2 / 3")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Play" }));
+    await settle();
+    expect(sent()).toEqual(["events.a", "events.b", "events.c"]);
   });
 
   it("says how many it will send when starting part way", async () => {
