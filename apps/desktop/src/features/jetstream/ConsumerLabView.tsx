@@ -9,6 +9,7 @@ import { useJsTarget, useUiStore } from "../../lib/uiStore";
 import { useAccess } from "../../lib/access";
 import { RequireConnection } from "../../components/RequireConnection";
 import { Badge, Button, EmptyState, Panel, SectionLabel, cx } from "../../components/ui";
+import { NumberInput } from "../../components/NumberInput";
 import { Select } from "../../components/Select";
 import { ErrorNote } from "../../components/ErrorNote";
 import { useConfirm } from "../../components/ConfirmDialog";
@@ -326,13 +327,13 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-2 text-xs text-muted">
             Batch
-            <input
-              type="number"
+            <NumberInput
               min={1}
               max={100}
               className="field h-8 w-16 text-xs"
               value={batch}
-              onChange={(e) => setBatch(Math.min(100, Math.max(1, Number(e.target.value) || 1)))}
+              parse={(raw) => Math.min(100, Math.max(1, Math.floor(Number(raw)) || 1))}
+              onValue={setBatch}
               aria-label="Batch size"
             />
           </label>

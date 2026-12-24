@@ -12,6 +12,7 @@ import { useAccess } from "../../lib/access";
 import { RequireConnection } from "../../components/RequireConnection";
 import { Badge, Button, EmptyState, Panel, SectionLabel } from "../../components/ui";
 import { Select } from "../../components/Select";
+import { NumberInput } from "../../components/NumberInput";
 import { ErrorNote } from "../../components/ErrorNote";
 import { useConfirm } from "../../components/ConfirmDialog";
 import { RecentInput } from "../../components/RecentInput";
@@ -318,14 +319,15 @@ function SavedRequestForm(props: {
           ]}
         />
         {mode === SavedRequestMode.Request && (
-          <input
-            type="number"
+          <NumberInput
             min={100}
             step={100}
             className="field tabular-nums"
             value={timeoutMs}
-            onChange={(e) => setTimeoutMs(Number(e.target.value) || 0)}
+            parse={(raw) => Number(raw) || 0}
+            onValue={setTimeoutMs}
             placeholder="Timeout (ms)"
+            aria-label="Timeout (ms)"
           />
         )}
       </div>

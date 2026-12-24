@@ -5,6 +5,7 @@ import { useAccess } from "../../lib/access";
 import { RequireConnection } from "../../components/RequireConnection";
 import { SplitPane } from "../../components/SplitPane";
 import { Button, Panel, SectionLabel } from "../../components/ui";
+import { NumberInput } from "../../components/NumberInput";
 import { Select } from "../../components/Select";
 import { useConfirm } from "../../components/ConfirmDialog";
 import { SubjectInput } from "../../components/SubjectInput";
@@ -206,13 +207,13 @@ function RequestReply({ connId }: { connId: string }): JSX.Element {
           </label>
           <label className="block space-y-1.5">
             <SectionLabel>Timeout (ms)</SectionLabel>
-            <input
-              type="number"
+            <NumberInput
               min={100}
               step={100}
               className="field tabular-nums"
               value={timeoutMs}
-              onChange={(e) => setTimeoutMs(Number(e.target.value) || 0)}
+              parse={(raw) => Number(raw) || 0}
+              onValue={setTimeoutMs}
             />
             {!(timeoutMs > 0) && <span className="block text-xs text-danger">Give a time to wait, such as 2000.</span>}
           </label>

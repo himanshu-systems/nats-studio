@@ -7,6 +7,7 @@ import { SplitPane } from "../../components/SplitPane";
 import { Badge, Button, IconButton, Panel, cx } from "../../components/ui";
 import { Icon } from "../../components/Icon";
 import { InfoTip } from "../../components/InfoTip";
+import { NumberInput } from "../../components/NumberInput";
 import { Select } from "../../components/Select";
 import { SubjectInput } from "../../components/SubjectInput";
 import { useConfirm } from "../../components/ConfirmDialog";
@@ -432,13 +433,13 @@ function Publisher({ connId }: { connId: string }): JSX.Element {
           <section className="flex flex-wrap items-start gap-x-6 gap-y-3 border-t border-border pt-4" aria-label="Sending">
             <label className="block space-y-1">
               <span className="block text-xs font-medium text-muted">Messages</span>
-              <input
-                type="number"
+              <NumberInput
                 min={1}
                 max={MAX_COUNT}
                 className="field h-9 w-28 tabular-nums"
                 value={draft.count}
-                onChange={(e) => patch({ count: clampCount(Number(e.target.value)) })}
+                parse={(raw) => clampCount(Number(raw))}
+                onValue={(count) => patch({ count })}
               />
             </label>
             <label className="block space-y-1">

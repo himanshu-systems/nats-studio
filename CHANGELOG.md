@@ -44,6 +44,9 @@ All notable changes to this project are documented here. Format follows
 
 ### Fixed
 
+- Number boxes refilled themselves the moment they were emptied, so deleting a
+  `1` and typing `25` sent 125 messages, or fetched 100. They can now be cleared
+  and retyped.
 - Consumer Lab said a terminated message would not reach "this or any other
   consumer". Acks are per consumer: other consumers still get it, and only a
   work-queue stream deletes it. The dialog now says which applies.
