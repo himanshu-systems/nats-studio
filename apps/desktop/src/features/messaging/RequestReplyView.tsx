@@ -38,6 +38,8 @@ function RequestReply({ connId }: { connId: string }): JSX.Element {
         timeoutMs,
       });
     },
+    // An earlier reply left on screen would read as the answer to this request.
+    onMutate: () => setReply(null),
     onSuccess: (view) => setReply(view),
   });
 
@@ -212,6 +214,7 @@ function RequestReply({ connId }: { connId: string }): JSX.Element {
               value={timeoutMs}
               onChange={(e) => setTimeoutMs(Number(e.target.value) || 0)}
             />
+            {!(timeoutMs > 0) && <span className="block text-xs text-danger">Give a time to wait, such as 2000.</span>}
           </label>
         </div>
         <label className="block space-y-1.5">
@@ -225,7 +228,7 @@ function RequestReply({ connId }: { connId: string }): JSX.Element {
           />
         </label>
         <div className="flex items-center gap-3 pt-1">
-          <Button icon="swap" iconClassName={request.isPending ? "animate-spin" : undefined} onClick={() => request.mutate()} disabled={request.isPending || subject.trim() === "" || !!writeBlocked} title={writeBlocked}>
+          <Button icon="swap" iconClassName={request.isPending ? "animate-spin" : undefined} onClick={() => request.mutate()} disabled={request.isPending || subject.trim() === "" || !(timeoutMs > 0) || !!writeBlocked} title={writeBlocked}>
             {request.isPending ? "Awaiting reply…" : "Send request"}
           </Button>
           {request.isError && <span className="text-xs text-danger">{errorMessage(request.error)}</span>}

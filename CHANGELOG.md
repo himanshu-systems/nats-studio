@@ -44,6 +44,9 @@ All notable changes to this project are documented here. Format follows
 
 ### Fixed
 
+- Request–Reply and Saved Requests kept the previous reply on screen under a
+  request that had just failed, so it read as that request's answer.
+- Request–Reply accepted a timeout of 0, which failed at once.
 - Publisher: waiting for a stream on a subject no stream stores, with a
   subscriber listening, blamed a slow stream and said the message might have
   been stored. It now says nothing stores the subject.

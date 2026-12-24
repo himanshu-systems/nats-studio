@@ -59,6 +59,8 @@ function SavedRequests({ connId }: { connId: string }): JSX.Element {
 
   const fire = async (r: SavedRequestDto): Promise<void> => {
     setFiringId(r.id);
+    // An earlier reply left on the card would read as the answer to this one.
+    setReplies((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => id !== r.id)));
     setFireErrors((e) => {
       if (!(r.id in e)) return e;
       const next = { ...e };
@@ -340,7 +342,7 @@ function SavedRequestForm(props: {
           type="submit"
           className="flex-1"
           icon={init ? "check" : "plus"}
-          disabled={props.pending || name.trim() === "" || subject.trim() === ""}
+          disabled={props.pending || name.trim() === "" || subject.trim() === "" || (mode === SavedRequestMode.Request && !(timeoutMs > 0))}
         >
           {props.pending ? "Saving…" : props.submitLabel}
         </Button>
