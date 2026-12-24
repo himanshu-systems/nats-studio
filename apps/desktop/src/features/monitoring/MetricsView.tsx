@@ -8,6 +8,7 @@ import { InfoTip } from "../../components/InfoTip";
 import { LineChart } from "../../components/Chart";
 import { useActiveConnection } from "../../lib/activeConnection";
 import { useMonitorUrl } from "../../lib/monitorUrl";
+import { useInFront } from "../../lib/inFront";
 import { useUiStore } from "../../lib/uiStore";
 import { useTrafficRates, HISTORY_WINDOW_MS, type TrafficRates } from "../../lib/useTrafficRates";
 import { fmtByteRate, fmtCpu, fmtInt, fmtMsgRate, fmtPerSec, parseServerTime } from "../../lib/monitorMetrics";
@@ -35,12 +36,12 @@ export function MetricsView(): JSX.Element {
   const { url, isCustom } = useMonitorUrl();
   const connectionId = active?.connectionId;
   const { readBlocked } = accessFor(active?.authority);
-  const currentView = useUiStore((s) => s.view);
   const editProfile = useUiStore((s) => s.editProfile);
   const [paused, setPaused] = useState(false);
 
   // Views stay mounted once visited: poll only while Metrics is on screen.
-  const isActive = currentView === "metrics";
+  // Not "is the view Metrics": that also holds for hidden pages of other connections.
+  const isActive = useInFront();
   const every = paused ? false : METRICS_POLL_MS;
 
   const varz = useQuery({

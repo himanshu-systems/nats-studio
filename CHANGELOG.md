@@ -44,6 +44,8 @@ All notable changes to this project are documented here. Format follows
 
 ### Fixed
 
+- Metrics kept polling the server from pages hidden in the background when more
+  than one connection was open.
 - Sessions: pressing Play after Pause sent the last message a second time, and
   the confirm dialog counted the whole session when starting part way. Changing
   the speed now applies while playing. Loading a file that only looks like a
