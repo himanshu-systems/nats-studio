@@ -309,6 +309,41 @@ describe("Consumer Lab", () => {
     expect(publish.mock.calls.map((c) => c[0].subject)).toEqual(["$JS.ACK.1", "$JS.ACK.2"]);
   });
 
+  it("shows what an ack settles under ack policy all", async () => {
+    const user = userEvent.setup();
+    api.listConsumers.mockImplementation(async ({ streamName }: { streamName: string }) => ({
+      consumers: streamName === "ORDERS" ? [consumer("puller", "AUDIT", { numPending: 3, ackPolicy: "all" })] : [],
+    }));
+    const msg = (seq: number) => ({ streamSeq: seq, numDelivered: 1, subject: `audit.m${seq}`, payloadBase64: btoa("x"), size: 1, ackSubject: `$JS.ACK.${seq}`, headers: [] });
+    api.fetchMessages.mockResolvedValue({ messages: [msg(1), msg(2), msg(3)] });
+    vi.spyOn((await import("@bindings")).ipc.pubsub, "publish").mockResolvedValue(undefined as never);
+    renderView(<ConsumerLabView />);
+    await user.click(await screen.findByRole("button", { name: "Fetch" }));
+    const list = await screen.findByRole("listbox", { name: "Fetched messages" });
+    await user.click(within(list).getAllByRole("option")[2]!);
+    await user.click(screen.getByRole("button", { name: "Ack" }));
+    await waitFor(() => expect(within(list).getAllByText("Acked")).toHaveLength(3));
+    expect(screen.queryByRole("button", { name: /Ack all/ })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [StreamRetention.Limits, /Other consumers of the stream are not affected/],
+    [StreamRetention.WorkQueue, /the message is deleted from it/],
+  ])("says what Term does on a %s stream", async (retention, consequence) => {
+    const user = userEvent.setup();
+    const orders = stream("ORDERS");
+    api.listStreams.mockResolvedValue({ streams: [{ ...orders, config: { ...orders.config, retention } }] });
+    api.listConsumers.mockResolvedValue({ consumers: [consumer("puller", "ORDERS", { numPending: 1 })] });
+    api.fetchMessages.mockResolvedValue({
+      messages: [{ streamSeq: 1, numDelivered: 1, subject: "orders.a", payloadBase64: btoa("x"), size: 1, ackSubject: "$JS.ACK.1", headers: [] }],
+    });
+    renderView(<ConsumerLabView />);
+    await user.click(await screen.findByRole("button", { name: "Fetch" }));
+    await user.click(await screen.findByRole("button", { name: "Term" }));
+    expect(await screen.findByText(consequence)).toBeInTheDocument();
+    expect(screen.queryByText(/or any other consumer/)).not.toBeInTheDocument();
+  });
+
   it("shows the selected message beside a compact list, and moves on after a decision", async () => {
     const user = userEvent.setup();
     api.listConsumers.mockImplementation(async ({ streamName }: { streamName: string }) => ({

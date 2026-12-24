@@ -44,6 +44,11 @@ All notable changes to this project are documented here. Format follows
 
 ### Fixed
 
+- Consumer Lab said a terminated message would not reach "this or any other
+  consumer". Acks are per consumer: other consumers still get it, and only a
+  work-queue stream deletes it. The dialog now says which applies.
+- Consumer Lab left earlier messages looking undecided after an ack under ack
+  policy "all", which settles them too.
 - Request–Reply and Saved Requests kept the previous reply on screen under a
   request that had just failed, so it read as that request's answer.
 - Request–Reply accepted a timeout of 0, which failed at once.

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ipc, NatsStudioError, PayloadEncoding } from "@bindings";
+import { ipc, NatsStudioError, PayloadEncoding, StreamRetention } from "@bindings";
 import type { FetchedMessageDto, MessageView } from "@bindings";
 import { useListChoice } from "../../lib/useListChoice";
 import { useInFront } from "../../lib/inFront";
@@ -184,9 +184,14 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
       { subject: msg.ackSubject, payload: ACK_BODY[action] },
       {
         onSuccess: () => {
-          setActed((a) => ({ ...a, [msg.streamSeq]: action }));
-          // Move on to the next message still waiting for a decision.
           const at = messages.indexOf(msg);
+          // Under ack policy "all", an ack also settles everything delivered before it.
+          const settled = action === "ack" && consumerInfo?.ackPolicy === "all" ? messages.slice(0, at + 1) : [msg];
+          setActed((a) => ({
+            ...a,
+            ...Object.fromEntries(settled.filter((m) => m === msg || a[m.streamSeq] !== "term").map((m) => [m.streamSeq, action])),
+          }));
+          // Move on to the next message still waiting for a decision.
           if (at === selected) {
             const next = messages.findIndex(
               (m, i) => i > at && m.ackSubject && acted[m.streamSeq] === undefined,
@@ -404,6 +409,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
             <MessageDetail
               key={`${messages[selected]!.streamSeq}-${selected}`}
               writeBlocked={writeBlocked}
+              workQueue={streams.data?.streams.find((s) => s.config.name === stream)?.config.retention === StreamRetention.WorkQueue}
               msg={messages[selected]!}
               acted={acted[messages[selected]!.streamSeq]}
               acting={actingSeq === messages[selected]!.streamSeq || ackingAll}
@@ -536,9 +542,11 @@ function MessageDetail({
   acted,
   acting,
   writeBlocked,
+  workQueue,
   error,
   onAct,
 }: {
+  workQueue?: boolean;
   msg: FetchedMessageDto;
   acted: AckAction | undefined;
   acting?: boolean;
@@ -580,7 +588,10 @@ function MessageDetail({
                   title: `Terminate message #${msg.streamSeq}?`,
                   description: `On subject "${msg.subject}".`,
                   consequences: [
-                    "It's marked permanently failed and won't be redelivered to this or any other consumer.",
+                    // Acks are per consumer: only a work queue loses the message.
+                    workQueue
+                      ? "This is a work-queue stream, so the message is deleted from it."
+                      : "This consumer won't be given it again. Other consumers of the stream are not affected.",
                     msg.numDelivered > 1 ? `It was already delivered ${msg.numDelivered} times.` : "",
                   ].filter(Boolean),
                   confirmLabel: "Terminate",
