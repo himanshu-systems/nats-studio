@@ -44,6 +44,10 @@ All notable changes to this project are documented here. Format follows
 
 ### Fixed
 
+- Dead Letters' Redeliver said "redelivered" when the stream had dropped the
+  copy as a duplicate, which happens to any message published with a message ID.
+  The copy now goes without the headers that steer a publish, and the row says
+  which sequence it was stored as, or why it was refused.
 - Number boxes refilled themselves the moment they were emptied, so deleting a
   `1` and typing `25` sent 125 messages, or fetched 100. They can now be cleared
   and retyped.

@@ -35,6 +35,7 @@ import {
   messageValues,
   natsPubCommand,
   parseHeaderLines,
+  isTimeout,
   parsePubAck,
   permits,
   prettifyJson,
@@ -516,8 +517,6 @@ const BODY_PLACEHOLDER: Record<BodyFormat, string> = {
 };
 
 /** Turn a failed send into what happened and what to do, in Publisher terms. */
-const isTimeout = (e: unknown): boolean =>
-  e instanceof NatsStudioError && (e.code === ErrorCode.RequestTimeout || e.code === ErrorCode.Timeout);
 
 /** `unstored`: no stream captures the subject, so none was ever going to answer. */
 function explainSend(e: unknown, d: Draft, unstored = false): { summary: string; hint: string; detail?: string } {

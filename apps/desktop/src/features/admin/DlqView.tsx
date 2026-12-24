@@ -3,10 +3,15 @@ import { ipc, PayloadEncoding, type SubStreamEvent } from "@bindings";
 import { useAccess } from "../../lib/access";
 import { RequireConnection } from "../../components/RequireConnection";
 import { Badge, Button, EmptyState, SectionLabel, cx } from "../../components/ui";
-import { PUBLISH_CONFIRM_MS } from "../messaging/message";
+import { isTimeout, parsePubAck } from "../messaging/publishDraft";
 import { useTimeFormat } from "../../lib/time";
 
 const MAX_ROWS = 500;
+const ACK_TIMEOUT_MS = 2000;
+
+/** Headers that steer a publish. Sent again, a message ID gets the copy dropped
+ *  as a duplicate, an expectation gets it refused, and a rollup deletes. */
+const PUBLISH_CONTROLS = /^nats-(msg-id$|expected-|rollup$)/i;
 
 // JetStream publishes poison-message advisories on these subjects. Wildcard tail
 // is `<stream>.<consumer>`; we derive the kind from the subject, not a lib.
@@ -82,17 +87,32 @@ function Dlq({ connId }: { connId: string }): JSX.Element {
         setNotice((n) => ({ ...n, [row.id]: { tone: "warning", text: "message no longer in stream" } }));
         return;
       }
-      await ipc.pubsub.publish({
+      // A request, so the stream says whether it stored the copy.
+      const reply = await ipc.pubsub.request({
         connectionId: connId,
         subject: msg.subject,
         payload: msg.payloadBase64,
         encoding: PayloadEncoding.Base64,
-        headers: msg.headers,
-        confirmMs: PUBLISH_CONFIRM_MS,
+        headers: msg.headers.filter((h) => !PUBLISH_CONTROLS.test(h.name)),
+        timeoutMs: ACK_TIMEOUT_MS,
       });
-      setNotice((n) => ({ ...n, [row.id]: { tone: "positive", text: "redelivered" } }));
+      const ack = parsePubAck(reply);
+      setNotice((n) => ({
+        ...n,
+        [row.id]:
+          ack.kind === "stored"
+            ? { tone: "positive", text: `republished as #${ack.seq}` }
+            : ack.kind === "refused"
+              ? { tone: "danger", text: `refused: ${ack.description}` }
+              : { tone: "warning", text: "sent, but the stream didn't confirm" },
+      }));
     } catch (e) {
-      setNotice((n) => ({ ...n, [row.id]: { tone: "danger", text: e instanceof Error ? e.message : String(e) } }));
+      setNotice((n) => ({
+        ...n,
+        [row.id]: isTimeout(e)
+          ? { tone: "warning", text: "sent, but the stream didn't confirm" }
+          : { tone: "danger", text: e instanceof Error ? e.message : String(e) },
+      }));
     } finally {
       setPending(clearFrom(row.id));
     }
@@ -284,7 +304,7 @@ function Dlq({ connId }: { connId: string }): JSX.Element {
                             icon="replay"
                             onClick={() => void redeliver(r)}
                             disabled={busy !== undefined || !!writeBlocked}
-                            title={writeBlocked}
+                            title={writeBlocked ?? "Publishes a copy to the same subject, for every consumer that takes it"}
                           >
                             {busy === "redeliver" ? "Redelivering…" : "Redeliver"}
                           </Button>

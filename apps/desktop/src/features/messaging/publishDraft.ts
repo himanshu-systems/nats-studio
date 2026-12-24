@@ -6,6 +6,8 @@
  */
 import {
   BodyFormat,
+  ErrorCode,
+  NatsStudioError,
   PayloadEncoding,
   type MessageHeader,
   type MessageView,
@@ -362,6 +364,9 @@ export type AckResult =
   | { kind: "other"; preview: string };
 
 /** Read a stream's reply to a publish: stored (with sequence), refused, or a reply that isn't a stream's. */
+export const isTimeout = (e: unknown): boolean =>
+  e instanceof NatsStudioError && (e.code === ErrorCode.RequestTimeout || e.code === ErrorCode.Timeout);
+
 export function parsePubAck(reply: Pick<MessageView, "payloadBase64" | "preview">): AckResult {
   try {
     const o = JSON.parse(new TextDecoder().decode(b64ToBytes(reply.payloadBase64))) as Record<string, unknown>;
