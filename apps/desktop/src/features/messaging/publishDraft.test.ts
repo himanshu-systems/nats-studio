@@ -204,6 +204,11 @@ describe("parsePubAck", () => {
       description: "maximum messages exceeded",
       errCode: 10077,
     });
+    // What a server really sends for a full stream: it names the stream too.
+    expect(parsePubAck(reply('{"error":{"code":503,"err_code":10077,"description":"maximum messages exceeded"},"stream":"ORDERS","seq":0}'))).toMatchObject({
+      kind: "refused",
+      errCode: 10077,
+    });
     expect(parsePubAck(reply("pong"))).toEqual({ kind: "other", preview: "pong" });
   });
 });

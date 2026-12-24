@@ -44,6 +44,9 @@ All notable changes to this project are documented here. Format follows
 
 ### Fixed
 
+- Publisher reported "Stored … as #0" when a stream refused a message it was
+  asked to confirm, for example because the stream was full. The message had
+  not been stored; the refusal and its reason are now shown.
 - Dead Letters' Redeliver said "redelivered" when the stream had dropped the
   copy as a duplicate, which happens to any message published with a message ID.
   The copy now goes without the headers that steer a publish, and the row says

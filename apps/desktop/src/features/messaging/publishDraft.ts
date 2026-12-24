@@ -370,9 +370,7 @@ export const isTimeout = (e: unknown): boolean =>
 export function parsePubAck(reply: Pick<MessageView, "payloadBase64" | "preview">): AckResult {
   try {
     const o = JSON.parse(new TextDecoder().decode(b64ToBytes(reply.payloadBase64))) as Record<string, unknown>;
-    if (typeof o.stream === "string" && typeof o.seq === "number") {
-      return { kind: "stored", stream: o.stream, seq: o.seq, duplicate: o.duplicate === true };
-    }
+    // The error comes first: a refusal also names the stream, with sequence 0.
     const err = o.error as { description?: unknown; err_code?: unknown } | undefined;
     if (err && typeof err === "object") {
       return {
@@ -380,6 +378,9 @@ export function parsePubAck(reply: Pick<MessageView, "payloadBase64" | "preview"
         description: typeof err.description === "string" ? err.description : "the stream refused the message",
         errCode: typeof err.err_code === "number" ? err.err_code : undefined,
       };
+    }
+    if (typeof o.stream === "string" && typeof o.seq === "number") {
+      return { kind: "stored", stream: o.stream, seq: o.seq, duplicate: o.duplicate === true };
     }
   } catch {
     // not JSON: some other subscriber answered

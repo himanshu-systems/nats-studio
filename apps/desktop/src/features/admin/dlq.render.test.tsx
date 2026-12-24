@@ -74,7 +74,7 @@ describe("Dead Letters", () => {
   });
 
   it("says when the stream refused the copy", async () => {
-    api.request.mockResolvedValue(answer({ error: { description: "maximum messages exceeded", err_code: 10077 } }));
+    api.request.mockResolvedValue(answer({ error: { description: "maximum messages exceeded", err_code: 10077 }, stream: "JOBS", seq: 0 }));
     await redeliver();
     expect(await screen.findByText("refused: maximum messages exceeded")).toBeInTheDocument();
   });
