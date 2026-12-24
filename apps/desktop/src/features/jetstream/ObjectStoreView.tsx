@@ -220,22 +220,25 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
           />
           <Button
             size="sm"
-            icon="plus"
+            // The icon spins while busy: a longer label moved the list below.
+            icon={upload.isPending ? "replay" : "plus"}
+            iconClassName={upload.isPending ? "animate-spin" : undefined}
             onClick={() => fileRef.current?.click()}
             disabled={bucket === null || upload.isPending || !!writeBlocked}
-            title={writeBlocked}
+            title={writeBlocked ?? (upload.isPending ? "Uploading…" : undefined)}
           >
-            {upload.isPending ? "Uploading…" : "Upload"}
+            Upload
           </Button>
           <Button
             size="sm"
             variant="outline"
-            icon="send"
+            icon={streamUp ? "replay" : "send"}
+            iconClassName={streamUp ? "animate-spin" : undefined}
             onClick={() => void streamUpload()}
             disabled={bucket === null || streamUp !== null || !!writeBlocked}
             title={writeBlocked}
           >
-            {streamUp ? "Streaming…" : "Stream file"}
+            Stream file
           </Button>
             <Select
               className="w-44"
@@ -257,7 +260,7 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
               onClick={refetchAll}
               disabled={isRefreshing}
             >
-              {isRefreshing ? "Refreshing…" : "Refresh"}
+              Refresh
             </Button>
             <Button
               size="sm"

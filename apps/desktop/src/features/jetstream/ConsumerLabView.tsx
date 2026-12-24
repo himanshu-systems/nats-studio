@@ -275,7 +275,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
           disabled={isRefreshing}
           className="ml-auto"
         >
-          {isRefreshing ? "Refreshing…" : "Refresh"}
+          Refresh
         </Button>
       </div>
 

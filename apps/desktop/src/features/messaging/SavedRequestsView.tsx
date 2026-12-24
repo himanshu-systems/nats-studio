@@ -123,7 +123,7 @@ function SavedRequests({ connId }: { connId: string }): JSX.Element {
             onClick={() => void list.refetch()}
             disabled={list.isFetching}
           >
-            {list.isFetching ? "Refreshing…" : "Refresh"}
+            Refresh
           </Button>
           {!creating && (
             <Button size="sm" icon="plus" onClick={() => setCreating(true)}>

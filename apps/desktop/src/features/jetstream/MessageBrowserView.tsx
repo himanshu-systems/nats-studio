@@ -146,7 +146,7 @@ function Browser({ connId }: { connId: string }): JSX.Element {
             onClick={refetchAll}
             disabled={isRefreshing}
           >
-            {isRefreshing ? "Refreshing…" : "Refresh"}
+            Refresh
           </Button>
           <Button
             size="sm"

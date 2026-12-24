@@ -44,6 +44,8 @@ All notable changes to this project are documented here. Format follows
 
 ### Fixed
 
+- At some window sizes the Object Store list jumped each time the page refreshed
+  itself, and during an upload, so a click could land on the wrong object.
 - At the default window size an object's name was cut to a few letters and its
   size badge broke over two lines.
 - A Key-Value or Object Store bucket TTL written as a duration, such as `1h`,
