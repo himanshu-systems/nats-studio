@@ -9,6 +9,7 @@ import { Select } from "../../components/Select";
 import { ErrorNote } from "../../components/ErrorNote";
 import { useConfirm } from "../../components/ConfirmDialog";
 import { SubjectInput } from "../../components/SubjectInput";
+import { subjectError } from "../../lib/subjectMatch";
 import { rememberSubject } from "../../lib/subjectSuggest";
 import { errorMessage, fmtBytes, FlashBadge, MessageMeta, PayloadView, useFlash } from "./message";
 
@@ -103,9 +104,12 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
   const [republishFlash, flashRepublish] = useFlash();
   const [republishError, setRepublishError] = useState<unknown>(null);
 
+  // The server takes "a.>.b" without complaint, and then nothing ever matches it.
+  const problem = subject.trim() === "" ? null : subjectError(subject.trim());
+
   const startRecording = async (): Promise<void> => {
     const subj = subject.trim();
-    if (subj === "" || recording || starting) return;
+    if (subj === "" || subjectError(subj) !== null || recording || starting) return;
     setStarting(true);
     try {
       if (dirty) {
@@ -353,7 +357,7 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
             disabled={recording}
           />
           {!recording ? (
-            <Button type="submit" icon="signal" disabled={subject.trim() === "" || starting || justStopped || !!readBlocked} title={readBlocked}>
+            <Button type="submit" icon="signal" disabled={subject.trim() === "" || problem !== null || starting || justStopped || !!readBlocked} title={readBlocked}>
               {starting ? "Starting…" : "Start recording"}
             </Button>
           ) : (
@@ -395,6 +399,7 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
             {MAX_RECORDED_BYTES / 1024 / 1024} MB. Save it, then start another.
           </p>
         )}
+        {!recording && problem && <p className="text-xs text-danger">{problem}</p>}
         {recordError && <p className="text-xs text-danger">{recordError}</p>}
         {loadError && <p className="text-xs text-danger">{loadError}</p>}
       </form>

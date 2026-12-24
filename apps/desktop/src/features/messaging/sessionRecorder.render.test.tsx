@@ -50,3 +50,20 @@ describe("Session recording limits", () => {
     expect(screen.getAllByText(/^n\d+$/).length).toBeLessThan(600);
   });
 });
+
+describe("Session recording subject", () => {
+  it("won't record a pattern nothing could match", async () => {
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SessionRecorderView />
+      </QueryClientProvider>,
+    );
+    const input = screen.getByRole("combobox", { name: "Subject to record" });
+    await user.clear(input);
+    await user.type(input, "events.>.old{Escape}{Enter}");
+    expect(screen.getByText("> can only be the last word.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start recording" })).toBeDisabled();
+    expect(pubsub.subscribe).not.toHaveBeenCalled();
+  });
+});

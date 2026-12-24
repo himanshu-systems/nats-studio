@@ -102,6 +102,19 @@ describe("Live Tail subject suggestions", () => {
   });
 });
 
+describe("Live Tail subject checking", () => {
+  it("won't subscribe where nothing could ever match, and says why", async () => {
+    const user = userEvent.setup();
+    renderView();
+    const input = screen.getByRole("combobox", { name: "Subject to subscribe to" });
+    await user.clear(input);
+    await user.type(input, "orders.>.paid{Escape}{Enter}");
+    expect(screen.getByText("> can only be the last word.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Subscribe" })).toBeDisabled();
+    expect(pubsub.subscribe).not.toHaveBeenCalled();
+  });
+});
+
 describe("Live Tail on a read-only connection (ADR-0020)", () => {
   it("subscribes, but won't join a queue group: that takes messages from workers", async () => {
     level.authority = "READ";

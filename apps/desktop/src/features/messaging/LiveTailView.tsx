@@ -12,6 +12,7 @@ import { ErrorNote } from "../../components/ErrorNote";
 import { SubjectInput } from "../../components/SubjectInput";
 import { rememberSubject } from "../../lib/subjectSuggest";
 import { RecentInput } from "../../components/RecentInput";
+import { subjectError } from "../../lib/subjectMatch";
 import { remember } from "../../lib/recents";
 import {
   errorMessage,
@@ -75,6 +76,8 @@ function LiveTail({ connId }: { connId: string }): JSX.Element {
   }, [tailSubject, tailQueueGroup, clearTailSubject]);
 
   const groupBlocked = !!writeBlocked && queueGroup.trim() !== "";
+  // The server takes "a.>.b" without complaint, and then nothing ever matches it.
+  const problem = subject.trim() === "" ? null : subjectError(subject.trim());
 
   const pausedRef = useRef(false);
   pausedRef.current = paused;
@@ -123,7 +126,7 @@ function LiveTail({ connId }: { connId: string }): JSX.Element {
 
   const startSub = async (): Promise<void> => {
     const subj = subject.trim();
-    if (subj === "") return;
+    if (subj === "" || subjectError(subj) !== null) return;
     setError(null);
     setStarting(true);
     const cid = crypto.randomUUID();
@@ -173,10 +176,11 @@ function LiveTail({ connId }: { connId: string }): JSX.Element {
             onChange={setQueueGroup}
             placeholder="queue group (opt.)"
           />
-          <Button type="submit" icon="signal" disabled={starting || subject.trim() === "" || groupBlocked}>
+          <Button type="submit" icon="signal" disabled={starting || subject.trim() === "" || problem !== null || groupBlocked}>
             {starting ? "…" : "Subscribe"}
           </Button>
         </div>
+        {problem && <p className="text-xs text-danger">{problem}</p>}
         {groupBlocked && (
           <p className="text-xs text-muted">
             Joining a queue group takes messages away from its other members, which a read-only connection may not do.

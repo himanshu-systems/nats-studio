@@ -44,6 +44,8 @@ All notable changes to this project are documented here. Format follows
 
 ### Fixed
 
+- Live Tail and the session recorder accepted a pattern such as `a.>.b`, which
+  never matches anything. They now say that `>` can only be the last word.
 - The message viewer's JSON tab rounded integers above 2^53, so a large ID could
   be shown as a different number. Numbers now appear exactly as sent.
 - gzip and zlib messages showed only a hex dump of the compressed bytes. The
