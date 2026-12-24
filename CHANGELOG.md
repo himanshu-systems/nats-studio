@@ -44,6 +44,7 @@ All notable changes to this project are documented here. Format follows
 
 ### Fixed
 
+- Services showed a service's versions in whatever order its instances replied.
 - Metrics kept polling the server from pages hidden in the background when more
   than one connection was open.
 - Sessions: pressing Play after Pause sent the last message a second time, and
