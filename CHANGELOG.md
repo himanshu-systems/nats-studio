@@ -44,6 +44,8 @@ All notable changes to this project are documented here. Format follows
 
 ### Fixed
 
+- At the default window size an object's name was cut to a few letters and its
+  size badge broke over two lines.
 - A Key-Value or Object Store bucket TTL written as a duration, such as `1h`,
   created a bucket with no TTL. The TTL fields now read durations as well as
   seconds, and the bucket and key fields say what is wrong with a value instead

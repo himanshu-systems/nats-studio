@@ -504,9 +504,12 @@ function ObjectDetail({
 
   return (
     <Panel className="space-y-3 p-4">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="truncate font-mono text-sm text-content">{object.name}</span>
+      {/* The buttons drop below the name before it is cut to a few letters. */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-[14rem] flex-1 items-center gap-2">
+          <span className="truncate font-mono text-sm text-content" title={object.name}>
+            {object.name}
+          </span>
           <Badge tone="neutral">{formatBytes(object.size)}</Badge>
           {object.deleted && <Badge tone="danger">deleted</Badge>}
         </div>
