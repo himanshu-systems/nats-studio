@@ -44,10 +44,10 @@ All notable changes to this project are documented here. Format follows
 
 ### Fixed
 
-- A bucket TTL written as a duration, such as `1h`, created a bucket with no
-  TTL. The TTL field now reads durations as well as seconds, and the bucket and
-  key fields say what is wrong with a value instead of ignoring it or blaming a
-  dot for a space.
+- A Key-Value or Object Store bucket TTL written as a duration, such as `1h`,
+  created a bucket with no TTL. The TTL fields now read durations as well as
+  seconds, and the bucket and key fields say what is wrong with a value instead
+  of ignoring it or blaming a dot for a space.
 - Copy on the JSON / CLI preview in the stream and consumer forms no longer
   saves the form. It created the stream or consumer, or applied an edit that had
   not been saved.

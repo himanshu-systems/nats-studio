@@ -17,12 +17,12 @@ import { errorMessage } from "../messaging/message";
 import { KvKeyHistory } from "./KvKeyHistory";
 import { KvWatchFeed } from "./KvWatchFeed";
 import { base64ToUtf8, entryKey, historyKey, keysKey, utf8ToBase64 } from "./kvShared";
-import { parseCount, parseDuration } from "./jsFormat";
+import { parseCount } from "./jsFormat";
+import { bucketNameError, parseTtlSeconds, TTL_ERROR } from "./bucketFields";
 
 const bucketsKey = (connId: string): [string, string] => ["kvBuckets", connId];
-// NATS's own rules for names, checked as they are typed: the client library's
-// refusal of a bad key blames a leading dot whatever was actually wrong.
-const BUCKET_NAME = /^[A-Za-z0-9_-]+$/;
+// NATS's own rules for keys, checked as they are typed: the client library's
+// refusal of a bad one blames a leading dot whatever was actually wrong.
 const KEY_CHARS = /^[-/_=.A-Za-z0-9]+$/;
 const validKey = (k: string): boolean => KEY_CHARS.test(k) && !k.startsWith(".") && !k.endsWith(".");
 /** The most revisions of a key a bucket can keep. */
@@ -266,11 +266,11 @@ function CreateKvBucketForm({
 
   const name = bucket.trim();
   const nHistory = parseCount(history);
-  const nTtlMs = parseDuration(ttl);
-  const nameError = name !== "" && !BUCKET_NAME.test(name) ? "Letters, digits, - and _ only." : null;
+  const ttlSeconds = parseTtlSeconds(ttl);
+  const nameError = bucketNameError(name);
   const historyError =
     nHistory === null || (nHistory ?? 1) > MAX_HISTORY ? `A whole number from 1 to ${MAX_HISTORY}.` : null;
-  const ttlError = nTtlMs === null ? "Not a valid duration. Try 30s, 10m or 1h." : null;
+  const ttlError = ttlSeconds === null ? TTL_ERROR : null;
 
   const create = useMutation({
     mutationFn: () =>
@@ -278,7 +278,7 @@ function CreateKvBucketForm({
         connectionId: connId,
         bucket: name,
         history: nHistory ?? 1,
-        ttlSeconds: typeof nTtlMs === "number" ? Math.ceil(nTtlMs / 1000) : undefined,
+        ttlSeconds: ttlSeconds ?? undefined,
         storage,
       }),
     onSuccess: () => {

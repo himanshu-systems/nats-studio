@@ -15,6 +15,7 @@ import { Badge, Button, EmptyState, Panel, SectionLabel, cx } from "../../compon
 import { Select } from "../../components/Select";
 import { useConfirm } from "../../components/ConfirmDialog";
 import { errorMessage } from "../messaging/message";
+import { bucketNameError, parseTtlSeconds, TTL_ERROR } from "./bucketFields";
 
 const bucketsKey = (connId: string): [string, string] => ["objBuckets", connId];
 const objectsKey = (connId: string, bucket: string): [string, string, string] => [
@@ -372,29 +373,32 @@ function CreateObjectBucketForm({
   const qc = useQueryClient();
   const { writeBlocked } = useAccess(connId);
   const [bucket, setBucket] = useState("");
-  const [ttlSec, setTtlSec] = useState("");
+  const [ttl, setTtl] = useState("");
   const [storage, setStorage] = useState("file");
 
+  const name = bucket.trim();
+  const ttlSeconds = parseTtlSeconds(ttl);
+  const nameError = bucketNameError(name);
+  const ttlError = ttlSeconds === null ? TTL_ERROR : null;
+
   const create = useMutation({
-    mutationFn: () => {
-      const ttl = ttlSec.trim();
-      return ipc.jetstream.objectCreateBucket({
+    mutationFn: () =>
+      ipc.jetstream.objectCreateBucket({
         connectionId: connId,
-        bucket: bucket.trim(),
-        ttlSeconds: ttl === "" ? undefined : Math.max(0, Math.floor(Number(ttl))),
+        bucket: name,
+        ttlSeconds: ttlSeconds ?? undefined,
         storage,
-      });
-    },
+      }),
     onSuccess: () => {
-      const created = bucket.trim();
+      const created = name;
       setBucket("");
-      setTtlSec("");
+      setTtl("");
       void qc.invalidateQueries({ queryKey: bucketsKey(connId) });
       onCreated(created);
     },
   });
 
-  const canSubmit = bucket.trim() !== "" && !create.isPending;
+  const canSubmit = name !== "" && !nameError && !ttlError && !create.isPending;
 
   return (
     <Panel className="h-fit space-y-3 p-4">
@@ -407,16 +411,17 @@ function CreateObjectBucketForm({
           onChange={(e) => setBucket(e.target.value)}
           placeholder="assets"
         />
+        {nameError && <span className="block text-[11px] text-danger">{nameError}</span>}
       </label>
       <label className="block space-y-1.5">
-        <span className="text-[11px] text-muted">TTL (s)</span>
+        <span className="text-[11px] text-muted">TTL</span>
         <input
           className="field tabular-nums"
-          value={ttlSec}
-          onChange={(e) => setTtlSec(e.target.value)}
-          placeholder="∞"
-          inputMode="numeric"
+          value={ttl}
+          onChange={(e) => setTtl(e.target.value)}
+          placeholder="∞ or 1h"
         />
+        {ttlError && <span className="block text-[11px] text-danger">{ttlError}</span>}
       </label>
       <label className="block space-y-1.5">
         <span className="text-[11px] text-muted">Storage</span>
