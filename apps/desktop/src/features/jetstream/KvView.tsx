@@ -17,8 +17,17 @@ import { errorMessage } from "../messaging/message";
 import { KvKeyHistory } from "./KvKeyHistory";
 import { KvWatchFeed } from "./KvWatchFeed";
 import { base64ToUtf8, entryKey, historyKey, keysKey, utf8ToBase64 } from "./kvShared";
+import { parseCount, parseDuration } from "./jsFormat";
 
 const bucketsKey = (connId: string): [string, string] => ["kvBuckets", connId];
+// NATS's own rules for names, checked as they are typed: the client library's
+// refusal of a bad key blames a leading dot whatever was actually wrong.
+const BUCKET_NAME = /^[A-Za-z0-9_-]+$/;
+const KEY_CHARS = /^[-/_=.A-Za-z0-9]+$/;
+const validKey = (k: string): boolean => KEY_CHARS.test(k) && !k.startsWith(".") && !k.endsWith(".");
+/** The most revisions of a key a bucket can keep. */
+const MAX_HISTORY = 64;
+
 export function KvView(): JSX.Element {
   return <RequireConnection>{(connId) => <Kv connId={connId} />}</RequireConnection>;
 }
@@ -252,32 +261,37 @@ function CreateKvBucketForm({
   const { writeBlocked } = useAccess(connId);
   const [bucket, setBucket] = useState("");
   const [history, setHistory] = useState("1");
-  const [ttlSec, setTtlSec] = useState("");
+  const [ttl, setTtl] = useState("");
   const [storage, setStorage] = useState("file");
 
+  const name = bucket.trim();
+  const nHistory = parseCount(history);
+  const nTtlMs = parseDuration(ttl);
+  const nameError = name !== "" && !BUCKET_NAME.test(name) ? "Letters, digits, - and _ only." : null;
+  const historyError =
+    nHistory === null || (nHistory ?? 1) > MAX_HISTORY ? `A whole number from 1 to ${MAX_HISTORY}.` : null;
+  const ttlError = nTtlMs === null ? "Not a valid duration. Try 30s, 10m or 1h." : null;
+
   const create = useMutation({
-    mutationFn: () => {
-      const h = Number(history.trim());
-      const ttl = ttlSec.trim();
-      return ipc.jetstream.kvCreateBucket({
+    mutationFn: () =>
+      ipc.jetstream.kvCreateBucket({
         connectionId: connId,
-        bucket: bucket.trim(),
-        history: Number.isFinite(h) && h > 0 ? Math.floor(h) : 1,
-        ttlSeconds: ttl === "" ? undefined : Math.max(0, Math.floor(Number(ttl))),
+        bucket: name,
+        history: nHistory ?? 1,
+        ttlSeconds: typeof nTtlMs === "number" ? Math.ceil(nTtlMs / 1000) : undefined,
         storage,
-      });
-    },
+      }),
     onSuccess: () => {
-      const created = bucket.trim();
+      const created = name;
       setBucket("");
       setHistory("1");
-      setTtlSec("");
+      setTtl("");
       void qc.invalidateQueries({ queryKey: bucketsKey(connId) });
       onCreated(created);
     },
   });
 
-  const canSubmit = bucket.trim() !== "" && !create.isPending;
+  const canSubmit = name !== "" && !nameError && !historyError && !ttlError && !create.isPending;
 
   return (
     <Panel className="h-fit space-y-3 p-4">
@@ -290,6 +304,7 @@ function CreateKvBucketForm({
           onChange={(e) => setBucket(e.target.value)}
           placeholder="config"
         />
+        {nameError && <span className="block text-[11px] text-danger">{nameError}</span>}
       </label>
       <div className="grid grid-cols-2 gap-3">
         <label className="block space-y-1.5">
@@ -301,16 +316,17 @@ function CreateKvBucketForm({
             placeholder="1"
             inputMode="numeric"
           />
+          {historyError && <span className="block text-[11px] text-danger">{historyError}</span>}
         </label>
         <label className="block space-y-1.5">
-          <span className="text-[11px] text-muted">TTL (s)</span>
+          <span className="text-[11px] text-muted">TTL</span>
           <input
             className="field tabular-nums"
-            value={ttlSec}
-            onChange={(e) => setTtlSec(e.target.value)}
-            placeholder="∞"
-            inputMode="numeric"
+            value={ttl}
+            onChange={(e) => setTtl(e.target.value)}
+            placeholder="∞ or 1h"
           />
+          {ttlError && <span className="block text-[11px] text-danger">{ttlError}</span>}
         </label>
       </div>
       <label className="block space-y-1.5">
@@ -562,7 +578,11 @@ function NewKeyForm({
     },
   });
 
-  const canSubmit = key.trim() !== "" && !create.isPending;
+  const keyError =
+    key.trim() !== "" && !validKey(key.trim())
+      ? "Letters, digits and - _ = / . only, with no dot at either end."
+      : null;
+  const canSubmit = key.trim() !== "" && !keyError && !create.isPending;
 
   return (
     <Panel className="h-fit space-y-3 p-4">
@@ -575,6 +595,7 @@ function NewKeyForm({
           onChange={(e) => setKey(e.target.value)}
           placeholder="config.timeout"
         />
+        {keyError && <span className="block text-[11px] text-danger">{keyError}</span>}
       </label>
       <label className="block space-y-1.5">
         <span className="text-[11px] text-muted">Value (UTF-8)</span>

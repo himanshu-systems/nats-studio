@@ -13,6 +13,7 @@ const api = vi.hoisted(() => ({
   kvHistory: vi.fn(),
   kvWatch: vi.fn(),
   kvDeleteBucket: vi.fn(),
+  kvCreateBucket: vi.fn(),
 }));
 const unsubscribe = vi.hoisted(() => vi.fn());
 
@@ -204,5 +205,70 @@ describe("deleting a bucket", () => {
     show();
     await screen.findByRole("button", { name: "timeout" });
     expect(screen.getByRole("button", { name: "Delete bucket" })).toBeDisabled();
+  });
+});
+
+describe("creating a bucket", () => {
+  const field = (label: RegExp): HTMLElement => screen.getByLabelText(label);
+  const retype = async (user: ReturnType<typeof userEvent.setup>, label: RegExp, text: string): Promise<void> => {
+    await user.clear(field(label));
+    await user.type(field(label), text);
+  };
+
+  it("takes a TTL written as a duration", async () => {
+    const user = userEvent.setup();
+    api.kvCreateBucket.mockResolvedValue({});
+    show();
+    await user.type(await screen.findByLabelText(/^Bucket name/), "sessions");
+    await user.type(field(/^TTL/), "1h");
+    await user.click(screen.getByRole("button", { name: "Create bucket" }));
+    await waitFor(() =>
+      expect(api.kvCreateBucket).toHaveBeenCalledWith(
+        expect.objectContaining({ bucket: "sessions", history: 1, ttlSeconds: 3600 }),
+      ),
+    );
+  });
+
+  it("says what it cannot read, and creates nothing from it", async () => {
+    const user = userEvent.setup();
+    show();
+    await user.type(await screen.findByLabelText(/^Bucket name/), "sessions");
+    const create = screen.getByRole("button", { name: "Create bucket" });
+
+    await user.type(field(/^TTL/), "soon");
+    expect(create).toBeDisabled();
+    expect(screen.getByText(/Not a valid duration/)).toBeInTheDocument();
+    await user.clear(field(/^TTL/));
+
+    for (const history of ["many", "0", "65"]) {
+      await retype(user, /^History/, history);
+      expect(create).toBeDisabled();
+      expect(screen.getByText("A whole number from 1 to 64.")).toBeInTheDocument();
+    }
+    await retype(user, /^History/, "64");
+    expect(create).toBeEnabled();
+
+    await retype(user, /^Bucket name/, "two words");
+    expect(create).toBeDisabled();
+    expect(screen.getByText("Letters, digits, - and _ only.")).toBeInTheDocument();
+  });
+});
+
+describe("adding a key", () => {
+  it("says what a key may contain before the server is asked", async () => {
+    const user = userEvent.setup();
+    show();
+    const key = await screen.findByPlaceholderText("config.timeout");
+    const put = screen.getByRole("button", { name: "Put key" });
+    for (const bad of ["two words", "wild.*", ".leading", "trailing."]) {
+      await user.clear(key);
+      await user.type(key, bad);
+      expect(put).toBeDisabled();
+      expect(screen.getByText(/no dot at either end/)).toBeInTheDocument();
+    }
+    await user.clear(key);
+    await user.type(key, "app/eu.time_out=1-a");
+    expect(put).toBeEnabled();
+    expect(screen.queryByText(/no dot at either end/)).not.toBeInTheDocument();
   });
 });
