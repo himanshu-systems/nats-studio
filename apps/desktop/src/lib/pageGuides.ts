@@ -56,7 +56,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     what: "Saved servers and logins. Each profile is an address plus how to log in; connect one and it becomes the active connection every other page uses.",
     when: ["You were given an address and credentials.", "A connection fails and you want to know why.", "You switch between servers."],
     steps: [
-      "Press New connection and enter the address you were given (nats://host:4222).",
+      "Press New and enter the address you were given (nats://host:4222).",
       "Pick how you log in: none, user and password, token, NKey or a .creds file.",
       "Save and connect. A failure says what went wrong and what to check.",
       "Open Overview to see who you are on that server.",
