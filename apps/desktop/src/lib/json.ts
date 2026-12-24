@@ -183,6 +183,20 @@ export function lineCol(src: string, at: number): { line: number; column: number
 }
 
 /**
+ * `JSON.parse`, except that a whole number too big for it stays exact, as a
+ * bigint: for encoding what was typed. The text must already be valid JSON.
+ */
+export function parseExact(src: string): unknown {
+  const value = (n: JsonNode): unknown => {
+    if (n.t === "arr") return n.items.map(value);
+    if (n.t === "obj") return Object.fromEntries(n.members.map(([k, v]) => [JSON.parse(k.text) as string, value(v)]));
+    const { text } = n.tok;
+    return /^-?\d+$/.test(text) && !Number.isSafeInteger(Number(text)) ? BigInt(text) : (JSON.parse(text) as unknown);
+  };
+  return value(parse(tokenize(src), src.length));
+}
+
+/**
  * Re-indent JSON without re-encoding any of it: numbers keep every digit
  * (no rounding past 2^53), strings keep their escapes, and placeholders stay
  * where they are. Null when the text isn't JSON.

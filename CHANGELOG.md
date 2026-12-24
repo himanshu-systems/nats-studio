@@ -44,6 +44,10 @@ All notable changes to this project are documented here. Format follows
 
 ### Fixed
 
+- **Publisher sends the numbers you type.** Writing a MessagePack or Protobuf
+  body, integers past 2^53 were rounded. MessagePack also sent integers above
+  32 bits as floating point, and turned a negative such as -3000000000 into a
+  positive number.
 - **Object Store dates.** Objects uploaded by Go clients, the `nats` CLI among
   them, showed as modified on `0001-01-01`: they are dated by the message that
   holds their details, which the app now reads. The date also follows your time

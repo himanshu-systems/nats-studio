@@ -16,7 +16,7 @@ import {
   type SubjectPermissionDto,
 } from "@bindings";
 import { shellQuote } from "../connections/profileText";
-import { JsonSyntax, lineCol, parse, prettifyJson, tokenize, type JsonNode, type Tok } from "../../lib/json";
+import { JsonSyntax, lineCol, parse, parseExact, prettifyJson, tokenize, type JsonNode, type Tok } from "../../lib/json";
 import { subjectMatches } from "../../lib/subjectSuggest";
 import { b64ToBytes, bytesToBase64, encodeMsgpack, encodeProtoWire, headersToRaw } from "./message";
 
@@ -314,7 +314,8 @@ export function encodeBody(format: BodyFormat, text: string): { payload: string;
     case BodyFormat.Proto: {
       let value: unknown;
       try {
-        value = JSON.parse(text);
+        JSON.parse(text); // strict: no placeholders left over
+        value = parseExact(text);
       } catch {
         throw new DraftError(`${format === BodyFormat.Proto ? "Protobuf" : "MessagePack"} is written as JSON here, and this isn't valid JSON.`);
       }

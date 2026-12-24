@@ -260,6 +260,30 @@ describe("decodeMsgpack / encodeMsgpack round trip", () => {
   });
 });
 
+describe("encoding large integers", () => {
+  it.each([
+    ["a negative below the 32-bit range", -3_000_000_000],
+    ["a positive above it", 5_000_000_000],
+    ["the lowest 32-bit int", -(2 ** 31)],
+    ["just under it", -(2 ** 31) - 1],
+  ])("keeps %s an integer in MessagePack", (_label, value) => {
+    const bytes = encodeMsgpack(value);
+    expect(bytes[0]).not.toBe(0xcb); // not a float
+    expect(decodeMsgpack(bytes)).toBe(value);
+  });
+
+  it("writes 64-bit integers exactly in both formats", () => {
+    const id = 1234567890123456789n;
+    expect(decodeMsgpack(encodeMsgpack({ id, low: -id }))).toEqual({ id: "1234567890123456789", low: "-1234567890123456789" });
+    expect(decodeProto(encodeProtoWire({ 1: id }))).toBe("1: varint  1234567890123456789");
+  });
+
+  it("refuses what doesn't fit in 64 bits", () => {
+    expect(() => encodeMsgpack(1n << 64n)).toThrow(/64 bits/);
+    expect(() => encodeProtoWire({ 1: -(1n << 64n) })).toThrow(/64 bits/);
+  });
+});
+
 describe("toCsv / toJson", () => {
   it("emits a header row plus one row per message", () => {
     const csv = toCsv([mkView({ seq: 1, subject: "a" }), mkView({ seq: 2, subject: "b" })]);

@@ -5,6 +5,7 @@ import {
   DraftError,
   buildMessage,
   checkJsonBody,
+  encodeBody,
   fill,
   formatOf,
   matchesTemplate,
@@ -20,6 +21,7 @@ import {
   variesPerMessage,
   type Draft,
 } from "./publishDraft";
+import { decodeMsgpack, decodeProto } from "./message";
 
 const draft = (over: Partial<Draft> = {}): Draft => ({ ...DEFAULT_DRAFT, ...over });
 const NOW = new Date("2026-12-11T10:00:00.000Z");
@@ -243,5 +245,13 @@ describe("natsPubCommand", () => {
     expect(natsPubCommand(t, {})).toBe("nats pub --no-templates demo.subject 'literal {{ braces'");
     const bin = buildMessage(draft({ format: BodyFormat.Hex, body: "00" }), messageValues([], 1, NOW));
     expect(natsPubCommand(bin, {})).toBeNull();
+  });
+});
+
+describe("a body written as JSON and sent as binary", () => {
+  it.each([BodyFormat.Msgpack, BodyFormat.Proto])("sends the number that was typed, as %s", (format) => {
+    const { bytes } = encodeBody(format, '{"1": 9007199254740993}');
+    const seen = format === BodyFormat.Proto ? decodeProto(bytes) : JSON.stringify(decodeMsgpack(bytes));
+    expect(seen).toContain("9007199254740993");
   });
 });

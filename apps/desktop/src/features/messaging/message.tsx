@@ -422,8 +422,12 @@ export function bytesToBase64(bytes: Uint8Array): string {
   return btoa(bin);
 }
 
-/** Encode a JSON-compatible value to MessagePack bytes (common subset). Throws
- *  on values it can't represent. Inverse of `decodeMsgpack`. */
+/** Both formats stop at 64 bits, signed or unsigned. */
+const fits64 = (n: bigint): boolean => n >= -(1n << 63n) && n < 1n << 64n;
+
+/** Encode a JSON-compatible value (bigints included) to MessagePack bytes
+ *  (common subset). Throws on values it can't represent. Inverse of
+ *  `decodeMsgpack`. */
 export function encodeMsgpack(value: unknown): Uint8Array {
   const out: number[] = [];
   const te = new TextEncoder();
@@ -432,27 +436,36 @@ export function encodeMsgpack(value: unknown): Uint8Array {
   const bytes = (b: Uint8Array): void => {
     for (const x of b) out.push(x);
   };
+  const integer = (n: bigint): void => {
+    const v = Number(n);
+    if (n >= -0x80000000n && n <= 0xffffffffn) {
+      if (v >= 0) {
+        if (v <= 0x7f) out.push(v);
+        else if (v <= 0xff) out.push(0xcc, v);
+        else if (v <= 0xffff) (out.push(0xcd), u16(v));
+        else (out.push(0xce), u32(v));
+      } else if (v >= -32) out.push(v & 0xff);
+      else if (v >= -128) out.push(0xd0, v & 0xff);
+      else if (v >= -32768) (out.push(0xd1), u16(v & 0xffff));
+      else (out.push(0xd2), u32(v >>> 0));
+      return;
+    }
+    if (!fits64(n)) throw new Error(`${n} doesn't fit in 64 bits`);
+    const b = new Uint8Array(8);
+    new DataView(b.buffer).setBigUint64(0, BigInt.asUintN(64, n));
+    out.push(n < 0n ? 0xd3 : 0xcf);
+    bytes(b);
+  };
   const write = (v: unknown): void => {
     if (v === null || v === undefined) return void out.push(0xc0);
     if (v === true) return void out.push(0xc3);
     if (v === false) return void out.push(0xc2);
+    if (typeof v === "bigint" || (typeof v === "number" && Number.isSafeInteger(v))) return integer(BigInt(v));
     if (typeof v === "number") {
-      if (Number.isInteger(v) && Math.abs(v) <= 0xffffffff) {
-        if (v >= 0) {
-          if (v <= 0x7f) out.push(v);
-          else if (v <= 0xff) out.push(0xcc, v);
-          else if (v <= 0xffff) (out.push(0xcd), u16(v));
-          else (out.push(0xce), u32(v));
-        } else if (v >= -32) out.push(v & 0xff);
-        else if (v >= -128) out.push(0xd0, v & 0xff);
-        else if (v >= -32768) (out.push(0xd1), u16(v & 0xffff));
-        else (out.push(0xd2), u32(v >>> 0));
-      } else {
-        const b = new Uint8Array(8);
-        new DataView(b.buffer).setFloat64(0, v);
-        out.push(0xcb);
-        bytes(b);
-      }
+      const b = new Uint8Array(8);
+      new DataView(b.buffer).setFloat64(0, v);
+      out.push(0xcb);
+      bytes(b);
       return;
     }
     if (typeof v === "string") {
@@ -506,9 +519,11 @@ export function encodeProtoWire(obj: Record<string, unknown>): Uint8Array {
     if (typeof val === "boolean") {
       varint(BigInt(field * 8));
       varint(val ? 1n : 0n);
-    } else if (typeof val === "number" && Number.isInteger(val)) {
+    } else if (typeof val === "bigint" || (typeof val === "number" && Number.isInteger(val))) {
+      const n = BigInt(val);
+      if (!fits64(n)) throw new Error(`field ${field}: ${n} doesn't fit in 64 bits`);
       varint(BigInt(field * 8));
-      varint(BigInt(val));
+      varint(n);
     } else if (typeof val === "string") {
       const b = te.encode(val);
       varint(BigInt(field * 8 + 2));
