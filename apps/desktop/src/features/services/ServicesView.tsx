@@ -495,7 +495,7 @@ function Services({ connId }: { connId: string }): JSX.Element {
                               </thead>
                               <tbody>
                                 {s.endpoints.map((epRow) => {
-                                  const epKey = `${s.name} ${epRow.key}`;
+                                  const epKey = `${s.name}\u0000${epRow.key}`;
                                   const epOpen = openEndpoints.has(epKey);
                                   return (
                                     <Fragment key={epRow.key}>
