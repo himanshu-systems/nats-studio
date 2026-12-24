@@ -390,6 +390,7 @@ pub struct FetchedMessageDto {
     pub payload_base64: String,
     pub size: U64,
     /// The message's ACK reply subject; publish `+ACK`/`-NAK`/`+TERM` here.
+    /// Empty when the consumer asks for no acks.
     pub ack_subject: String,
     pub headers: Vec<MessageHeader>,
 }

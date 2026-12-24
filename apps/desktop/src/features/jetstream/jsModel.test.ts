@@ -8,6 +8,8 @@ import {
   consumerHealth,
   consumerToConfig,
   explainFetch,
+  fetchNote,
+  fetchTakesMessages,
   streamApiConfig,
   streamEditDiff,
   streamEditWarnings,
@@ -191,6 +193,19 @@ describe("editing", () => {
       { label: "Max deliver", from: "5", to: "unlimited" },
       { label: "Ack wait", from: "30s", to: "60s" },
     ]);
+  });
+});
+
+describe("what a fetch does", () => {
+  it("takes the messages only when the consumer won't deliver them again", () => {
+    expect(fetchTakesMessages(consumer({ ackPolicy: "none" }))).toBe(true);
+    expect(fetchTakesMessages(consumer({ maxDeliver: 1 }))).toBe(true);
+    expect(fetchTakesMessages(consumer({ ackPolicy: "all", maxDeliver: 5 }))).toBe(false);
+    expect(fetchNote(consumer({ maxDeliver: 5 }))).toMatch(/come back after the ack wait.*5 delivery attempts/);
+  });
+
+  it("doesn't promise a redelivery that won't happen", () => {
+    expect(explainFetch(consumer({ numPending: 0, numAckPending: 3, maxDeliver: 1 }), 10, 0)?.detail).toMatch(/don't come back/);
   });
 });
 

@@ -32,19 +32,31 @@ pub(crate) fn check(authority: UserAuthority, access: Access) -> Result<(), Conn
 }
 
 /// What publishing needs. A publish is a write, with one exception: asking the
-/// running micro-services to identify themselves (`$SRV.PING|INFO|STATS`, with
+/// running micro-services to identify themselves (`$SRV.PING|INFO|STATS|SCHEMA`, with
 /// no body) changes nothing and is how the Services view reads them.
 #[must_use]
 pub fn publish_access(subject: &str, has_body: bool) -> Access {
     let mut tokens = subject.split('.');
     let discovery = tokens.next() == Some("$SRV")
-        && matches!(tokens.next(), Some("PING" | "INFO" | "STATS"))
+        && matches!(tokens.next(), Some("PING" | "INFO" | "STATS" | "SCHEMA"))
         // At most a service name and an instance id.
         && tokens.count() <= 2;
     if discovery && !has_body {
         Access::Read
     } else {
         Access::Write
+    }
+}
+
+/// What fetching from a consumer needs. A fetch only looks while the consumer
+/// will deliver the message again. With no acks, or a single delivery, it takes
+/// the message from whoever it was meant for, which is a change.
+#[must_use]
+pub fn fetch_access(ack_policy: &str, max_deliver: Option<u64>) -> Access {
+    if ack_policy == "none" || max_deliver == Some(1) {
+        Access::Write
+    } else {
+        Access::Read
     }
 }
 
@@ -70,6 +82,9 @@ mod tests {
             "$SRV.INFO",
             "$SRV.STATS.echo",
             "$SRV.INFO.echo.abc123",
+            // Sent by the Services view with the others: one refusal would
+            // fail the whole scan.
+            "$SRV.SCHEMA",
         ] {
             assert_eq!(publish_access(subject, false), Access::Read, "{subject}");
             assert_eq!(publish_access(subject, true), Access::Write, "{subject}");
@@ -84,5 +99,13 @@ mod tests {
         ] {
             assert_eq!(publish_access(subject, false), Access::Write, "{subject}");
         }
+    }
+
+    #[test]
+    fn a_fetch_that_takes_the_message_is_a_write() {
+        assert_eq!(fetch_access("explicit", None), Access::Read);
+        assert_eq!(fetch_access("all", Some(5)), Access::Read);
+        assert_eq!(fetch_access("none", None), Access::Write);
+        assert_eq!(fetch_access("explicit", Some(1)), Access::Write);
     }
 }

@@ -44,6 +44,15 @@ All notable changes to this project are documented here. Format follows
 
 ### Fixed
 
+- **Services works on read-only connections.** Discovery also asks for
+  `$SRV.SCHEMA`, which was treated as a change and refused, so the whole scan
+  failed with "this connection is read-only".
+- **Consumer Lab no longer treats every fetch as a harmless look.** A consumer
+  that asks for no acks, or allows one delivery, never sends a fetched message
+  again, yet the page said unacked messages come back, offered Ack, Nak and
+  Term for no-ack consumers, and let a read-only connection fetch from both.
+  The page now says what a fetch takes, read-only connections can't fetch from
+  these consumers, and Nak is off on a message's last delivery.
 - Services showed a service's versions in whatever order its instances replied.
 - Metrics kept polling the server from pages hidden in the background when more
   than one connection was open.

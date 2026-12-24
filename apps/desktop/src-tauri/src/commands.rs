@@ -4,7 +4,7 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-use ns_connection::{publish_access, Access};
+use ns_connection::{fetch_access, publish_access, Access};
 use ns_core::{SavedRequestId, SavedRequestRepo, SettingsRepo, SubscriptionId};
 use ns_ipc::{map_ipc, to_ipc_error};
 use ns_types::{
@@ -442,6 +442,24 @@ pub async fn js_fetch_messages(
             .require(&req.connection_id, Access::Read)
             .await,
     )?;
+    // A consumer that won't deliver a message again also needs write access.
+    let listed = map_ipc(
+        state
+            .jetstream
+            .list_consumers(ListConsumersRequest {
+                connection_id: req.connection_id.clone(),
+                stream_name: req.stream.clone(),
+            })
+            .await,
+    )?;
+    if let Some(info) = listed
+        .consumers
+        .iter()
+        .find(|c| c.name == req.consumer.trim())
+    {
+        let access = fetch_access(&info.ack_policy, info.max_deliver);
+        map_ipc(state.connections.require(&req.connection_id, access).await)?;
+    }
     map_ipc(state.jetstream.fetch_messages(req).await)
 }
 

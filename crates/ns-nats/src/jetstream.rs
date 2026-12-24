@@ -347,6 +347,8 @@ impl JetStreamManager for AsyncJetStream {
         // `expires` bounds the wait so we return promptly with whatever is
         // available (fewer than `batch`); messages are left pending / un-acked.
         let cap = (batch as usize).clamp(1, 100);
+        // A consumer that asks for no acks has nothing to answer to.
+        let acks = !matches!(consumer.cached_info().config.ack_policy, AckPolicy::None);
         let mut msgs = consumer
             .batch()
             .max_messages(cap)
@@ -358,7 +360,13 @@ impl JetStreamManager for AsyncJetStream {
         let mut stopped_reason = None;
         while let Some(item) = msgs.next().await {
             match item {
-                Ok(msg) => out.push(fetched_to_dto(&msg)),
+                Ok(msg) => {
+                    let mut dto = fetched_to_dto(&msg);
+                    if !acks {
+                        dto.ack_subject.clear();
+                    }
+                    out.push(dto);
+                }
                 // A status from the server (409 max ack pending, leadership
                 // change, ...) ends the batch: report it instead of dropping it.
                 Err(e) => {

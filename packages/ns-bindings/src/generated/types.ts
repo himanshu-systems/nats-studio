@@ -534,7 +534,10 @@ export interface FetchedMessageDto {
 	/** The raw payload bytes, base64-encoded. */
 	payloadBase64: string;
 	size: number;
-	/** The message's ACK reply subject; publish `+ACK`/`-NAK`/`+TERM` here. */
+	/**
+	 * The message's ACK reply subject; publish `+ACK`/`-NAK`/`+TERM` here.
+	 * Empty when the consumer asks for no acks.
+	 */
 	ackSubject: string;
 	headers: MessageHeader[];
 }

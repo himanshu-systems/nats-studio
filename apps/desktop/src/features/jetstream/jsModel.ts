@@ -277,6 +277,23 @@ export interface FetchExplanation {
  * The server doesn't say why it stopped delivering in the common cases, e.g.
  * max ack pending reached: it just lets the wait expire.
  */
+/**
+ * With no acks, or a single delivery, the server never sends a message twice,
+ * so a fetch takes it from whoever it was meant for. A read-only connection
+ * may not do that (the backend's `fetch_access` enforces it).
+ */
+export function fetchTakesMessages(info: Pick<ConsumerInfoDto, "ackPolicy" | "maxDeliver">): boolean {
+  return info.ackPolicy === "none" || info.maxDeliver === 1;
+}
+
+/** What becomes of fetched messages, for the line beside the Fetch button. */
+export function fetchNote(info: Pick<ConsumerInfoDto, "ackPolicy" | "maxDeliver">): string {
+  if (info.ackPolicy === "none") return "This consumer asks for no acks: what you fetch counts as done and isn't sent again.";
+  if (info.maxDeliver === 1) return "One delivery each: what you fetch isn't sent again, even if you don't ack it.";
+  const held = "Fetched messages stay unacked until you act on them; unacked ones come back after the ack wait.";
+  return info.maxDeliver ? `${held} Each fetch is one of their ${info.maxDeliver} delivery attempts.` : held;
+}
+
 export function explainFetch(
   info: ConsumerInfoDto,
   requested: number,
@@ -292,18 +309,21 @@ export function explainFetch(
   const max = info.maxAckPending;
   const wait = info.ackWaitSeconds ? `${info.ackWaitSeconds}s` : "the ack wait";
   const n = (v: number): string => v.toLocaleString();
+  const once = info.maxDeliver === 1;
   if (max !== undefined && max > 0 && ackPending >= max && pending > 0) {
     return {
       tone: "warn",
       title: `Delivery paused: ${n(ackPending)} of ${n(max)} allowed messages are waiting for an ack`,
-      detail: `${n(pending)} more are queued, but the server stops handing out messages once "max ack pending" is reached. Ack, nak or term the messages you fetched, or wait ${wait} for unacked ones to be redelivered.`,
+      detail: `${n(pending)} more are queued, but the server stops handing out messages once "max ack pending" is reached. Ack, nak or term the messages you fetched, or wait ${wait} for ${once ? "the server to give up on them" : "unacked ones to be redelivered"}.`,
     };
   }
   if (pending === 0 && ackPending > 0) {
     return {
       tone: "info",
       title: `Nothing new: ${n(ackPending)} message(s) delivered and waiting for an ack`,
-      detail: `Every message has been handed out. Unacked ones are redelivered after ${wait}, or right away if you nak them.`,
+      detail: once
+        ? "Every message has been handed out. This consumer delivers each one only once, so unacked ones don't come back."
+        : `Every message has been handed out. Unacked ones are redelivered after ${wait}, or right away if you nak them.`,
     };
   }
   if (pending === 0) {

@@ -14,7 +14,7 @@ import { Select } from "../../components/Select";
 import { ErrorNote } from "../../components/ErrorNote";
 import { useConfirm } from "../../components/ConfirmDialog";
 import { PayloadView, PUBLISH_CONFIRM_MS } from "../messaging/message";
-import { explainFetch } from "./jsModel";
+import { explainFetch, fetchNote, fetchTakesMessages } from "./jsModel";
 import { UsageBar } from "./jsUi";
 
 const streamsKey = (connId: string): [string, string] => ["streams", connId];
@@ -27,6 +27,10 @@ const consumersKey = (connId: string, stream: string): [string, string, string] 
 /** The three interactive ack outcomes → the tiny body published to `ackSubject`. */
 const ACK_BODY = { ack: "+ACK", nak: "-NAK", term: "+TERM" } as const;
 type AckAction = keyof typeof ACK_BODY;
+
+const TAKES_READ_ONLY =
+  "This connection is read-only, and this consumer won't deliver a message twice, so fetching would take it for good.";
+const LAST_TRY = "This was its last delivery attempt, so a nak can't bring it back.";
 
 /** Decode base64 to UTF-8, or `null` if the bytes aren't valid UTF-8 (binary). */
 function base64ToUtf8(b64: string): string | null {
@@ -95,6 +99,9 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
   const consumer = consumerChoice.chosen;
   const consumerInfo = consumerList.find((c) => c.name === consumer) ?? null;
   const isPushConsumer = consumerInfo !== null && !consumerInfo.isPull;
+  const takes = consumerInfo !== null && fetchTakesMessages(consumerInfo);
+  const fetchBlocked = takes && writeBlocked ? TAKES_READ_ONLY : undefined;
+  const outOfTries = (m: FetchedMessageDto): boolean => !!consumerInfo?.maxDeliver && m.numDelivered >= consumerInfo.maxDeliver;
   const isRefreshing = streams.isFetching || consumers.isFetching;
   const refetchAll = (): void => {
     void streams.refetch();
@@ -337,7 +344,13 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
               aria-label="Batch size"
             />
           </label>
-          <Button size="sm" icon="beaker" onClick={() => fetch.mutate()} disabled={consumer === null || fetch.isPending}>
+          <Button
+            size="sm"
+            icon="beaker"
+            onClick={() => fetch.mutate()}
+            disabled={consumer === null || fetch.isPending || !!fetchBlocked}
+            title={fetchBlocked}
+          >
             {fetch.isPending ? "Fetching…" : "Fetch"}
           </Button>
           {unacted.length > 0 && (
@@ -345,9 +358,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
               {ackingAll ? "Acking…" : `Ack all (${unacted.length})`}
             </Button>
           )}
-          <span className="text-[11px] text-faint">
-            Fetched messages stay unacked until you act on them; unacked ones come back after the ack wait.
-          </span>
+          <span className={cx("text-[11px]", takes ? "text-warning" : "text-faint")}>{fetchNote(consumerInfo)}</span>
         </div>
       )}
 
@@ -380,18 +391,23 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
           >
             There is nothing to fetch: the server pushes this consumer's messages to its deliver subject as
             they arrive, so you read them by subscribing there.
-            {consumerInfo?.deliverGroup && (
+            {consumerInfo?.deliverGroup ? (
               <>
                 {" "}It delivers only to the queue group <span className="font-mono">“{consumerInfo.deliverGroup}”</span>,
-                so Live Tail subscribes with that group.
+                so Live Tail subscribes with that group and takes a share of its messages.
               </>
+            ) : (
+              " If nothing else is subscribed, you receive them in its worker's place."
             )}
+            {consumerInfo?.ackPolicy === "none" && " It asks for no acks, so what you receive isn't sent again."}
           </EmptyState>
         ) : lastFetch === null ? (
           <EmptyState icon="beaker" title={consumer ? "Fetch a batch to inspect messages" : "Pick a consumer"}>
-            {consumer
-              ? "Fetch pulls messages from this consumer without acking them, so you can read each one and decide: ack, nak (redeliver) or term (give up)."
-              : "Choose a stream and one of its consumers above."}
+            {!consumer
+              ? "Choose a stream and one of its consumers above."
+              : takes
+                ? `Fetch takes messages from this consumer: it won't deliver them again, so its workers don't get what you fetch.${fetchBlocked ? " This connection is read-only, so Fetch is off." : ""}`
+                : "Fetch pulls messages from this consumer without acking them, so you can read each one and decide: ack, nak (redeliver) or term (give up)."}
           </EmptyState>
         ) : null
       ) : (
@@ -403,6 +419,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
             selected={selected}
             onSelect={setSelected}
             onAct={(m, action) => {
+              if (action === "nak" && outOfTries(m)) return;
               if (!writeBlocked && !acted[m.streamSeq] && m.ackSubject && !ackingAll && actingSeq === null) act(m, action);
             }}
           />
@@ -410,6 +427,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
             <MessageDetail
               key={`${messages[selected]!.streamSeq}-${selected}`}
               writeBlocked={writeBlocked}
+              lastTry={outOfTries(messages[selected]!)}
               workQueue={streams.data?.streams.find((s) => s.config.name === stream)?.config.retention === StreamRetention.WorkQueue}
               msg={messages[selected]!}
               acted={acted[messages[selected]!.streamSeq]}
@@ -544,10 +562,12 @@ function MessageDetail({
   acting,
   writeBlocked,
   workQueue,
+  lastTry,
   error,
   onAct,
 }: {
   workQueue?: boolean;
+  lastTry?: boolean;
   msg: FetchedMessageDto;
   acted: AckAction | undefined;
   acting?: boolean;
@@ -575,7 +595,14 @@ function MessageDetail({
             <Button size="sm" icon="check" onClick={() => onAct(msg, "ack")} disabled={acting || !!writeBlocked} title={writeBlocked}>
               Ack
             </Button>
-            <Button size="sm" variant="outline" icon="alert" onClick={() => onAct(msg, "nak")} disabled={acting || !!writeBlocked} title={writeBlocked}>
+            <Button
+              size="sm"
+              variant="outline"
+              icon="alert"
+              onClick={() => onAct(msg, "nak")}
+              disabled={acting || !!writeBlocked || lastTry}
+              title={writeBlocked ?? (lastTry ? LAST_TRY : undefined)}
+            >
               Nak
             </Button>
             <Button
