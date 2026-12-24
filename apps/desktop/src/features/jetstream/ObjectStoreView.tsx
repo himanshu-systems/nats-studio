@@ -7,6 +7,7 @@ import { useListChoice } from "../../lib/useListChoice";
 import { useInFront } from "../../lib/inFront";
 import { LIST_REFETCH_MS } from "../../lib/liveEvents";
 import { useAccess } from "../../lib/access";
+import { useTimeFormat } from "../../lib/time";
 import { ListFilter, matching } from "../../components/ListFilter";
 import { LongList } from "../../components/LongList";
 import { RequireConnection } from "../../components/RequireConnection";
@@ -465,6 +466,7 @@ function ObjectDetail({
   const qc = useQueryClient();
   const { readBlocked, writeBlocked } = useAccess(connId);
   const confirm = useConfirm();
+  const times = useTimeFormat();
 
   const download = useMutation({
     mutationFn: () =>
@@ -568,7 +570,9 @@ function ObjectDetail({
           {object.size.toLocaleString()} bytes ({formatBytes(object.size)})
         </dd>
         <dt className="text-muted">Modified</dt>
-        <dd className="font-mono text-content">{object.modifiedRfc3339 || "—"}</dd>
+        <dd className="font-mono text-content" title={object.modifiedRfc3339}>
+          {object.modifiedRfc3339 ? times.dateTime(object.modifiedRfc3339) : "—"}
+        </dd>
         <dt className="text-muted">Digest</dt>
         <dd className="break-all font-mono text-content">{object.digest ?? "—"}</dd>
       </dl>

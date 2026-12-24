@@ -44,6 +44,10 @@ All notable changes to this project are documented here. Format follows
 
 ### Fixed
 
+- **Object Store dates.** Objects uploaded by Go clients, the `nats` CLI among
+  them, showed as modified on `0001-01-01`: they are dated by the message that
+  holds their details, which the app now reads. The date also follows your time
+  format instead of being shown raw.
 - **Services works on read-only connections.** Discovery also asks for
   `$SRV.SCHEMA`, which was treated as a change and refused, so the whole scan
   failed with "this connection is read-only".

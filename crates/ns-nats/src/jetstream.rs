@@ -600,22 +600,50 @@ impl JetStreamManager for AsyncJetStream {
     }
 
     async fn list_objects(&self, bucket: &str) -> Result<Vec<ObjectInfoDto>, CoreError> {
-        let store = self
+        // Not the client's `list()`: it drops each entry's message time, which
+        // is the only date Go clients (the `nats` CLI among them) record.
+        let stream = self
             .ctx
-            .get_object_store(bucket)
+            .get_stream(format!("OBJ_{bucket}"))
             .await
             .map_err(|e| js_err("open object bucket", &e, ErrorCode::StreamNotFound))?;
-        let mut list = store
-            .list()
+        let consumer = stream
+            .create_consumer(consumer::push::OrderedConfig {
+                deliver_subject: self.ctx.client().new_inbox(),
+                filter_subject: format!("$O.{bucket}.M.>"),
+                ..Default::default()
+            })
             .await
             .map_err(|e| js_err("list objects", &e, ErrorCode::Internal))?;
         let mut out = Vec::new();
-        while let Some(info) = list
-            .try_next()
-            .await
-            .map_err(|e| js_err("list objects", &e, ErrorCode::Internal))?
-        {
-            out.push(object_to_dto(&info));
+        if consumer.cached_info().num_pending > 0 {
+            let mut entries = consumer
+                .messages()
+                .await
+                .map_err(|e| js_err("list objects", &e, ErrorCode::Internal))?;
+            while let Some(message) = entries
+                .try_next()
+                .await
+                .map_err(|e| js_err("list objects", &e, ErrorCode::Internal))?
+            {
+                let meta = message.info().map_err(|e| {
+                    CoreError::coded(ErrorCode::Internal, format!("list objects: {e}"), false)
+                })?;
+                let mut info: ObjectInfo =
+                    serde_json::from_slice(&message.payload).map_err(|e| {
+                        CoreError::coded(ErrorCode::Internal, format!("list objects: {e}"), false)
+                    })?;
+                if !info.deleted {
+                    // Year 1 is Go's zero time, not a date.
+                    if info.modified.is_none_or(|t| t.year() <= 1) {
+                        info.modified = Some(meta.published);
+                    }
+                    out.push(object_to_dto(&info));
+                }
+                if meta.pending == 0 {
+                    break;
+                }
+            }
         }
         out.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(out)
@@ -1608,6 +1636,57 @@ mod tests {
         assert_eq!(capped.len(), 2);
         assert!(truncated);
         raw.delete_stream(&name).await.expect("cleanup");
+    }
+
+    /// Go clients write an object's `mtime` as the zero time and date it by the
+    /// metadata message; the list must show that date, not year 1.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "requires a local nats-server on 127.0.0.1:4222"]
+    async fn live_object_list_dates_entries_without_an_mtime() {
+        let client = async_nats::connect("127.0.0.1:4222")
+            .await
+            .expect("connect to local nats-server");
+        let raw = jetstream::new(client.clone());
+        let js = AsyncJetStream::new(client);
+        let bucket = format!("DATE_PROBE_{}", std::process::id());
+        let _ = raw.delete_object_store(&bucket).await;
+        let store = raw
+            .create_object_store(async_nats::jetstream::object_store::Config {
+                bucket: bucket.clone(),
+                ..Default::default()
+            })
+            .await
+            .expect("create bucket");
+        assert!(js.list_objects(&bucket).await.expect("empty").is_empty());
+
+        let mut data: &[u8] = b"x";
+        let mut info = store.put("a.txt", &mut data).await.expect("put");
+        info.modified = Some(OffsetDateTime::parse("0001-01-01T00:00:00Z", &Rfc3339).unwrap());
+        // Rewrite its metadata the way a Go client would have stored it.
+        let mut headers = async_nats::HeaderMap::new();
+        headers.insert("Nats-Rollup", "sub");
+        raw.publish_with_headers(
+            format!(
+                "$O.{bucket}.M.{}",
+                base64::engine::general_purpose::URL_SAFE.encode("a.txt")
+            ),
+            headers,
+            serde_json::to_vec(&info).unwrap().into(),
+        )
+        .await
+        .expect("publish")
+        .await
+        .expect("ack");
+
+        let listed = js.list_objects(&bucket).await.expect("list");
+        assert_eq!(listed.len(), 1);
+        let this_year = OffsetDateTime::now_utc().year().to_string();
+        assert!(
+            listed[0].modified_rfc3339.starts_with(&this_year),
+            "{}",
+            listed[0].modified_rfc3339
+        );
+        raw.delete_object_store(&bucket).await.expect("cleanup");
     }
 
     /// Browsing must jump over deleted ranges in one request, e.g. a work-queue
