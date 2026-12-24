@@ -215,7 +215,13 @@ function Publisher({ connId }: { connId: string }): JSX.Element {
       else log({ outcome: d.confirm ? "stored" : "published", stored });
       rememberSubject(d.subject);
     } catch (e) {
-      log({ outcome: "failed", stored, error: explainSend(e, d) });
+      // With a subscriber there, a subject no stream captures times out too.
+      let unstored = false;
+      if (d.confirm && isTimeout(e)) {
+        const list = info?.jetstream === true ? (await streams.refetch()).data?.streams : [];
+        unstored = list !== undefined && streamFor(list, d.subject.trim()) === undefined;
+      }
+      log({ outcome: "failed", stored, error: explainSend(e, d, unstored) });
     } finally {
       running.current = null;
       setProgress(null);
@@ -509,7 +515,11 @@ const BODY_PLACEHOLDER: Record<BodyFormat, string> = {
 };
 
 /** Turn a failed send into what happened and what to do, in Publisher terms. */
-function explainSend(e: unknown, d: Draft): { summary: string; hint: string; detail?: string } {
+const isTimeout = (e: unknown): boolean =>
+  e instanceof NatsStudioError && (e.code === ErrorCode.RequestTimeout || e.code === ErrorCode.Timeout);
+
+/** `unstored`: no stream captures the subject, so none was ever going to answer. */
+function explainSend(e: unknown, d: Draft, unstored = false): { summary: string; hint: string; detail?: string } {
   if (e instanceof AckProblem) {
     if (e.ack.kind === "refused") {
       return {
@@ -531,7 +541,13 @@ function explainSend(e: unknown, d: Draft): { summary: string; hint: string; det
       hint: "Nothing could confirm it. Turn off “Wait for a stream” to publish without confirmation, or add the subject to a stream.",
     };
   }
-  if (d.confirm && e instanceof NatsStudioError && (e.code === ErrorCode.RequestTimeout || e.code === ErrorCode.Timeout)) {
+  if (d.confirm && isTimeout(e)) {
+    if (unstored) {
+      return {
+        summary: "No stream stores this subject",
+        hint: "A subscriber was there, so the message was delivered, but nothing keeps it. Turn off “Wait for a stream”, or add the subject to a stream.",
+      };
+    }
     return {
       summary: `No confirmation within ${CONFIRM_TIMEOUT_MS / 1000} s`,
       hint: "The stream didn't answer in time. In a cluster, it may have no leader right now. The message may still have been stored.",

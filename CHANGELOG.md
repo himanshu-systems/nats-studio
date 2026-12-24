@@ -44,6 +44,9 @@ All notable changes to this project are documented here. Format follows
 
 ### Fixed
 
+- Publisher: waiting for a stream on a subject no stream stores, with a
+  subscriber listening, blamed a slow stream and said the message might have
+  been stored. It now says nothing stores the subject.
 - Live Tail and the session recorder accepted a pattern such as `a.>.b`, which
   never matches anything. They now say that `>` can only be the last word.
 - The message viewer's JSON tab rounded integers above 2^53, so a large ID could
