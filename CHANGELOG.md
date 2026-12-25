@@ -6,6 +6,8 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-25
+
 ### Added
 
 - **Themes and appearance settings.** A new button in the top bar opens
@@ -552,7 +554,8 @@ First public release.
 - Cross-platform installers (Windows `.msi`/`.exe`, macOS `.dmg`, Linux
   `.AppImage`/`.deb`) built per-OS in CI.
 
-[Unreleased]: https://github.com/himanshu-systems/nats-studio/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/himanshu-systems/nats-studio/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/himanshu-systems/nats-studio/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/himanshu-systems/nats-studio/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/himanshu-systems/nats-studio/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/himanshu-systems/nats-studio/compare/v0.2.1...v0.3.0
