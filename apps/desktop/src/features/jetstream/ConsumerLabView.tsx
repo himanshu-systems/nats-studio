@@ -1,17 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ipc, NatsStudioError, PayloadEncoding } from "@bindings";
+import { ipc, NatsStudioError, PayloadEncoding, StreamRetention } from "@bindings";
 import type { FetchedMessageDto, MessageView } from "@bindings";
+import { useListChoice } from "../../lib/useListChoice";
+import { useInFront } from "../../lib/inFront";
 import { LIST_REFETCH_MS } from "../../lib/liveEvents";
 import { useJsTarget, useUiStore } from "../../lib/uiStore";
 import { useAccess } from "../../lib/access";
 import { RequireConnection } from "../../components/RequireConnection";
 import { Badge, Button, EmptyState, Panel, SectionLabel, cx } from "../../components/ui";
+import { NumberInput } from "../../components/NumberInput";
 import { Select } from "../../components/Select";
 import { ErrorNote } from "../../components/ErrorNote";
 import { useConfirm } from "../../components/ConfirmDialog";
 import { PayloadView, PUBLISH_CONFIRM_MS } from "../messaging/message";
-import { explainFetch } from "./jsModel";
+import { explainFetch, fetchNote, fetchTakesMessages } from "./jsModel";
 import { UsageBar } from "./jsUi";
 
 const streamsKey = (connId: string): [string, string] => ["streams", connId];
@@ -24,6 +27,10 @@ const consumersKey = (connId: string, stream: string): [string, string, string] 
 /** The three interactive ack outcomes → the tiny body published to `ackSubject`. */
 const ACK_BODY = { ack: "+ACK", nak: "-NAK", term: "+TERM" } as const;
 type AckAction = keyof typeof ACK_BODY;
+
+const TAKES_READ_ONLY =
+  "This connection is read-only, and this consumer won't deliver a message twice, so fetching would take it for good.";
+const LAST_TRY = "This was its last delivery attempt, so a nak can't bring it back.";
 
 /** Decode base64 to UTF-8, or `null` if the bytes aren't valid UTF-8 (binary). */
 function base64ToUtf8(b64: string): string | null {
@@ -58,30 +65,43 @@ export function ConsumerLabView(): JSX.Element {
 function ConsumerLab({ connId }: { connId: string }): JSX.Element {
   const qc = useQueryClient();
   const openLiveTail = useUiStore((s) => s.openLiveTail);
+  const inFront = useInFront();
   const streams = useQuery({
     queryKey: streamsKey(connId),
     queryFn: () => ipc.jetstream.listStreams({ connectionId: connId }),
     refetchInterval: LIST_REFETCH_MS,
+    enabled: inFront,
   });
   const streamNames = (streams.data?.streams ?? []).map((s) => s.config.name);
   const { writeBlocked } = useAccess(connId);
 
-  const [pickedStream, setPickedStream] = useState<string | null>(null);
-  const stream = pickedStream ?? streamNames[0] ?? null;
+  const streamChoice = useListChoice(
+    streamNames,
+    streams.dataUpdatedAt,
+    () => {
+      consumerChoice.pick(null);
+      clearResults();
+    },
+    "stream",
+  );
+  const stream = streamChoice.chosen;
 
   const consumers = useQuery({
     queryKey: consumersKey(connId, stream ?? ""),
     queryFn: () => ipc.jetstream.listConsumers({ connectionId: connId, streamName: stream ?? "" }),
-    enabled: stream !== null,
+    enabled: inFront && stream !== null,
     refetchInterval: LIST_REFETCH_MS,
   });
   const consumerList = consumers.data?.consumers ?? [];
   const consumerNames = consumerList.map((c) => c.name);
 
-  const [pickedConsumer, setPickedConsumer] = useState<string | null>(null);
-  const consumer = pickedConsumer ?? consumerNames[0] ?? null;
+  const consumerChoice = useListChoice(consumerNames, consumers.dataUpdatedAt, () => clearResults(), "consumer");
+  const consumer = consumerChoice.chosen;
   const consumerInfo = consumerList.find((c) => c.name === consumer) ?? null;
   const isPushConsumer = consumerInfo !== null && !consumerInfo.isPull;
+  const takes = consumerInfo !== null && fetchTakesMessages(consumerInfo);
+  const fetchBlocked = takes && writeBlocked ? TAKES_READ_ONLY : undefined;
+  const outOfTries = (m: FetchedMessageDto): boolean => !!consumerInfo?.maxDeliver && m.numDelivered >= consumerInfo.maxDeliver;
   const isRefreshing = streams.isFetching || consumers.isFetching;
   const refetchAll = (): void => {
     void streams.refetch();
@@ -99,27 +119,26 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
   const [lastFetch, setLastFetch] = useState<{ requested: number; received: number; stoppedReason?: string } | null>(null);
   const [selected, setSelected] = useState(0);
 
-  const pickStream = (v: string | null): void => {
-    setPickedStream(v);
-    setPickedConsumer(null);
+  const clearResults = (): void => {
     setLastFetch(null);
     setMessages([]);
     setActed({});
     setActErrors({});
     setSelected(0);
   };
+  const pickStream = (v: string | null): void => {
+    streamChoice.pick(v);
+    consumerChoice.pick(null);
+    clearResults();
+  };
   const pickConsumer = (v: string | null): void => {
-    setPickedConsumer(v);
-    setLastFetch(null);
-    setMessages([]);
-    setActed({});
-    setActErrors({});
-    setSelected(0);
+    consumerChoice.pick(v);
+    clearResults();
   };
   // "Open in Consumer Lab" from the Consumers view.
   useJsTarget("consumerlab", (t) => {
     pickStream(t.stream);
-    if (t.consumer) setPickedConsumer(t.consumer);
+    if (t.consumer) consumerChoice.pick(t.consumer);
   });
 
   const fetch = useMutation({
@@ -173,9 +192,14 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
       { subject: msg.ackSubject, payload: ACK_BODY[action] },
       {
         onSuccess: () => {
-          setActed((a) => ({ ...a, [msg.streamSeq]: action }));
-          // Move on to the next message still waiting for a decision.
           const at = messages.indexOf(msg);
+          // Under ack policy "all", an ack also settles everything delivered before it.
+          const settled = action === "ack" && consumerInfo?.ackPolicy === "all" ? messages.slice(0, at + 1) : [msg];
+          setActed((a) => ({
+            ...a,
+            ...Object.fromEntries(settled.filter((m) => m === msg || a[m.streamSeq] !== "term").map((m) => [m.streamSeq, action])),
+          }));
+          // Move on to the next message still waiting for a decision.
           if (at === selected) {
             const next = messages.findIndex(
               (m, i) => i > at && m.ackSubject && acted[m.streamSeq] === undefined,
@@ -229,6 +253,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
         <SectionLabel>Consumer Lab</SectionLabel>
         <Select
           className="max-w-[200px]"
+          recentKind="stream"
           value={stream ?? ""}
           onChange={pickStream}
           options={streamNames.map((n) => ({ value: n, label: n }))}
@@ -237,6 +262,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
         />
         <Select
           className="max-w-[240px]"
+          recentKind="consumer"
           value={consumer ?? ""}
           onChange={pickConsumer}
           options={consumerList.map((c) => ({
@@ -247,6 +273,12 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
           disabled={consumerList.length === 0}
           placeholder="No consumers"
         />
+        {(streamChoice.gone ?? consumerChoice.gone) !== null && (
+          <p role="status" className="text-xs text-warning">
+            {streamChoice.gone !== null ? `Stream “${streamChoice.gone}”` : `Consumer “${consumerChoice.gone}”`} no longer
+            exists.
+          </p>
+        )}
         <Button
           size="sm"
           variant="outline"
@@ -256,7 +288,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
           disabled={isRefreshing}
           className="ml-auto"
         >
-          {isRefreshing ? "Refreshing…" : "Refresh"}
+          Refresh
         </Button>
       </div>
 
@@ -302,17 +334,23 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-2 text-xs text-muted">
             Batch
-            <input
-              type="number"
+            <NumberInput
               min={1}
               max={100}
               className="field h-8 w-16 text-xs"
               value={batch}
-              onChange={(e) => setBatch(Math.min(100, Math.max(1, Number(e.target.value) || 1)))}
+              parse={(raw) => Math.min(100, Math.max(1, Math.floor(Number(raw)) || 1))}
+              onValue={setBatch}
               aria-label="Batch size"
             />
           </label>
-          <Button size="sm" icon="beaker" onClick={() => fetch.mutate()} disabled={consumer === null || fetch.isPending}>
+          <Button
+            size="sm"
+            icon="beaker"
+            onClick={() => fetch.mutate()}
+            disabled={consumer === null || fetch.isPending || !!fetchBlocked}
+            title={fetchBlocked}
+          >
             {fetch.isPending ? "Fetching…" : "Fetch"}
           </Button>
           {unacted.length > 0 && (
@@ -320,9 +358,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
               {ackingAll ? "Acking…" : `Ack all (${unacted.length})`}
             </Button>
           )}
-          <span className="text-[11px] text-faint">
-            Fetched messages stay unacked until you act on them; unacked ones come back after the ack wait.
-          </span>
+          <span className={cx("text-[11px]", takes ? "text-warning" : "text-faint")}>{fetchNote(consumerInfo)}</span>
         </div>
       )}
 
@@ -355,18 +391,23 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
           >
             There is nothing to fetch: the server pushes this consumer's messages to its deliver subject as
             they arrive, so you read them by subscribing there.
-            {consumerInfo?.deliverGroup && (
+            {consumerInfo?.deliverGroup ? (
               <>
                 {" "}It delivers only to the queue group <span className="font-mono">“{consumerInfo.deliverGroup}”</span>,
-                so Live Tail subscribes with that group.
+                so Live Tail subscribes with that group and takes a share of its messages.
               </>
+            ) : (
+              " If nothing else is subscribed, you receive them in its worker's place."
             )}
+            {consumerInfo?.ackPolicy === "none" && " It asks for no acks, so what you receive isn't sent again."}
           </EmptyState>
         ) : lastFetch === null ? (
           <EmptyState icon="beaker" title={consumer ? "Fetch a batch to inspect messages" : "Pick a consumer"}>
-            {consumer
-              ? "Fetch pulls messages from this consumer without acking them, so you can read each one and decide: ack, nak (redeliver) or term (give up)."
-              : "Choose a stream and one of its consumers above."}
+            {!consumer
+              ? "Choose a stream and one of its consumers above."
+              : takes
+                ? `Fetch takes messages from this consumer: it won't deliver them again, so its workers don't get what you fetch.${fetchBlocked ? " This connection is read-only, so Fetch is off." : ""}`
+                : "Fetch pulls messages from this consumer without acking them, so you can read each one and decide: ack, nak (redeliver) or term (give up)."}
           </EmptyState>
         ) : null
       ) : (
@@ -378,6 +419,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
             selected={selected}
             onSelect={setSelected}
             onAct={(m, action) => {
+              if (action === "nak" && outOfTries(m)) return;
               if (!writeBlocked && !acted[m.streamSeq] && m.ackSubject && !ackingAll && actingSeq === null) act(m, action);
             }}
           />
@@ -385,6 +427,8 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
             <MessageDetail
               key={`${messages[selected]!.streamSeq}-${selected}`}
               writeBlocked={writeBlocked}
+              lastTry={outOfTries(messages[selected]!)}
+              workQueue={streams.data?.streams.find((s) => s.config.name === stream)?.config.retention === StreamRetention.WorkQueue}
               msg={messages[selected]!}
               acted={acted[messages[selected]!.streamSeq]}
               acting={actingSeq === messages[selected]!.streamSeq || ackingAll}
@@ -517,9 +561,13 @@ function MessageDetail({
   acted,
   acting,
   writeBlocked,
+  workQueue,
+  lastTry,
   error,
   onAct,
 }: {
+  workQueue?: boolean;
+  lastTry?: boolean;
   msg: FetchedMessageDto;
   acted: AckAction | undefined;
   acting?: boolean;
@@ -547,7 +595,14 @@ function MessageDetail({
             <Button size="sm" icon="check" onClick={() => onAct(msg, "ack")} disabled={acting || !!writeBlocked} title={writeBlocked}>
               Ack
             </Button>
-            <Button size="sm" variant="outline" icon="alert" onClick={() => onAct(msg, "nak")} disabled={acting || !!writeBlocked} title={writeBlocked}>
+            <Button
+              size="sm"
+              variant="outline"
+              icon="alert"
+              onClick={() => onAct(msg, "nak")}
+              disabled={acting || !!writeBlocked || lastTry}
+              title={writeBlocked ?? (lastTry ? LAST_TRY : undefined)}
+            >
               Nak
             </Button>
             <Button
@@ -561,7 +616,10 @@ function MessageDetail({
                   title: `Terminate message #${msg.streamSeq}?`,
                   description: `On subject "${msg.subject}".`,
                   consequences: [
-                    "It's marked permanently failed and won't be redelivered to this or any other consumer.",
+                    // Acks are per consumer: only a work queue loses the message.
+                    workQueue
+                      ? "This is a work-queue stream, so the message is deleted from it."
+                      : "This consumer won't be given it again. Other consumers of the stream are not affected.",
                     msg.numDelivered > 1 ? `It was already delivered ${msg.numDelivered} times.` : "",
                   ].filter(Boolean),
                   confirmLabel: "Terminate",

@@ -117,7 +117,7 @@ export function fmtAge(rfc3339: string, now: number = Date.now()): string {
   const t = Date.parse(rfc3339);
   if (!Number.isFinite(t)) return "—";
   const ms = Math.max(0, now - t);
-  return ms < 1000 ? "just now" : `${fmtDuration(ms)} ago`;
+  return ms < 1000 ? "just now" : `${fmtDuration(ms - (ms % 1000))} ago`;
 }
 
 /**

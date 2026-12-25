@@ -69,7 +69,7 @@ export const NAV: NavSection[] = [
         icon: "key",
         live: true,
         requiresConnection: true,
-        blurb: "KV bucket & key manager — get / put / delete.",
+        blurb: "KV bucket & key manager — get / put / delete, history and live changes.",
       },
       {
         id: "objectstore",
@@ -92,6 +92,14 @@ export const NAV: NavSection[] = [
         live: true,
         requiresConnection: true,
         blurb: "Subscribe to subjects and watch messages stream in live, decoded and inspectable.",
+      },
+      {
+        id: "subjectcheck",
+        label: "Subject Checker",
+        icon: "search",
+        live: true,
+        requiresConnection: true,
+        blurb: "Who receives a subject: connected subscribers, the streams that store it and their consumers.",
       },
       {
         id: "publisher",

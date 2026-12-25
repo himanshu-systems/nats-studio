@@ -2502,6 +2502,8 @@ dependencies = [
  "tokio",
  "tracing",
  "webkit2gtk",
+ "webview2-com",
+ "windows-core",
 ]
 
 [[package]]
@@ -2689,6 +2691,7 @@ dependencies = [
  "ns-core",
  "ns-types",
  "reqwest",
+ "rustls",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -2814,6 +2817,7 @@ name = "ns-types"
 version = "0.5.0"
 dependencies = [
  "serde",
+ "serde_json",
  "typeshare",
 ]
 

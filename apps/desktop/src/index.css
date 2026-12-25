@@ -23,6 +23,10 @@
   --c-positive: 22 160 96;
   --c-warning: 202 138 4;
   --c-danger: 216 62 62;
+  --c-series-out: 39 198 160; /* the second line in traffic charts */
+
+  --font-ui: "Inter Variable";
+  --font-code: "JetBrains Mono Variable";
 
   color-scheme: light;
 }
@@ -53,6 +57,14 @@ body,
   height: 100%;
 }
 
+/* Appearance → Reduce motion. Spinners keep turning: they mean "still working". */
+:root[data-motion="reduced"] *:not(.animate-spin),
+:root[data-motion="reduced"] *::before,
+:root[data-motion="reduced"] *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
 /* Touch screens: scroll, but don't pinch-zoom the app. */
 html {
   touch-action: pan-x pan-y;
@@ -64,7 +76,20 @@ html {
     margin: 0;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
-    font-feature-settings: "cv02", "cv03", "cv04", "ss01";
+    font-feature-settings: var(--font-features, "cv02", "cv03", "cv04", "ss01");
+  }
+
+  /* Subjects, keys and payloads: no letter variants, and no ligatures unless asked
+     for, so `>` and `-` stay what was typed. */
+  .font-mono,
+  code,
+  kbd,
+  pre {
+    font-feature-settings: normal;
+    font-variant-ligatures: none;
+  }
+  :root[data-ligatures="on"] :is(.font-mono, code, pre) {
+    font-variant-ligatures: normal;
   }
 
   ::selection {
@@ -113,4 +138,14 @@ html {
   .field-mono {
     @apply field font-mono;
   }
+}
+
+/* Appearance → Text. Unlayered, so these win over the size utilities. */
+:root[data-code-size="set"] :is(.font-mono, code, pre):not(kbd) {
+  font-size: var(--code-size);
+  line-height: 1.5;
+}
+:root[data-wrap="on"] pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

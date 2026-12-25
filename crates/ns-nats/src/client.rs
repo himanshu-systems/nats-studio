@@ -344,7 +344,13 @@ fn map_connect_error(err: &async_nats::ConnectError) -> NatsError {
         ConnectErrorKind::AuthorizationViolation | ConnectErrorKind::Authentication => {
             NatsError::Rejected(detail)
         }
-        ConnectErrorKind::Tls => NatsError::Tls(detail),
+        // The library's advice names its own Rust functions: leave that off.
+        ConnectErrorKind::Tls => NatsError::Tls(
+            detail
+                .split_once("; tls_server_name()")
+                .map_or(detail.as_str(), |(what, _)| what)
+                .to_owned(),
+        ),
         ConnectErrorKind::TimedOut => NatsError::Connect(detail),
         ConnectErrorKind::ServerParse | ConnectErrorKind::Configuration => {
             NatsError::InvalidAddress(detail)
@@ -441,7 +447,13 @@ fn apply_tls(
     tls_builder: &TlsConfigBuilder,
 ) -> Result<ConnectOptions, CoreError> {
     let config = tls_builder(tls)?;
-    Ok(opts.require_tls(true).tls_client_config(config))
+    let mut opts = opts.require_tls(true).tls_client_config(config);
+    // The name to verify the certificate against, and to send as SNI, in place
+    // of the host in the address.
+    if let Some(name) = tls.sni.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+        opts = opts.tls_server_name(name);
+    }
+    Ok(opts)
 }
 
 /// Map an `async-nats` `ServerInfo` into the wire DTO.
@@ -654,6 +666,41 @@ mod tests {
             &b,
         )
         .expect("token");
+    }
+
+    /// The profile's SNI name replaces the address's host, for the certificate
+    /// check and in the handshake. A blank one changes nothing.
+    #[test]
+    fn sni_sets_the_name_the_certificate_is_checked_against() {
+        let builder: TlsConfigBuilder = Arc::new(|_| {
+            #[allow(deprecated)]
+            let provider = Arc::new(rustls::crypto::ring::default_provider());
+            Ok(rustls::ClientConfig::builder_with_provider(provider)
+                .with_safe_default_protocol_versions()
+                .expect("protocol versions")
+                .with_root_certificates(rustls::RootCertStore::empty())
+                .with_no_client_auth())
+        });
+        let options = |sni: Option<&str>| {
+            let tls = ResolvedTls {
+                ca_cert_path: None,
+                client_cert_path: None,
+                client_key_path: None,
+                insecure_skip_verify: false,
+                sni: sni.map(str::to_owned),
+            };
+            let spec = spec_with(ResolvedAuth::None, Some(tls));
+            format!("{:?}", build_options(&spec, &builder).expect("options"))
+        };
+
+        assert!(options(Some("nats.example.com"))
+            .contains(r#""tls_server_name": Some("nats.example.com")"#));
+        for blank in [None, Some(""), Some("  ")] {
+            assert!(
+                options(blank).contains(r#""tls_server_name": None"#),
+                "{blank:?}"
+            );
+        }
     }
 
     #[test]

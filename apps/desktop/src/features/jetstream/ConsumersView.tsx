@@ -2,14 +2,19 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ipc, StreamRetention } from "@bindings";
 import type { ConsumerConfigDto, ConsumerInfoDto, StreamInfoDto } from "@bindings";
+import { useInFront } from "../../lib/inFront";
 import { LIST_REFETCH_MS } from "../../lib/liveEvents";
 import { useJsTarget, useUiStore } from "../../lib/uiStore";
 import { useAccess } from "../../lib/access";
+import { subjectsOverlap } from "../../lib/subjectMatch";
+import { useServerCaps } from "../../lib/serverCaps";
 import { RequireConnection } from "../../components/RequireConnection";
 import { SplitPane } from "../../components/SplitPane";
 import { Badge, Button, EmptyState, IconButton, SearchInput, SectionLabel, cx } from "../../components/ui";
 import { Select } from "../../components/Select";
 import { useConfirm } from "../../components/ConfirmDialog";
+import { SubjectInput } from "../../components/SubjectInput";
+import { rememberSubject } from "../../lib/subjectSuggest";
 import { errorMessage } from "../messaging/message";
 import { fmtCount, parseCount, parseDuration } from "./jsFormat";
 import {
@@ -17,6 +22,7 @@ import {
   consumerApiConfig,
   consumerConfigApi,
   consumerEditDiff,
+  consumerFilters,
   consumerHealth,
   consumerToConfig,
   type HealthLevel,
@@ -62,10 +68,12 @@ function Consumers({ connId }: { connId: string }): JSX.Element {
   const qc = useQueryClient();
   const confirm = useConfirm();
   const { writeBlocked } = useAccess(connId);
+  const inFront = useInFront();
   const streams = useQuery({
     queryKey: streamsKey(connId),
     queryFn: () => ipc.jetstream.listStreams({ connectionId: connId }),
     refetchInterval: LIST_REFETCH_MS,
+    enabled: inFront,
   });
   const streamList = streams.data?.streams ?? [];
   const streamNames = streamList.map((s) => s.config.name);
@@ -77,6 +85,7 @@ function Consumers({ connId }: { connId: string }): JSX.Element {
       queryKey: consumersKey(connId, name),
       queryFn: () => ipc.jetstream.listConsumers({ connectionId: connId, streamName: name }),
       refetchInterval: LIST_REFETCH_MS,
+      enabled: inFront,
     })),
   });
   const allRows: Row[] = streamNames.flatMap((stream, i) =>
@@ -140,7 +149,7 @@ function Consumers({ connId }: { connId: string }): JSX.Element {
       (needle === "" ||
         r.info.name.toLowerCase().includes(needle) ||
         r.stream.toLowerCase().includes(needle) ||
-        (r.info.filterSubject ?? "").toLowerCase().includes(needle) ||
+        consumerFilters(r.info).join(" ").toLowerCase().includes(needle) ||
         (r.info.deliverSubject ?? "").toLowerCase().includes(needle)),
   );
   const rows = sortRows(filtered, sort, (r, key) => {
@@ -152,7 +161,7 @@ function Consumers({ connId }: { connId: string }): JSX.Element {
       case "stream":
         return r.stream;
       case "filter":
-        return r.info.filterSubject ?? "";
+        return consumerFilters(r.info).join(", ");
       case "pending":
         return r.info.numPending ?? 0;
       case "ackPending":
@@ -279,11 +288,14 @@ function Consumers({ connId }: { connId: string }): JSX.Element {
                           <span className="ml-1.5 font-sans text-[10px] font-normal uppercase text-faint">
                             {r.info.isPull ? "pull" : "push"}
                             {!r.info.durableName && " · eph"}
+                            {r.info.paused && <span className="text-warning"> · paused</span>}
                           </span>
                         </td>
                         <td className="px-2 py-2 font-mono text-muted">{r.stream}</td>
                         <td className="max-w-[180px] px-2 py-2 font-mono text-muted">
-                          <span className="block truncate">{r.info.filterSubject ?? <span className="text-faint">all</span>}</span>
+                          <span className="block truncate">
+                            {consumerFilters(r.info).join(", ") || <span className="text-faint">all</span>}
+                          </span>
                         </td>
                         <Num v={r.info.numPending} />
                         <Num v={r.info.numAckPending} />
@@ -299,6 +311,7 @@ function Consumers({ connId }: { connId: string }): JSX.Element {
 
           {current ? (
             <ConsumerDetail
+              connId={connId}
               writeBlocked={writeBlocked}
               key={current.key}
               row={current}
@@ -361,7 +374,81 @@ const HEALTH_BANNER: Record<HealthLevel, string> = {
   warn: "border-warning/30 bg-warning/10",
 };
 
-function ConsumerDetail(props: { row: Row; streamInfo?: StreamInfoDto; writeBlocked?: string; onEdit: () => void; onDelete: () => void }): JSX.Element {
+const PAUSE_CHOICES = [
+  { value: "300", label: "5 minutes" },
+  { value: "900", label: "15 minutes" },
+  { value: "3600", label: "1 hour" },
+  { value: "14400", label: "4 hours" },
+  { value: "86400", label: "24 hours" },
+];
+
+/** Stop a consumer's delivery for a while, or resume it (NATS 2.11+). */
+function PauseControls(props: { connId: string; stream: string; info: ConsumerInfoDto; writeBlocked?: string }): JSX.Element {
+  const { connId, stream, info } = props;
+  const qc = useQueryClient();
+  const confirm = useConfirm();
+  const caps = useServerCaps();
+  const [seconds, setSeconds] = useState("900");
+  const blocked =
+    props.writeBlocked ?? (caps.has("consumerPause") ? undefined : "Pausing a consumer needs NATS server 2.11 or later.");
+
+  const change = useMutation({
+    mutationFn: (pauseFor: number | null) => {
+      const req = { connectionId: connId, streamName: stream, name: info.name };
+      return pauseFor === null
+        ? ipc.jetstream.resumeConsumer(req)
+        : ipc.jetstream.pauseConsumer({ ...req, seconds: pauseFor });
+    },
+    onSettled: () => void qc.invalidateQueries({ queryKey: consumersKey(connId, stream) }),
+  });
+
+  const askPause = (): void => {
+    const label = PAUSE_CHOICES.find((c) => c.value === seconds)?.label ?? `${seconds}s`;
+    void confirm({
+      title: `Pause consumer "${info.name}"?`,
+      description: `On stream "${stream}", for ${label}.`,
+      consequences: [
+        "Nothing is delivered to it until the pause ends or you resume it.",
+        "Messages keep being stored, and it carries on from the same position.",
+      ],
+      confirmLabel: "Pause consumer",
+      confirmIcon: "pause",
+      danger: false,
+    }).then((ok) => {
+      if (ok) change.mutate(Number(seconds));
+    });
+  };
+
+  return (
+    <div className="space-y-1">
+      <div className="flex flex-wrap items-center gap-1.5">
+        {info.paused ? (
+          <Button size="sm" icon="play" onClick={() => change.mutate(null)} disabled={!!blocked || change.isPending} title={blocked}>
+            Resume delivery
+          </Button>
+        ) : (
+          <>
+            <span className="text-[11px] text-muted">Pause for</span>
+            <Select className="w-32" value={seconds} onChange={setSeconds} options={PAUSE_CHOICES} disabled={!!blocked} />
+            <Button size="sm" variant="outline" icon="pause" onClick={askPause} disabled={!!blocked || change.isPending} title={blocked}>
+              Pause
+            </Button>
+          </>
+        )}
+      </div>
+      {change.isError && <p className="text-xs text-danger">{errorMessage(change.error)}</p>}
+    </div>
+  );
+}
+
+function ConsumerDetail(props: {
+  connId: string;
+  row: Row;
+  streamInfo?: StreamInfoDto;
+  writeBlocked?: string;
+  onEdit: () => void;
+  onDelete: () => void;
+}): JSX.Element {
   const { info, stream, health } = props.row;
   const openJetStream = useUiStore((s) => s.openJetStream);
   const openLiveTail = useUiStore((s) => s.openLiveTail);
@@ -395,6 +482,8 @@ function ConsumerDetail(props: { row: Row; streamInfo?: StreamInfoDto; writeBloc
             <span className="font-medium">{health.label}.</span> {health.reason}
           </p>
         </div>
+
+        <PauseControls connId={props.connId} stream={stream} info={info} writeBlocked={props.writeBlocked} />
 
         <div className="flex flex-wrap gap-1.5">
           {info.isPull ? (
@@ -477,7 +566,7 @@ function ConsumerDetail(props: { row: Row; streamInfo?: StreamInfoDto; writeBloc
               ["Stream", stream],
               ["Durable name", info.durableName ?? "— (ephemeral)"],
               ["Type", info.isPull ? "pull" : "push"],
-              ["Filter subject", info.filterSubject ?? "— (all subjects)"],
+              ["Filter subject", consumerFilters(info).join(", ") || "— (all subjects)"],
               ["Deliver policy", info.deliverPolicy],
               ...(info.optStartSeq !== undefined ? [["Start sequence", `#${info.optStartSeq.toLocaleString()}`] as [string, string]] : []),
               ...(info.optStartTime ? [["Start time", info.optStartTime] as [string, string]] : []),
@@ -543,27 +632,6 @@ function Stat(props: { label: string; value?: number; warn?: boolean; hint: stri
   );
 }
 
-/** Could some concrete subject match both `a` and `b`? Used to warn when a
- *  consumer's filter subject doesn't overlap with anything the stream actually
- *  carries — it'll create fine but silently never receive a message.
- *  ponytail: treats `>` as "overlaps from here on" without checking that at
- *  least one token remains on the other side (the true NATS rule) — a soft
- *  heads-up, not a validator, so that corner case just means an occasional
- *  missed warning, never a false one. */
-export function subjectsOverlap(a: string, b: string): boolean {
-  const at = a.split(".");
-  const bt = b.split(".");
-  const n = Math.max(at.length, bt.length);
-  for (let i = 0; i < n; i++) {
-    const x = at[i];
-    const y = bt[i];
-    if (x === ">" || y === ">") return true;
-    if (x === undefined || y === undefined) return false;
-    if (x !== "*" && y !== "*" && x !== y) return false;
-  }
-  return true;
-}
-
 /**
  * Create a durable consumer, or edit one when `editing` is set. Editing locks
  * what the server never lets change (stream, name, pull/push, deliver policy
@@ -591,8 +659,9 @@ function ConsumerForm({
   }, [isEdit]);
   const qc = useQueryClient();
   const streamNames = streams.map((s) => s.name);
-  const [pickedStream, setPickedStream] = useState<string | null>(
-    initialStream && streamNames.includes(initialStream) ? initialStream : null,
+  // Settled when the form opens, so a newer listing can't move it under the user.
+  const [pickedStream, setPickedStream] = useState<string | null>(() =>
+    initialStream && streamNames.includes(initialStream) ? initialStream : (streamNames[0] ?? null),
   );
   const stream = pickedStream ?? streamNames[0] ?? null;
   const streamSubjects = streams.find((s) => s.name === stream)?.subjects ?? [];
@@ -606,6 +675,8 @@ function ConsumerForm({
   const [consumerType, setConsumerType] = useState<"pull" | "push">(editing && !editing.isPull ? "push" : "pull");
   const [durableName, setDurableName] = useState(init?.durableName ?? "");
   const [filterSubject, setFilterSubject] = useState(init?.filterSubject ?? "");
+  // A consumer whose filters are a list keeps them: this one field can't edit it.
+  const filterList = editing && !editing.filterSubject ? consumerFilters(editing) : [];
   const [ackPolicy, setAckPolicy] = useState(init?.ackPolicy ?? "explicit");
   const [deliverPolicy, setDeliverPolicy] = useState(init?.deliverPolicy ?? "all");
   const [startSeq, setStartSeq] = useState(init?.optStartSeq !== undefined ? String(init.optStartSeq) : "");
@@ -647,6 +718,7 @@ function ConsumerForm({
       return isEdit ? ipc.jetstream.updateConsumer(req) : ipc.jetstream.createConsumer(req);
     },
     onSuccess: (_d, config) => {
+      if (config.filterSubject) rememberSubject(config.filterSubject);
       void qc.invalidateQueries({ queryKey: consumersKey(connId, stream ?? "") });
       void qc.invalidateQueries({ queryKey: streamsKey(connId) });
       onSaved(stream ?? "", config.durableName);
@@ -698,6 +770,7 @@ function ConsumerForm({
       <div className="grid grid-cols-2 gap-3">
         <Field label="Stream">
           <Select
+            recentKind="stream"
             value={stream ?? ""}
             onChange={setPickedStream}
             options={streamNames.map((n) => ({ value: n, label: n }))}
@@ -745,12 +818,25 @@ function ConsumerForm({
         </p>
       )}
 
-      <Field
-        label="Filter subject (optional)"
-        hint={streamSubjects.length > 0 ? `Stream carries: ${streamSubjects.join(", ")}` : "Blank = every subject in the stream."}
-      >
-        <input className="field font-mono" value={filterSubject} onChange={(e) => setFilterSubject(e.target.value)} placeholder="orders.eu.>" spellCheck={false} />
-      </Field>
+      {filterList.length > 0 ? (
+        <Field label="Filter subjects" hint="Set as a list on this consumer. Studio keeps it as it is.">
+          <input className="field font-mono opacity-60" value={filterList.join(", ")} readOnly />
+        </Field>
+      ) : (
+        <Field
+          label="Filter subject (optional)"
+          hint={streamSubjects.length > 0 ? `Stream carries: ${streamSubjects.join(", ")}` : "Blank = every subject in the stream."}
+        >
+          <SubjectInput
+            connId={connId}
+            aria-label="Filter subject"
+            value={filterSubject}
+            onChange={setFilterSubject}
+            placeholder="orders.eu.>"
+            within={streamSubjects}
+          />
+        </Field>
+      )}
       {filterMismatch && (
         <p className="rounded-lg border border-warning/25 bg-warning/10 px-3 py-2 text-[11px] text-content">
           <span className="font-medium">Heads up:</span> “{filterTrimmed}” matches none of the stream's subjects. NATS accepts it,

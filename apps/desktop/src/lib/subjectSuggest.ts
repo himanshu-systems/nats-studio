@@ -3,6 +3,8 @@
  * ranking over subjects gathered from the server and from recent use.
  */
 
+import { loadRecent, remember } from "./recents";
+
 export type SuggestionSource = "recent" | "stored" | "stream" | "consumer" | "wildcard";
 
 export interface SubjectSuggestion {
@@ -12,6 +14,8 @@ export interface SubjectSuggestion {
   count?: number;
   /** Where it came from, e.g. the stream name. */
   detail?: string;
+  /** For `recent` ones: 0 is the one used last. */
+  age?: number;
 }
 
 /** NATS subject match: `*` is one token, a trailing `>` is one or more. */
@@ -31,7 +35,9 @@ const SOURCE_RANK: Record<SuggestionSource, number> = { recent: 0, wildcard: 1, 
 
 /**
  * Rank suggestions for what's typed so far.
- * - Empty input: recent subjects, then the busiest stored subjects.
+ * - Empty input: recently used, newest first, then the busiest stored subjects.
+ * - NATS's own subjects (`$KV.`, `$O.`, …) are left out until `$` is typed,
+ *   unless used before.
  * - Text: subjects starting with it (case-insensitive), then containing it;
  *   with wildcards in it, the concrete subjects it would match.
  * - Drill-down: for text ending in `.` (or a partial last token), one
@@ -47,20 +53,32 @@ export function suggestSubjects(input: string, pool: SubjectSuggestion[], limit 
     seen.add(s.subject);
     out.push(s);
   };
+  const internal = (s: SubjectSuggestion): boolean => s.subject.startsWith("$") && s.source !== "recent";
+  if (!q.startsWith("$")) pool = pool.filter((s) => !internal(s));
   // Same subject from several sources: keep the most useful one, summing counts.
   const bySubject = new Map<string, SubjectSuggestion>();
   for (const s of pool) {
     const cur = bySubject.get(s.subject);
     if (!cur || SOURCE_RANK[s.source] < SOURCE_RANK[cur.source]) {
       bySubject.set(s.subject, { ...s, count: s.count ?? cur?.count });
+    } else {
+      cur.count ??= s.count;
     }
   }
   const all = [...bySubject.values()];
   const byRank = (a: SubjectSuggestion, b: SubjectSuggestion): number =>
-    SOURCE_RANK[a.source] - SOURCE_RANK[b.source] || (b.count ?? 0) - (a.count ?? 0) || a.subject.localeCompare(b.subject);
+    SOURCE_RANK[a.source] - SOURCE_RANK[b.source] ||
+    (a.age ?? 0) - (b.age ?? 0) ||
+    (b.count ?? 0) - (a.count ?? 0) ||
+    a.subject.localeCompare(b.subject);
 
   if (q === "") {
-    all.sort(byRank).forEach(push);
+    all.sort(byRank);
+    const used = all.filter((s) => s.source === "recent");
+    const others = all.filter((s) => s.source !== "recent");
+    // Recent ones first, leaving room to discover what's on the server.
+    const room = Math.max(8, limit - others.length);
+    [...used.slice(0, room), ...others, ...used.slice(room)].forEach(push);
     return out.slice(0, limit);
   }
 
@@ -110,26 +128,10 @@ function drillDown(q: string, concrete: SubjectSuggestion[]): SubjectSuggestion[
 
 // --- Recent subjects (per machine, not per connection) ----------------------
 
-const RECENT_KEY = "ns.recentSubjects";
-const MAX_RECENT = 15;
-
-export function loadRecentSubjects(storage: Pick<Storage, "getItem"> = localStorage): string[] {
-  try {
-    const raw = JSON.parse(storage.getItem(RECENT_KEY) ?? "[]");
-    return Array.isArray(raw) ? raw.filter((s): s is string => typeof s === "string").slice(0, MAX_RECENT) : [];
-  } catch {
-    return [];
-  }
+export function loadRecentSubjects(storage?: Pick<Storage, "getItem">): string[] {
+  return loadRecent("subject", storage);
 }
 
-export function rememberSubject(subject: string, storage: Pick<Storage, "getItem" | "setItem"> = localStorage): string[] {
-  const s = subject.trim();
-  if (s === "") return loadRecentSubjects(storage);
-  const next = [s, ...loadRecentSubjects(storage).filter((x) => x !== s)].slice(0, MAX_RECENT);
-  try {
-    storage.setItem(RECENT_KEY, JSON.stringify(next));
-  } catch {
-    // Storage full or unavailable: suggestions just won't remember it.
-  }
-  return next;
+export function rememberSubject(subject: string, storage?: Pick<Storage, "getItem" | "setItem">): string[] {
+  return remember("subject", subject, storage);
 }

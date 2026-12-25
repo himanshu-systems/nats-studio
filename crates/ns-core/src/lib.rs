@@ -27,14 +27,14 @@ pub use config::default_settings;
 pub use error::{CoreError, DomainError};
 pub use event::{Event, EventPublisher, Topic};
 pub use ids::{ConnectionId, SavedRequestId, SessionId, SubscriptionId, TaskId};
-pub use jetstream::{JetStreamManager, PurgeSpec};
+pub use jetstream::{JetStreamManager, KvWatch, PurgeSpec};
 pub use message::{IncomingMessage, OutgoingMessage};
 pub use ports::{
     ConnectSpec, ConnectionProfileRepo, NatsClient, NatsClientFactory, NatsClientProvider,
     ResolvedAuth, ResolvedTls, SavedRequestRepo, SecretStore, SettingsRepo, Subscription,
 };
 pub use redact::{Redacted, SecretString};
-pub use runtime::{CancellationRegistry, TaskRegistry};
+pub use runtime::{Backlog, BacklogRegistry, CancellationRegistry, TaskRegistry};
 pub use subject::{subject_matches, SubjectPermission};
 
 pub use ns_types::ErrorCode;

@@ -8,11 +8,11 @@
 //! falls back to its timeout: slower, never a wrong error.
 
 use async_trait::async_trait;
-use ns_core::{CoreError, JetStreamManager, PurgeSpec};
+use ns_core::{CoreError, JetStreamManager, KvWatch, PurgeSpec};
 use ns_types::{
     ConsumerConfigDto, ConsumerInfoDto, FetchMessagesResponse, GetMessagesResponse,
-    GetObjectResponse, JsAccountInfoDto, KvBucketDto, KvEntryDto, ObjectBucketDto, ObjectInfoDto,
-    StreamConfigDto, StreamInfoDto, SubjectCountDto,
+    GetObjectResponse, JsAccountInfoDto, KvBucketDto, KvEntryDto, KvRevisionDto, ObjectBucketDto,
+    ObjectInfoDto, StreamConfigDto, StreamInfoDto, SubjectCountDto,
 };
 
 use crate::guard::Guard;
@@ -187,6 +187,25 @@ impl JetStreamManager for GuardedJetStream {
             .await
     }
 
+    async fn set_consumer_pause(
+        &self,
+        stream: &str,
+        name: &str,
+        seconds: Option<u64>,
+    ) -> Result<ConsumerInfoDto, CoreError> {
+        let subjects = vec![
+            stream_info(stream),
+            api(format!("CONSUMER.PAUSE.{stream}.{name}")),
+            api(format!("CONSUMER.INFO.{stream}.{name}")),
+        ];
+        self.guard
+            .run(
+                subjects,
+                self.inner.set_consumer_pause(stream, name, seconds),
+            )
+            .await
+    }
+
     async fn fetch_messages(
         &self,
         stream: &str,
@@ -254,6 +273,26 @@ impl JetStreamManager for GuardedJetStream {
             .await
     }
 
+    async fn kv_history(&self, bucket: &str, key: &str) -> Result<Vec<KvRevisionDto>, CoreError> {
+        self.guard
+            .run(kv(bucket), self.inner.kv_history(bucket, key))
+            .await
+    }
+
+    async fn kv_watch(&self, bucket: &str) -> Result<Box<dyn KvWatch>, CoreError> {
+        self.guard
+            .run(kv(bucket), self.inner.kv_watch(bucket))
+            .await
+    }
+
+    async fn kv_delete_bucket(&self, bucket: &str) -> Result<(), CoreError> {
+        let mut subjects = kv(bucket);
+        subjects.push(api(format!("STREAM.DELETE.KV_{bucket}")));
+        self.guard
+            .run(subjects, self.inner.kv_delete_bucket(bucket))
+            .await
+    }
+
     async fn kv_create_bucket(
         &self,
         bucket: &str,
@@ -291,6 +330,14 @@ impl JetStreamManager for GuardedJetStream {
     async fn delete_object(&self, bucket: &str, name: &str) -> Result<(), CoreError> {
         self.guard
             .run(obj(bucket), self.inner.delete_object(bucket, name))
+            .await
+    }
+
+    async fn object_delete_bucket(&self, bucket: &str) -> Result<(), CoreError> {
+        let mut subjects = obj(bucket);
+        subjects.push(api(format!("STREAM.DELETE.OBJ_{bucket}")));
+        self.guard
+            .run(subjects, self.inner.object_delete_bucket(bucket))
             .await
     }
 

@@ -229,7 +229,8 @@ function merge(
       .sort((a, b) => a.name.localeCompare(b.name));
     out.push({
       name: s.name,
-      versions: s.versions.length ? s.versions : ["?"],
+      // Sorted: replies arrive in any order, and the badge shouldn't change between scans.
+      versions: s.versions.length ? s.versions.sort((a, b) => a.localeCompare(b, undefined, { numeric: true })) : ["?"],
       description: s.description,
       instances: s.instances.sort((a, b) => a.id.localeCompare(b.id)),
       endpoints,
@@ -495,7 +496,7 @@ function Services({ connId }: { connId: string }): JSX.Element {
                               </thead>
                               <tbody>
                                 {s.endpoints.map((epRow) => {
-                                  const epKey = `${s.name} ${epRow.key}`;
+                                  const epKey = `${s.name}\u0000${epRow.key}`;
                                   const epOpen = openEndpoints.has(epKey);
                                   return (
                                     <Fragment key={epRow.key}>

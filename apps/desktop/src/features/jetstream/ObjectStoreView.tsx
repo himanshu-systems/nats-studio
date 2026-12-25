@@ -2,15 +2,21 @@ import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { ipc } from "@bindings";
-import type { ObjectInfoDto, ObjectProgress } from "@bindings";
+import type { ListObjectBucketsResponse, ObjectInfoDto, ObjectProgress } from "@bindings";
+import { useListChoice } from "../../lib/useListChoice";
+import { useInFront } from "../../lib/inFront";
 import { LIST_REFETCH_MS } from "../../lib/liveEvents";
 import { useAccess } from "../../lib/access";
+import { useTimeFormat } from "../../lib/time";
+import { ListFilter, matching } from "../../components/ListFilter";
+import { LongList } from "../../components/LongList";
 import { RequireConnection } from "../../components/RequireConnection";
 import { SplitPane } from "../../components/SplitPane";
 import { Badge, Button, EmptyState, Panel, SectionLabel, cx } from "../../components/ui";
 import { Select } from "../../components/Select";
 import { useConfirm } from "../../components/ConfirmDialog";
 import { errorMessage } from "../messaging/message";
+import { bucketNameError, parseTtlSeconds, TTL_ERROR } from "./bucketFields";
 
 const bucketsKey = (connId: string): [string, string] => ["objBuckets", connId];
 const objectsKey = (connId: string, bucket: string): [string, string, string] => [
@@ -93,30 +99,65 @@ export function ObjectStoreView(): JSX.Element {
 function ObjectStore({ connId }: { connId: string }): JSX.Element {
   const qc = useQueryClient();
   const { writeBlocked } = useAccess(connId);
+  const inFront = useInFront();
   const buckets = useQuery({
     queryKey: bucketsKey(connId),
     queryFn: () => ipc.jetstream.listObjectBuckets({ connectionId: connId }),
     refetchInterval: LIST_REFETCH_MS,
+    enabled: inFront,
   });
   const bucketNames = (buckets.data?.buckets ?? []).map((b) => b.bucket);
 
-  const [pickedBucket, setPickedBucket] = useState<string | null>(null);
-  const bucket = pickedBucket ?? bucketNames[0] ?? null;
+  const bucketChoice = useListChoice(bucketNames, buckets.dataUpdatedAt, () => setSelected(null), "objectBucket");
+  const bucket = bucketChoice.chosen;
+  const pickBucket = bucketChoice.pick;
 
   const [selected, setSelected] = useState<string | null>(null);
 
   const objects = useQuery({
     queryKey: objectsKey(connId, bucket ?? ""),
     queryFn: () => ipc.jetstream.listObjects({ connectionId: connId, bucket: bucket ?? "" }),
-    enabled: bucket !== null,
+    enabled: inFront && bucket !== null,
     refetchInterval: LIST_REFETCH_MS,
   });
   const objectList = objects.data?.objects ?? [];
   const selectedObject = objectList.find((o) => o.name === selected) ?? null;
+  // The filter belongs to the bucket it was typed for.
+  const [filtered, setFiltered] = useState<[bucket: string | null, text: string]>([null, ""]);
+  const filter = filtered[0] === bucket ? filtered[1] : "";
+  const shownObjects = matching(objectList, filter, (o) => o.name);
   const isRefreshing = buckets.isFetching || objects.isFetching;
   const refetchAll = (): void => {
     void buckets.refetch();
     if (bucket !== null) void objects.refetch();
+  };
+
+  const confirm = useConfirm();
+  const removeBucket = useMutation({
+    mutationFn: (name: string) => ipc.jetstream.objectDeleteBucket({ connectionId: connId, bucket: name }),
+    onSuccess: (_d, name) => {
+      pickBucket(null);
+      // Drop it now: until the list is refetched it would be picked again.
+      qc.setQueryData<ListObjectBucketsResponse>(bucketsKey(connId), (old) =>
+        old ? { buckets: old.buckets.filter((b) => b.bucket !== name) } : old,
+      );
+      setSelected(null);
+      void qc.invalidateQueries({ queryKey: bucketsKey(connId) });
+    },
+  });
+  const askDeleteBucket = (name: string): void => {
+    void confirm({
+      title: `Delete bucket "${name}"?`,
+      description: "The whole bucket, not just one object. This cannot be undone.",
+      consequences: [
+        `${objectList.length.toLocaleString()} object(s) are removed.`,
+        "Anything that reads or writes this bucket starts failing.",
+      ],
+      confirmLabel: "Delete bucket",
+      confirmIcon: "trash",
+    }).then((ok) => {
+      if (ok) removeBucket.mutate(name);
+    });
   };
 
   const fileRef = useRef<HTMLInputElement>(null);
@@ -163,7 +204,8 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
 
   return (
     <SplitPane id="objectstore" className="h-full gap-4 p-4" initial={72} min={40} max={85} stackBelow={1024}>
-      <div className="grid min-h-0 grid-rows-[auto_1fr] gap-3 overflow-hidden">
+      {/* Stacked in a narrow window: keep it usable, and let the page scroll. */}
+      <div className="flex h-full min-h-[24rem] shrink-0 flex-col gap-3 overflow-hidden lg:min-h-0">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <SectionLabel>Object Store{bucket ? ` — ${bucket} (${objectList.length})` : ""}</SectionLabel>
           <div className="flex flex-wrap items-center gap-2">
@@ -179,28 +221,32 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
           />
           <Button
             size="sm"
-            icon="plus"
+            // The icon spins while busy: a longer label moved the list below.
+            icon={upload.isPending ? "replay" : "plus"}
+            iconClassName={upload.isPending ? "animate-spin" : undefined}
             onClick={() => fileRef.current?.click()}
             disabled={bucket === null || upload.isPending || !!writeBlocked}
-            title={writeBlocked}
+            title={writeBlocked ?? (upload.isPending ? "Uploading…" : undefined)}
           >
-            {upload.isPending ? "Uploading…" : "Upload"}
+            Upload
           </Button>
           <Button
             size="sm"
             variant="outline"
-            icon="send"
+            icon={streamUp ? "replay" : "send"}
+            iconClassName={streamUp ? "animate-spin" : undefined}
             onClick={() => void streamUpload()}
             disabled={bucket === null || streamUp !== null || !!writeBlocked}
             title={writeBlocked}
           >
-            {streamUp ? "Streaming…" : "Stream file"}
+            Stream file
           </Button>
             <Select
               className="w-44"
+              recentKind="objectBucket"
               value={bucket ?? ""}
               onChange={(v) => {
-                setPickedBucket(v);
+                pickBucket(v);
                 setSelected(null);
               }}
               options={bucketNames.map((n) => ({ value: n, label: n }))}
@@ -215,13 +261,29 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
               onClick={refetchAll}
               disabled={isRefreshing}
             >
-              {isRefreshing ? "Refreshing…" : "Refresh"}
+              Refresh
+            </Button>
+            <Button
+              size="sm"
+              variant="danger"
+              icon="trash"
+              onClick={() => bucket !== null && askDeleteBucket(bucket)}
+              disabled={bucket === null || !!writeBlocked || removeBucket.isPending || streamUp !== null || upload.isPending}
+              title={writeBlocked}
+            >
+              Delete bucket
             </Button>
           </div>
         </div>
 
         {buckets.isError && <p className="text-xs text-danger">{errorMessage(buckets.error)}</p>}
         {upload.isError && <p className="text-xs text-danger">{errorMessage(upload.error)}</p>}
+        {removeBucket.isError && <p className="text-xs text-danger">{errorMessage(removeBucket.error)}</p>}
+        {bucketChoice.gone !== null && (
+          <p role="status" className="text-xs text-warning">
+            Bucket “{bucketChoice.gone}” no longer exists.
+          </p>
+        )}
         {streamUp && <ProgressBar p={streamUp.p} label={`Uploading ${streamUp.name}`} />}
         {streamUpErr && <p className="text-xs text-danger">{streamUpErr}</p>}
 
@@ -230,7 +292,7 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
             Create one with the form on the right.
           </EmptyState>
         ) : (
-          <div className="grid min-h-0 gap-3 sm:grid-cols-[220px_1fr]">
+          <div className="grid min-h-0 flex-1 gap-3 sm:grid-cols-[220px_1fr]">
             <Panel className="flex min-h-0 flex-col overflow-hidden p-2">
             {objects.isError && (
               <p className="p-2 text-xs text-danger">{errorMessage(objects.error)}</p>
@@ -238,25 +300,39 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
             {objectList.length === 0 && !objects.isLoading ? (
               <p className="p-3 text-xs text-muted">No objects in this bucket.</p>
             ) : (
-              <ul className="min-h-0 space-y-0.5 overflow-auto">
-                {objectList.map((o) => (
-                  <li key={o.name}>
+              <>
+                <ListFilter
+                  label="Filter objects"
+                  value={filter}
+                  onChange={(text) => setFiltered([bucket, text])}
+                  shown={shownObjects.length}
+                  total={objectList.length}
+                />
+                <LongList
+                  label="Objects"
+                  items={shownObjects}
+                  rowHeight={48}
+                  keyOf={(o) => o.name}
+                  className="max-h-[90vh] min-h-0 flex-1 overflow-auto"
+                >
+                  {(o) => (
                     <button
                       type="button"
                       onClick={() => setSelected(o.name)}
+                      title={o.name}
                       className={cx(
-                        "w-full rounded-lg px-2.5 py-1.5 text-left",
+                        "h-[46px] w-full rounded-lg px-2.5 text-left",
                         o.name === selected
                           ? "bg-accent/10 text-accent"
                           : "text-content hover:bg-surface-2",
                       )}
                     >
                       <span className="block truncate font-mono text-xs">{o.name}</span>
-                      <span className="text-[11px] text-muted">{formatBytes(o.size)}</span>
+                      <span className="block text-[11px] leading-5 text-muted">{formatBytes(o.size)}</span>
                     </button>
-                  </li>
-                ))}
-              </ul>
+                  )}
+                </LongList>
+              </>
             )}
           </Panel>
 
@@ -278,11 +354,11 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
       )}
       </div>
 
-      <div className="space-y-4 overflow-auto">
+      <div className="shrink-0 space-y-4 overflow-auto">
         <CreateObjectBucketForm
           connId={connId}
           onCreated={(b) => {
-            setPickedBucket(b);
+            pickBucket(b);
             setSelected(null);
           }}
         />
@@ -301,29 +377,32 @@ function CreateObjectBucketForm({
   const qc = useQueryClient();
   const { writeBlocked } = useAccess(connId);
   const [bucket, setBucket] = useState("");
-  const [ttlSec, setTtlSec] = useState("");
+  const [ttl, setTtl] = useState("");
   const [storage, setStorage] = useState("file");
 
+  const name = bucket.trim();
+  const ttlSeconds = parseTtlSeconds(ttl);
+  const nameError = bucketNameError(name);
+  const ttlError = ttlSeconds === null ? TTL_ERROR : null;
+
   const create = useMutation({
-    mutationFn: () => {
-      const ttl = ttlSec.trim();
-      return ipc.jetstream.objectCreateBucket({
+    mutationFn: () =>
+      ipc.jetstream.objectCreateBucket({
         connectionId: connId,
-        bucket: bucket.trim(),
-        ttlSeconds: ttl === "" ? undefined : Math.max(0, Math.floor(Number(ttl))),
+        bucket: name,
+        ttlSeconds: ttlSeconds ?? undefined,
         storage,
-      });
-    },
+      }),
     onSuccess: () => {
-      const created = bucket.trim();
+      const created = name;
       setBucket("");
-      setTtlSec("");
+      setTtl("");
       void qc.invalidateQueries({ queryKey: bucketsKey(connId) });
       onCreated(created);
     },
   });
 
-  const canSubmit = bucket.trim() !== "" && !create.isPending;
+  const canSubmit = name !== "" && !nameError && !ttlError && !create.isPending;
 
   return (
     <Panel className="h-fit space-y-3 p-4">
@@ -336,16 +415,17 @@ function CreateObjectBucketForm({
           onChange={(e) => setBucket(e.target.value)}
           placeholder="assets"
         />
+        {nameError && <span className="block text-[11px] text-danger">{nameError}</span>}
       </label>
       <label className="block space-y-1.5">
-        <span className="text-[11px] text-muted">TTL (s)</span>
+        <span className="text-[11px] text-muted">TTL</span>
         <input
           className="field tabular-nums"
-          value={ttlSec}
-          onChange={(e) => setTtlSec(e.target.value)}
-          placeholder="∞"
-          inputMode="numeric"
+          value={ttl}
+          onChange={(e) => setTtl(e.target.value)}
+          placeholder="∞ or 1h"
         />
+        {ttlError && <span className="block text-[11px] text-danger">{ttlError}</span>}
       </label>
       <label className="block space-y-1.5">
         <span className="text-[11px] text-muted">Storage</span>
@@ -386,6 +466,7 @@ function ObjectDetail({
   const qc = useQueryClient();
   const { readBlocked, writeBlocked } = useAccess(connId);
   const confirm = useConfirm();
+  const times = useTimeFormat();
 
   const download = useMutation({
     mutationFn: () =>
@@ -428,9 +509,12 @@ function ObjectDetail({
 
   return (
     <Panel className="space-y-3 p-4">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="truncate font-mono text-sm text-content">{object.name}</span>
+      {/* The buttons drop below the name before it is cut to a few letters. */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-[14rem] flex-1 items-center gap-2">
+          <span className="truncate font-mono text-sm text-content" title={object.name}>
+            {object.name}
+          </span>
           <Badge tone="neutral">{formatBytes(object.size)}</Badge>
           {object.deleted && <Badge tone="danger">deleted</Badge>}
         </div>
@@ -486,7 +570,9 @@ function ObjectDetail({
           {object.size.toLocaleString()} bytes ({formatBytes(object.size)})
         </dd>
         <dt className="text-muted">Modified</dt>
-        <dd className="font-mono text-content">{object.modifiedRfc3339 || "—"}</dd>
+        <dd className="font-mono text-content" title={object.modifiedRfc3339}>
+          {object.modifiedRfc3339 ? times.dateTime(object.modifiedRfc3339) : "—"}
+        </dd>
         <dt className="text-muted">Digest</dt>
         <dd className="break-all font-mono text-content">{object.digest ?? "—"}</dd>
       </dl>

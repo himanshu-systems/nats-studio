@@ -12,8 +12,10 @@
 #[cfg(test)]
 mod access_table;
 mod commands;
+mod recovery;
 mod state;
 
+use tauri::webview::PageLoadEvent;
 use tauri::Manager;
 
 /// A desktop app doesn't zoom like a web page. WebKitGTK zooms on a touchpad
@@ -40,8 +42,10 @@ fn no_page_zoom(webview: &webkit2gtk::WebView) {
         }
     });
     webview.connect_zoom_level_notify(|view| {
-        if (view.zoom_level() - 1.0).abs() > f64::EPSILON {
-            view.set_zoom_level(1.0);
+        // The only zoom allowed is the interface size chosen in Appearance.
+        let chosen = commands::ui_scale();
+        if (view.zoom_level() - chosen).abs() > f64::EPSILON {
+            view.set_zoom_level(chosen);
         }
     });
 }
@@ -57,6 +61,15 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        // A page that loads again (after a crash, say) starts from nothing:
+        // no one is listening to the old subscriptions any more.
+        .on_page_load(|webview, payload| {
+            if payload.event() == PageLoadEvent::Started {
+                if let Some(state) = webview.try_state::<state::AppState>() {
+                    state.subscriptions.cancel_all();
+                }
+            }
+        })
         .setup(|app| {
             // Layered tracing + in-app log ring (installs the global subscriber).
             let log_store = ns_telemetry::init_telemetry(10_000).map_err(|e| e.to_string())?;
@@ -72,7 +85,19 @@ fn main() {
             #[cfg(target_os = "linux")]
             if let Some(window) = app.get_webview_window("main") {
                 window.set_decorations(false)?;
-                window.with_webview(|webview| no_page_zoom(&webview.inner()))?;
+                window.with_webview(|webview| {
+                    no_page_zoom(&webview.inner());
+                    recovery::watch(&webview);
+                })?;
+            }
+            #[cfg(windows)]
+            if let Some(window) = app.get_webview_window("main") {
+                let handle = app.handle().clone();
+                window.with_webview(move |webview| {
+                    if let Err(error) = recovery::watch(&webview, handle) {
+                        tracing::warn!(%error, "can't recover the web view if it fails");
+                    }
+                })?;
             }
 
             // Composition root: build the service registry (opens the DB, etc.).
@@ -91,6 +116,7 @@ fn main() {
             commands::app_health,
             commands::settings_get,
             commands::settings_update,
+            commands::ui_set_scale,
             commands::log_query,
             commands::connection_list_profiles,
             commands::connection_create_profile,
@@ -104,6 +130,7 @@ fn main() {
             commands::pubsub_request,
             commands::pubsub_subscribe,
             commands::pubsub_unsubscribe,
+            commands::pubsub_ack,
             commands::js_list_streams,
             commands::js_get_stream,
             commands::js_create_stream,
@@ -115,6 +142,8 @@ fn main() {
             commands::js_create_consumer,
             commands::js_update_consumer,
             commands::js_delete_consumer,
+            commands::js_pause_consumer,
+            commands::js_resume_consumer,
             commands::js_fetch_messages,
             commands::js_list_buckets,
             commands::js_kv_keys,
@@ -122,6 +151,9 @@ fn main() {
             commands::js_kv_put,
             commands::js_kv_delete,
             commands::js_kv_create_bucket,
+            commands::js_kv_history,
+            commands::js_kv_watch,
+            commands::js_kv_delete_bucket,
             commands::monitor_varz,
             commands::monitor_connz,
             commands::connection_ping,
@@ -134,6 +166,7 @@ fn main() {
             commands::js_get_object,
             commands::js_delete_object,
             commands::js_object_create_bucket,
+            commands::js_object_delete_bucket,
             commands::js_object_put,
             commands::js_object_put_file,
             commands::js_object_get_file,

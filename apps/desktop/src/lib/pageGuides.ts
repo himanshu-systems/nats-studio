@@ -56,7 +56,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     what: "Saved servers and logins. Each profile is an address plus how to log in; connect one and it becomes the active connection every other page uses.",
     when: ["You were given an address and credentials.", "A connection fails and you want to know why.", "You switch between servers."],
     steps: [
-      "Press New connection and enter the address you were given (nats://host:4222).",
+      "Press New and enter the address you were given (nats://host:4222).",
       "Pick how you log in: none, user and password, token, NKey or a .creds file.",
       "Save and connect. A failure says what went wrong and what to check.",
       "Open Overview to see who you are on that server.",
@@ -104,6 +104,16 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       "The message appears here. Click it to see headers and body.",
     ],
     terms: ["subscribe", "subject", "wildcard"],
+  },
+  subjectcheck: {
+    what: "Type a subject and see who would get a message sent to it: who is listening now, and which streams keep it.",
+    when: ["You published something and nobody reacted.", "You're not sure a stream is capturing your messages.", "Before changing a subject name."],
+    steps: [
+      "Type a subject such as orders.new, or a pattern such as orders.>.",
+      "Press Check.",
+      "Read the live subscribers, then the streams and the consumers that would deliver it.",
+    ],
+    terms: ["subject", "wildcard", "subscribe", "stream", "consumer", "monitoring endpoint"],
   },
   publisher: {
     what: "Write a message and send it. The preview shows exactly what goes out; the list shows what happened.",

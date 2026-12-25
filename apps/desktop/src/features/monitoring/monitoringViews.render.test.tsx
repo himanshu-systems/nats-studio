@@ -58,6 +58,7 @@ vi.mock("../../components/RequireConnection", () => ({
 }));
 
 import { useUiStore } from "../../lib/uiStore";
+import { InFront } from "../../lib/inFront";
 import { MetricsView } from "./MetricsView";
 import { OverviewView } from "../overview/OverviewView";
 
@@ -203,6 +204,20 @@ describe("MetricsView", () => {
     renderView(<MetricsView />);
     await screen.findByText("1h 0m 13s");
     expect(screen.getAllByRole("button", { name: "More info" }).length).toBeGreaterThanOrEqual(10);
+  });
+});
+
+describe("MetricsView in the background", () => {
+  it("asks the server nothing while another page is on screen", async () => {
+    useUiStore.setState({ view: "metrics" }); // another connection's Metrics page
+    serveVarz(varz());
+    renderView(
+      <InFront.Provider value={false}>
+        <MetricsView />
+      </InFront.Provider>,
+    );
+    await new Promise((done) => setTimeout(done, 50));
+    expect(api.varz).not.toHaveBeenCalled();
   });
 });
 

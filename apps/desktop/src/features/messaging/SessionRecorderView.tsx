@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ipc, PayloadEncoding, type MessageView } from "@bindings";
 import { useAccess } from "../../lib/access";
+import { rowWindow, useCoalesced } from "../../lib/messageBuffer";
 import { RequireConnection } from "../../components/RequireConnection";
 import { SplitPane } from "../../components/SplitPane";
 import { Button, Badge, EmptyState, cx } from "../../components/ui";
 import { Select } from "../../components/Select";
 import { ErrorNote } from "../../components/ErrorNote";
 import { useConfirm } from "../../components/ConfirmDialog";
+import { SubjectInput } from "../../components/SubjectInput";
+import { subjectError } from "../../lib/subjectMatch";
+import { rememberSubject } from "../../lib/subjectSuggest";
 import { errorMessage, fmtBytes, FlashBadge, MessageMeta, PayloadView, useFlash } from "./message";
 
 /** One recorded message: the decoded view plus its arrival offset (ms) from
@@ -23,6 +27,12 @@ interface RecordedSession {
   messages: SessionMessage[];
 }
 
+/** A recording stops by itself here: much past this it would take the window down. */
+const MAX_RECORDED = 20_000;
+const MAX_RECORDED_BYTES = 64 * 1024 * 1024;
+/** Rows drawn at once; the slider and the filter reach the rest. */
+const MAX_ROWS = 500;
+
 type Speed = 1 | 2 | 5 | "instant";
 const SPEED_OPTIONS = [
   { value: "1", label: "1x" },
@@ -30,6 +40,12 @@ const SPEED_OPTIONS = [
   { value: "5", label: "5x" },
   { value: "instant", label: "Instant" },
 ];
+
+/** The parts of a recorded message the page cannot do without. */
+function isRecorded(entry: unknown): boolean {
+  const m = (entry as Partial<SessionMessage> | null)?.message;
+  return typeof m?.subject === "string" && typeof m.payloadBase64 === "string" && typeof m.preview === "string" && Array.isArray(m.headers);
+}
 
 function sanitizeForFilename(s: string): string {
   return s.replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 60) || "session";
@@ -73,6 +89,14 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
   const startRef = useRef(0);
   const subIdRef = useRef<string | null>(null);
   subIdRef.current = subId;
+  // Arrivals go here; the screen catches up a few times a second.
+  const recorded = useRef<SessionMessage[]>([]);
+  const recordedBytes = useRef(0);
+  const full = useRef(false);
+  const [stoppedFull, setStoppedFull] = useState(false);
+  const [missed, setMissed] = useState(0);
+  const publish = useCoalesced(() => setBuffer(recorded.current.slice()), 200);
+  const stopRef = useRef<() => void>(() => {});
 
   // Tear down a live subscription if the view unmounts mid-recording.
   useEffect(() => () => { if (subIdRef.current) void ipc.pubsub.unsubscribe(subIdRef.current); }, []);
@@ -86,9 +110,12 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
   const [republishFlash, flashRepublish] = useFlash();
   const [republishError, setRepublishError] = useState<unknown>(null);
 
+  // The server takes "a.>.b" without complaint, and then nothing ever matches it.
+  const problem = subject.trim() === "" ? null : subjectError(subject.trim());
+
   const startRecording = async (): Promise<void> => {
     const subj = subject.trim();
-    if (subj === "" || recording || starting) return;
+    if (subj === "" || subjectError(subj) !== null || recording || starting) return;
     setStarting(true);
     try {
       if (dirty) {
@@ -102,17 +129,36 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
         if (!ok) return;
       }
       setRecordError(null);
+      recorded.current = [];
+      recordedBytes.current = 0;
+      full.current = false;
+      setStoppedFull(false);
+      setMissed(0);
       setBuffer([]);
       setSession(null);
       setDirty(false);
       startRef.current = Date.now();
       const handle = await ipc.pubsub.subscribe({ connectionId: connId, subject: subj }, (event) => {
         if (event.kind === "message") {
-          setBuffer((prev) => [...prev, { message: event.data, receivedAtMs: Date.now() - startRef.current }]);
+          if (full.current) return;
+          recorded.current.push({ message: event.data, receivedAtMs: Date.now() - startRef.current });
+          recordedBytes.current += event.data.size;
+          if (recorded.current.length >= MAX_RECORDED || recordedBytes.current >= MAX_RECORDED_BYTES) {
+            full.current = true;
+            setStoppedFull(true);
+            stopRef.current();
+          } else {
+            publish();
+          }
+        } else if (event.kind === "skipped") {
+          if (!full.current) setMissed((n) => n + event.data);
         } else if (event.kind === "error") {
           setRecordError(`${event.data.code}: ${event.data.message}`);
         }
       });
+      // Full before the subscription's id even came back.
+      rememberSubject(subj);
+      if (full.current) return void ipc.pubsub.unsubscribe(handle.subscriptionId);
       setSubId(handle.subscriptionId);
       setRecording(true);
     } catch (e) {
@@ -123,14 +169,18 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
   };
 
   const stopRecording = (): void => {
-    if (subId) void ipc.pubsub.unsubscribe(subId);
+    if (subIdRef.current) void ipc.pubsub.unsubscribe(subIdRef.current);
+    subIdRef.current = null;
     setSubId(null);
     setRecording(false);
-    setSession({ subject: subject.trim(), createdAt: new Date().toISOString(), messages: buffer });
-    setDirty(buffer.length > 0);
+    const messages = recorded.current.slice();
+    setBuffer(messages);
+    setSession({ subject: subject.trim(), createdAt: new Date().toISOString(), messages });
+    setDirty(messages.length > 0);
     setJustStopped(true);
     window.setTimeout(() => setJustStopped(false), 600);
   };
+  stopRef.current = stopRecording;
 
   const saveSession = (): void => {
     if (!session) return;
@@ -156,7 +206,9 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
     reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result)) as Partial<RecordedSession>;
-        if (!Array.isArray(parsed.messages)) throw new Error('Not a session file — missing a "messages" array.');
+        if (!Array.isArray(parsed.messages) || !parsed.messages.every(isRecorded)) {
+          throw new Error('Not a session file — it needs a "messages" list of recorded messages.');
+        }
         setSession({
           subject: typeof parsed.subject === "string" ? parsed.subject : "",
           createdAt: typeof parsed.createdAt === "string" ? parsed.createdAt : new Date().toISOString(),
@@ -180,6 +232,10 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
   const [replayError, setReplayError] = useState<unknown>(null);
   const cancelRef = useRef<(() => void) | null>(null);
   const genRef = useRef(0);
+  // The last message playback published, so resuming doesn't send it twice.
+  const sentRef = useRef(-1);
+  const speedRef = useRef(speed);
+  speedRef.current = speed;
 
   const filtered = useMemo((): SessionMessage[] => {
     const messages = session?.messages ?? (recording ? buffer : []);
@@ -194,11 +250,14 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
     cancelRef.current?.();
     cancelRef.current = null;
     genRef.current += 1;
+    // An instant replay doesn't repaint for every message: show where it got to.
+    if (sentRef.current >= 0) setIdx(sentRef.current);
     setPlaying(false);
   };
 
   const seekTo = (i: number): void => {
     pause();
+    sentRef.current = -1;
     setIdx(i);
   };
 
@@ -208,8 +267,14 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, filterText, filterExact]);
 
-  // Stop any in-flight playback timer if the view unmounts.
-  useEffect(() => () => cancelRef.current?.(), []);
+  // Stop playback, and its timer, if the view unmounts.
+  useEffect(
+    () => () => {
+      genRef.current += 1;
+      cancelRef.current?.();
+    },
+    [],
+  );
 
   const sleep = (ms: number): Promise<boolean> =>
     new Promise((resolve) => {
@@ -220,8 +285,8 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
       };
     });
 
-  const publishOne = (m: MessageView): void => {
-    void ipc.pubsub
+  const publishOne = (m: MessageView): Promise<void> =>
+    ipc.pubsub
       .publish({
         connectionId: connId,
         subject: m.subject,
@@ -231,7 +296,6 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
         reply: m.reply,
       })
       .catch((e: unknown) => setReplayError(e));
-  };
 
   /** Republish a single selected message immediately (no confirmation needed —
    *  it's one message, not a whole session, so the risk is low). */
@@ -257,39 +321,56 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
     setReplayError(null);
     setPlaying(true);
     let i = startIdx;
+    let painted = -Infinity;
     while (i < list.length) {
       if (genRef.current !== gen) return;
       const cur = list[i]!;
-      setIdx(i);
-      publishOne(cur.message);
+      const began = performance.now();
+      sentRef.current = i;
+      // Repainting for every message would make a long instant replay crawl.
+      if (speedRef.current !== "instant" || began - painted > 80) {
+        painted = began;
+        setIdx(i);
+      }
+      // One at a time: publishes made together can reach the server out of order.
+      await publishOne(cur.message);
+      if (genRef.current !== gen) return;
       const next = list[i + 1];
       if (!next) break;
-      if (speed !== "instant") {
-        const delayMs = Math.max(0, (next.receivedAtMs - cur.receivedAtMs) / speed);
+      const rate = speedRef.current;
+      if (rate !== "instant") {
+        // The recorded gap, less what the publish itself took.
+        const delayMs = Math.max(0, (next.receivedAtMs - cur.receivedAtMs) / rate - (performance.now() - began));
         const completed = await sleep(delayMs);
         if (!completed || genRef.current !== gen) return;
       }
       i += 1;
     }
-    if (genRef.current === gen) setPlaying(false);
+    if (genRef.current !== gen) return;
+    setIdx(sentRef.current);
+    setPlaying(false);
   };
 
   const play = async (): Promise<void> => {
     if (filtered.length === 0 || playing) return;
+    // From the chosen message, or the one after the last sent; then start over.
+    const start = sentRef.current !== idx ? Math.min(idx, filtered.length - 1) : idx + 1 < filtered.length ? idx + 1 : 0;
+    const count = start === 0 ? `${filtered.length} message(s)` : `${filtered.length - start} of ${filtered.length} message(s), from number ${start + 1},`;
     const ok = await confirm({
       title: "Replay this session?",
-      description: `${filtered.length} message(s) will be republished to the connected server${speed === "instant" ? ", instantly" : ` at ${speed}x speed`}.`,
+      description: `${count} will be republished to the connected server${speed === "instant" ? ", instantly" : ` at ${speed}x speed`}.`,
       consequences: ["Anything subscribed to these subjects right now will receive them again."],
       confirmLabel: "Replay",
       confirmIcon: "replay",
       danger: false,
     });
     if (!ok) return;
-    const start = idx >= filtered.length - 1 ? 0 : idx;
     void runPlayback(start);
   };
 
   const current = filtered[Math.min(idx, Math.max(filtered.length - 1, 0))] ?? null;
+  // While recording the newest are what matter; after it, those around the playhead.
+  const rows = rowWindow(filtered.length, recording ? filtered.length : idx, MAX_ROWS);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -301,15 +382,17 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
         className="space-y-2 border-b border-border bg-surface px-4 py-3"
       >
         <div className="flex flex-wrap items-center gap-2">
-          <input
-            className="field max-w-[260px]"
+          <SubjectInput
+            connId={connId}
+            className="max-w-[260px]"
             value={subject}
-            onChange={(e) => setSubject(e.target.value)}
+            onChange={setSubject}
             placeholder="events.>"
+            aria-label="Subject to record"
             disabled={recording}
           />
           {!recording ? (
-            <Button type="submit" icon="signal" disabled={subject.trim() === "" || starting || justStopped || !!readBlocked} title={readBlocked}>
+            <Button type="submit" icon="signal" disabled={subject.trim() === "" || problem !== null || starting || justStopped || !!readBlocked} title={readBlocked}>
               {starting ? "Starting…" : "Start recording"}
             </Button>
           ) : (
@@ -318,6 +401,7 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
             </Button>
           )}
           {recording && <Badge tone="positive">{buffer.length} captured</Badge>}
+          {missed > 0 && <Badge tone="warning">{missed.toLocaleString()} missed: they arrived too fast</Badge>}
           {session && !recording && (
             <>
               <Badge tone={dirty ? "warning" : "neutral"}>
@@ -344,6 +428,13 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
             Load session
           </Button>
         </div>
+        {stoppedFull && (
+          <p role="status" className="text-xs text-warning">
+            Recording stopped by itself: one holds up to {MAX_RECORDED.toLocaleString()} messages or{" "}
+            {MAX_RECORDED_BYTES / 1024 / 1024} MB. Save it, then start another.
+          </p>
+        )}
+        {!recording && problem && <p className="text-xs text-danger">{problem}</p>}
         {recordError && <p className="text-xs text-danger">{recordError}</p>}
         {loadError && <p className="text-xs text-danger">{loadError}</p>}
       </form>
@@ -415,27 +506,38 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
                       : "No messages match this filter."}
                 </li>
               )}
-              {filtered.map((m, i) => (
-                <li key={`${m.message.subject}-${m.receivedAtMs}-${i}`}>
-                  <button
-                    type="button"
-                    onClick={() => seekTo(i)}
-                    className={cx(
-                      "block w-full border-b border-border/60 px-4 py-2 text-left transition-colors hover:bg-surface-2",
-                      i === idx && "bg-surface-2",
-                    )}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-sm font-medium text-content">{m.message.subject}</span>
-                      <span className="flex shrink-0 items-center gap-2 text-[10px] text-faint">
-                        <span className="tabular-nums">+{(m.receivedAtMs / 1000).toFixed(2)}s</span>
-                        <span className="tabular-nums">{fmtBytes(m.message.size)}</span>
-                      </span>
-                    </div>
-                    <div className="truncate font-mono text-xs text-muted">{m.message.preview.slice(0, 100)}</div>
-                  </button>
+              {rows.from > 0 && (
+                <li className="px-4 py-1.5 text-[11px] text-muted">
+                  {rows.from.toLocaleString()} earlier. Move the slider or filter to reach them.
                 </li>
-              ))}
+              )}
+              {filtered.slice(rows.from, rows.to).map((m, n) => {
+                const i = rows.from + n;
+                return (
+                  <li key={`${m.message.subject}-${m.receivedAtMs}-${i}`}>
+                    <button
+                      type="button"
+                      onClick={() => seekTo(i)}
+                      className={cx(
+                        "block w-full border-b border-border/60 px-4 py-2 text-left transition-colors hover:bg-surface-2",
+                        i === idx && "bg-surface-2",
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-sm font-medium text-content">{m.message.subject}</span>
+                        <span className="flex shrink-0 items-center gap-2 text-[10px] text-faint">
+                          <span className="tabular-nums">+{(m.receivedAtMs / 1000).toFixed(2)}s</span>
+                          <span className="tabular-nums">{fmtBytes(m.message.size)}</span>
+                        </span>
+                      </div>
+                      <div className="truncate font-mono text-xs text-muted">{m.message.preview.slice(0, 100)}</div>
+                    </button>
+                  </li>
+                );
+              })}
+              {rows.to < filtered.length && (
+                <li className="px-4 py-1.5 text-[11px] text-muted">{(filtered.length - rows.to).toLocaleString()} later.</li>
+              )}
             </ul>
 
             <div className="min-h-0 overflow-auto p-4">

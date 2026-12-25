@@ -46,7 +46,7 @@ Operations need `Read`, `Write` or neither:
 |---|---|
 | neither | app settings, profiles, saved-request templates, connecting; listing **names and settings**: streams, stored subjects, consumers, buckets, keys, objects, JetStream account info; who you are |
 | **Read** (data) | subscribe (Live Tail, recording, dead letters, discovery), message browser, pull-fetch, KV values, object downloads, `/varz` and `/connz` |
-| **Write** | publish, request-reply, ack / nak / term, joining a queue group, every create, edit, put, delete and purge |
+| **Write** | publish, request-reply, ack / nak / term, joining a queue group, fetching what won't be delivered again, every create, edit, put, delete and purge |
 
 A `Read` connection has Read, a `Write` connection has Write, `ReadWrite` has
 both.
@@ -56,11 +56,13 @@ Decisions behind the table:
 - **A write-only connection still sees names.** The issue says "no viewing",
   but also that Write may delete and purge streams, which needs a list to
   pick from. Data is what it can't see.
-- **Pull-fetch is a read**, as the issue asks. It does hold the fetched
-  messages until the ack wait passes, so workers see them later.
+- **Pull-fetch is a read**, as the issue asks, while the consumer will deliver
+  the message again: it is held until the ack wait passes, so workers see it
+  later. A consumer that asks for no acks, or allows one delivery attempt,
+  won't, so fetching from it takes the message and needs **Write** too.
 - **Joining a queue group is a write**: it takes messages from the group's
   other members.
-- **Service discovery is a read.** A publish to `$SRV.PING|INFO|STATS` with
+- **Service discovery is a read.** A publish to `$SRV.PING|INFO|STATS|SCHEMA` with
   an empty body changes nothing, and is how the Services view reads them.
 - **Templates and profiles are app-level.** The issue blocks their editing
   for `READ`, but the level belongs to a connection and these exist outside

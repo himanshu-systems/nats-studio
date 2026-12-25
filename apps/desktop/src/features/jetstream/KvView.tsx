@@ -1,84 +1,125 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ipc } from "@bindings";
-import type { KvEntryDto } from "@bindings";
+import type { KvEntryDto, ListBucketsResponse } from "@bindings";
+import { useListChoice } from "../../lib/useListChoice";
+import { useInFront } from "../../lib/inFront";
 import { LIST_REFETCH_MS } from "../../lib/liveEvents";
 import { useAccess } from "../../lib/access";
+import { ListFilter, matching } from "../../components/ListFilter";
+import { LongList } from "../../components/LongList";
 import { RequireConnection } from "../../components/RequireConnection";
 import { SplitPane } from "../../components/SplitPane";
 import { Badge, Button, EmptyState, Panel, SectionLabel, cx } from "../../components/ui";
 import { Select } from "../../components/Select";
 import { useConfirm } from "../../components/ConfirmDialog";
 import { errorMessage } from "../messaging/message";
+import { KvKeyHistory } from "./KvKeyHistory";
+import { KvWatchFeed } from "./KvWatchFeed";
+import { base64ToUtf8, entryKey, historyKey, keysKey, utf8ToBase64 } from "./kvShared";
+import { parseCount } from "./jsFormat";
+import { bucketNameError, parseTtlSeconds, TTL_ERROR } from "./bucketFields";
 
 const bucketsKey = (connId: string): [string, string] => ["kvBuckets", connId];
-const keysKey = (connId: string, bucket: string): [string, string, string] => [
-  "kvKeys",
-  connId,
-  bucket,
-];
-const entryKey = (
-  connId: string,
-  bucket: string,
-  key: string,
-): [string, string, string, string] => ["kvEntry", connId, bucket, key];
-
-/** Encode a UTF-8 string to base64 (browser-safe for typical KV value sizes). */
-function utf8ToBase64(s: string): string {
-  return btoa(String.fromCharCode(...new TextEncoder().encode(s)));
-}
-
-/** Decode base64 to UTF-8, or `null` if the bytes aren't valid UTF-8 (binary). */
-function base64ToUtf8(b64: string): string | null {
-  try {
-    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch {
-    return null;
-  }
-}
+// NATS's own rules for keys, checked as they are typed: the client library's
+// refusal of a bad one blames a leading dot whatever was actually wrong.
+const KEY_CHARS = /^[-/_=.A-Za-z0-9]+$/;
+const validKey = (k: string): boolean => KEY_CHARS.test(k) && !k.startsWith(".") && !k.endsWith(".");
+/** The most revisions of a key a bucket can keep. */
+const MAX_HISTORY = 64;
 
 export function KvView(): JSX.Element {
   return <RequireConnection>{(connId) => <Kv connId={connId} />}</RequireConnection>;
 }
 
 function Kv({ connId }: { connId: string }): JSX.Element {
+  const inFront = useInFront();
   const buckets = useQuery({
     queryKey: bucketsKey(connId),
     queryFn: () => ipc.jetstream.listBuckets({ connectionId: connId }),
     refetchInterval: LIST_REFETCH_MS,
+    enabled: inFront,
   });
   const bucketNames = (buckets.data?.buckets ?? []).map((b) => b.bucket);
 
-  const [pickedBucket, setPickedBucket] = useState<string | null>(null);
-  const bucket = pickedBucket ?? bucketNames[0] ?? null;
+  const bucketChoice = useListChoice(
+    bucketNames,
+    buckets.dataUpdatedAt,
+    () => {
+      setSelectedKey(null);
+      setWatching(false);
+    },
+    "kvBucket",
+  );
+  const bucket = bucketChoice.chosen;
+  const pickBucket = bucketChoice.pick;
 
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [watching, setWatching] = useState(false);
+  const { readBlocked, writeBlocked } = useAccess(connId);
+  const qc = useQueryClient();
+  const confirm = useConfirm();
 
   const keys = useQuery({
     queryKey: keysKey(connId, bucket ?? ""),
     queryFn: () => ipc.jetstream.listKeys({ connectionId: connId, bucket: bucket ?? "" }),
-    enabled: bucket !== null,
+    enabled: inFront && bucket !== null,
     refetchInterval: LIST_REFETCH_MS,
   });
   const keyList = keys.data?.keys ?? [];
+  // The filter belongs to the bucket it was typed for.
+  const [filtered, setFiltered] = useState<[bucket: string | null, text: string]>([null, ""]);
+  const filter = filtered[0] === bucket ? filtered[1] : "";
+  const shownKeys = matching(keyList, filter, (k) => k);
   const isRefreshing = buckets.isFetching || keys.isFetching;
   const refetchAll = (): void => {
     void buckets.refetch();
     if (bucket !== null) void keys.refetch();
   };
+  const history = buckets.data?.buckets.find((b) => b.bucket === bucket)?.history;
+
+  const removeBucket = useMutation({
+    mutationFn: (name: string) => ipc.jetstream.kvDeleteBucket({ connectionId: connId, bucket: name }),
+    onSuccess: (_d, name) => {
+      pickBucket(null);
+      // Drop it now: until the list is refetched it would be picked again.
+      qc.setQueryData<ListBucketsResponse>(bucketsKey(connId), (old) =>
+        old ? { buckets: old.buckets.filter((b) => b.bucket !== name) } : old,
+      );
+      setSelectedKey(null);
+      void qc.invalidateQueries({ queryKey: bucketsKey(connId) });
+    },
+  });
+  const askDeleteBucket = (name: string): void => {
+    void confirm({
+      title: `Delete bucket "${name}"?`,
+      description: "The whole bucket, not just one key. This cannot be undone.",
+      consequences: [
+        `${keyList.length.toLocaleString()} key(s) and all their history are removed.`,
+        "Anything that reads, writes or watches this bucket starts failing.",
+      ],
+      confirmLabel: "Delete bucket",
+      confirmIcon: "trash",
+    }).then((ok) => {
+      if (!ok) return;
+      setWatching(false);
+      removeBucket.mutate(name);
+    });
+  };
 
   return (
     <SplitPane id="kv" className="h-full gap-4 p-4" initial={72} min={40} max={85} stackBelow={1024}>
-      <div className="grid min-h-0 grid-rows-[auto_1fr] gap-3 overflow-hidden">
+      {/* Stacked in a narrow window: keep it usable, and let the page scroll. */}
+      <div className="flex h-full min-h-[24rem] shrink-0 flex-col gap-3 overflow-hidden lg:min-h-0">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <SectionLabel>Key-Value{bucket ? ` — ${bucket} (${keyList.length})` : ""}</SectionLabel>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Select
               className="w-48"
+              recentKind="kvBucket"
               value={bucket ?? ""}
               onChange={(v) => {
-                setPickedBucket(v);
+                pickBucket(v);
                 setSelectedKey(null);
               }}
               options={bucketNames.map((n) => ({ value: n, label: n }))}
@@ -93,10 +134,37 @@ function Kv({ connId }: { connId: string }): JSX.Element {
               onClick={refetchAll}
               disabled={isRefreshing}
             >
-              {isRefreshing ? "Refreshing…" : "Refresh"}
+              Refresh
+            </Button>
+            <Button
+              size="sm"
+              variant={watching ? "primary" : "outline"}
+              icon="activity"
+              aria-pressed={watching}
+              onClick={() => setWatching((w) => !w)}
+              disabled={bucket === null || !!readBlocked}
+              title={readBlocked ?? "Show changes to this bucket as they happen"}
+            >
+              {watching ? "Stop watching" : "Watch"}
+            </Button>
+            <Button
+              size="sm"
+              variant="danger"
+              icon="trash"
+              onClick={() => bucket !== null && askDeleteBucket(bucket)}
+              disabled={bucket === null || !!writeBlocked || removeBucket.isPending}
+              title={writeBlocked}
+            >
+              Delete bucket
             </Button>
           </div>
         </div>
+        {removeBucket.isError && <p className="text-xs text-danger">{errorMessage(removeBucket.error)}</p>}
+        {bucketChoice.gone !== null && (
+          <p role="status" className="text-xs text-warning">
+            Bucket “{bucketChoice.gone}” no longer exists.
+          </p>
+        )}
 
         {buckets.isError ? (
           <p className="text-xs text-danger">{errorMessage(buckets.error)}</p>
@@ -105,34 +173,56 @@ function Kv({ connId }: { connId: string }): JSX.Element {
             Create one with the form on the right.
           </EmptyState>
         ) : (
-          <div className="grid min-h-0 gap-3 sm:grid-cols-[210px_1fr]">
+          <div className="grid min-h-0 flex-1 gap-3 sm:grid-cols-[210px_1fr]">
             <Panel className="flex min-h-0 flex-col overflow-hidden p-2">
               {keys.isError && <p className="p-2 text-xs text-danger">{errorMessage(keys.error)}</p>}
               {keyList.length === 0 && !keys.isLoading ? (
                 <p className="p-3 text-xs text-muted">No keys in this bucket.</p>
               ) : (
-                <ul className="min-h-0 space-y-0.5 overflow-auto">
-                  {keyList.map((k) => (
-                    <li key={k}>
+                <>
+                  <ListFilter
+                    label="Filter keys"
+                    value={filter}
+                    onChange={(text) => setFiltered([bucket, text])}
+                    shown={shownKeys.length}
+                    total={keyList.length}
+                  />
+                  <LongList
+                    label="Keys"
+                    items={shownKeys}
+                    rowHeight={30}
+                    keyOf={(k) => k}
+                    className="max-h-[90vh] min-h-0 flex-1 overflow-auto"
+                  >
+                    {(k) => (
                       <button
                         type="button"
                         onClick={() => setSelectedKey(k)}
+                        title={k}
                         className={cx(
-                          "w-full truncate rounded-lg px-2.5 py-1.5 text-left font-mono text-xs",
+                          "h-7 w-full truncate rounded-lg px-2.5 text-left font-mono text-xs",
                           k === selectedKey ? "bg-accent/10 text-accent" : "text-content hover:bg-surface-2",
                         )}
                       >
                         {k}
                       </button>
-                    </li>
-                  ))}
-                </ul>
+                    )}
+                  </LongList>
+                </>
               )}
             </Panel>
 
             <div className="min-h-0 overflow-auto">
               {bucket && selectedKey ? (
-                <KeyDetail connId={connId} bucket={bucket} keyName={selectedKey} onDeleted={() => setSelectedKey(null)} />
+                <KeyDetail
+                  // A fresh editor per key: an unsaved draft belongs to one key.
+                  key={`${bucket}/${selectedKey}`}
+                  connId={connId}
+                  bucket={bucket}
+                  keyName={selectedKey}
+                  history={history}
+                  onDeleted={() => setSelectedKey(null)}
+                />
               ) : (
                 <EmptyState icon="key" title="Select a key">
                   Pick a key on the left to view and edit its value, or add one on the right.
@@ -141,13 +231,16 @@ function Kv({ connId }: { connId: string }): JSX.Element {
             </div>
           </div>
         )}
+        {watching && bucket !== null && !readBlocked && (
+          <KvWatchFeed key={`${connId}/${bucket}`} connId={connId} bucket={bucket} onSelect={setSelectedKey} />
+        )}
       </div>
 
-      <div className="space-y-4 overflow-auto">
+      <div className="shrink-0 space-y-4 overflow-auto">
         <CreateKvBucketForm
           connId={connId}
           onCreated={(b) => {
-            setPickedBucket(b);
+            pickBucket(b);
             setSelectedKey(null);
           }}
         />
@@ -168,32 +261,37 @@ function CreateKvBucketForm({
   const { writeBlocked } = useAccess(connId);
   const [bucket, setBucket] = useState("");
   const [history, setHistory] = useState("1");
-  const [ttlSec, setTtlSec] = useState("");
+  const [ttl, setTtl] = useState("");
   const [storage, setStorage] = useState("file");
 
+  const name = bucket.trim();
+  const nHistory = parseCount(history);
+  const ttlSeconds = parseTtlSeconds(ttl);
+  const nameError = bucketNameError(name);
+  const historyError =
+    nHistory === null || (nHistory ?? 1) > MAX_HISTORY ? `A whole number from 1 to ${MAX_HISTORY}.` : null;
+  const ttlError = ttlSeconds === null ? TTL_ERROR : null;
+
   const create = useMutation({
-    mutationFn: () => {
-      const h = Number(history.trim());
-      const ttl = ttlSec.trim();
-      return ipc.jetstream.kvCreateBucket({
+    mutationFn: () =>
+      ipc.jetstream.kvCreateBucket({
         connectionId: connId,
-        bucket: bucket.trim(),
-        history: Number.isFinite(h) && h > 0 ? Math.floor(h) : 1,
-        ttlSeconds: ttl === "" ? undefined : Math.max(0, Math.floor(Number(ttl))),
+        bucket: name,
+        history: nHistory ?? 1,
+        ttlSeconds: ttlSeconds ?? undefined,
         storage,
-      });
-    },
+      }),
     onSuccess: () => {
-      const created = bucket.trim();
+      const created = name;
       setBucket("");
       setHistory("1");
-      setTtlSec("");
+      setTtl("");
       void qc.invalidateQueries({ queryKey: bucketsKey(connId) });
       onCreated(created);
     },
   });
 
-  const canSubmit = bucket.trim() !== "" && !create.isPending;
+  const canSubmit = name !== "" && !nameError && !historyError && !ttlError && !create.isPending;
 
   return (
     <Panel className="h-fit space-y-3 p-4">
@@ -206,6 +304,7 @@ function CreateKvBucketForm({
           onChange={(e) => setBucket(e.target.value)}
           placeholder="config"
         />
+        {nameError && <span className="block text-[11px] text-danger">{nameError}</span>}
       </label>
       <div className="grid grid-cols-2 gap-3">
         <label className="block space-y-1.5">
@@ -217,16 +316,17 @@ function CreateKvBucketForm({
             placeholder="1"
             inputMode="numeric"
           />
+          {historyError && <span className="block text-[11px] text-danger">{historyError}</span>}
         </label>
         <label className="block space-y-1.5">
-          <span className="text-[11px] text-muted">TTL (s)</span>
+          <span className="text-[11px] text-muted">TTL</span>
           <input
             className="field tabular-nums"
-            value={ttlSec}
-            onChange={(e) => setTtlSec(e.target.value)}
-            placeholder="∞"
-            inputMode="numeric"
+            value={ttl}
+            onChange={(e) => setTtl(e.target.value)}
+            placeholder="∞ or 1h"
           />
+          {ttlError && <span className="block text-[11px] text-danger">{ttlError}</span>}
         </label>
       </div>
       <label className="block space-y-1.5">
@@ -258,11 +358,14 @@ function KeyDetail({
   connId,
   bucket,
   keyName,
+  history,
   onDeleted,
 }: {
   connId: string;
   bucket: string;
   keyName: string;
+  /** Revisions the bucket keeps per key. */
+  history?: number;
   onDeleted: () => void;
 }): JSX.Element {
   const qc = useQueryClient();
@@ -280,17 +383,40 @@ function KeyDetail({
   // True when the stored value isn't UTF-8: we then edit/save base64 verbatim.
   const [binary, setBinary] = useState(false);
 
-  // Reseed the editor whenever a fresh entry arrives (new key / revision).
+  const [showHistory, setShowHistory] = useState(false);
+  // The stored revision the editor was last filled from, and the live draft.
+  const loaded = useRef<{ revision: number; text: string } | null>(null);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  /** A newer revision that arrived while there were unsaved edits. */
+  const [newer, setNewer] = useState<number | null>(null);
+
+  const load = useCallback((next: KvEntryDto | null): void => {
+    const text = next ? base64ToUtf8(next.valueBase64) : "";
+    const value = text ?? next?.valueBase64 ?? "";
+    loaded.current = next ? { revision: next.revision, text: value } : null;
+    setNewer(null);
+    setBinary(text === null);
+    setDraft(value);
+  }, []);
+
+  // Fill the editor when a fresh entry arrives, unless that would throw away
+  // what's being typed (a watch or another client can change the key any time).
   useEffect(() => {
-    if (!dto) {
-      setDraft("");
-      setBinary(false);
+    const was = loaded.current;
+    const value = dto ? (base64ToUtf8(dto.valueBase64) ?? dto.valueBase64) : "";
+    const edited = was !== null && draftRef.current !== was.text && draftRef.current !== value;
+    if (dto && edited) {
+      if (dto.revision !== was.revision) setNewer(dto.revision);
       return;
     }
-    const text = base64ToUtf8(dto.valueBase64);
-    setBinary(text === null);
-    setDraft(text ?? dto.valueBase64);
-  }, [dto]);
+    load(dto);
+  }, [dto, load]);
+
+  const invalidate = (): void => {
+    void qc.invalidateQueries({ queryKey: entryKey(connId, bucket, keyName) });
+    void qc.invalidateQueries({ queryKey: historyKey(connId, bucket, keyName) });
+  };
 
   const save = useMutation({
     mutationFn: () =>
@@ -300,7 +426,7 @@ function KeyDetail({
         key: keyName,
         valueBase64: binary ? draft.trim() : utf8ToBase64(draft),
       }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: entryKey(connId, bucket, keyName) }),
+    onSuccess: invalidate,
   });
 
   const remove = useMutation({
@@ -347,6 +473,12 @@ function KeyDetail({
       </div>
 
       {entry.isError && <p className="text-xs text-danger">{errorMessage(entry.error)}</p>}
+      {newer !== null && (
+        <p role="status" className="rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-[11px] text-content">
+          <span className="font-medium">This key changed (now rev {newer}).</span> Your edit is kept: Save overwrites the newer
+          value, Reload discards your edit.
+        </p>
+      )}
 
       <textarea
         className="field-mono min-h-[160px]"
@@ -377,15 +509,40 @@ function KeyDetail({
           variant="outline"
           icon="replay"
           iconClassName={entry.isFetching ? "animate-spin" : undefined}
-          onClick={() => void entry.refetch()}
+          onClick={() => void entry.refetch().then((r) => load(r.data?.entry ?? null))}
           disabled={entry.isFetching || !!readBlocked}
           title={readBlocked}
         >
           {entry.isFetching ? "Reloading…" : "Reload"}
         </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          icon="clock"
+          className="ml-auto"
+          aria-expanded={showHistory}
+          onClick={() => setShowHistory((h) => !h)}
+          disabled={!!readBlocked}
+          title={readBlocked}
+        >
+          {showHistory ? "Hide history" : "History"}
+        </Button>
       </div>
       {save.isError && <p className="text-xs text-danger">{errorMessage(save.error)}</p>}
       {remove.isError && <p className="text-xs text-danger">{errorMessage(remove.error)}</p>}
+      {showHistory && !readBlocked && (
+        <KvKeyHistory
+          connId={connId}
+          bucket={bucket}
+          keyName={keyName}
+          keeps={history}
+          onRestored={() => {
+            // Show the restored value, replacing any unsaved edit.
+            loaded.current = null;
+            invalidate();
+          }}
+        />
+      )}
     </Panel>
   );
 }
@@ -421,7 +578,11 @@ function NewKeyForm({
     },
   });
 
-  const canSubmit = key.trim() !== "" && !create.isPending;
+  const keyError =
+    key.trim() !== "" && !validKey(key.trim())
+      ? "Letters, digits and - _ = / . only, with no dot at either end."
+      : null;
+  const canSubmit = key.trim() !== "" && !keyError && !create.isPending;
 
   return (
     <Panel className="h-fit space-y-3 p-4">
@@ -434,6 +595,7 @@ function NewKeyForm({
           onChange={(e) => setKey(e.target.value)}
           placeholder="config.timeout"
         />
+        {keyError && <span className="block text-[11px] text-danger">{keyError}</span>}
       </label>
       <label className="block space-y-1.5">
         <span className="text-[11px] text-muted">Value (UTF-8)</span>

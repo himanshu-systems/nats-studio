@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { ipc, PayloadEncoding, type MessageView, type SubStreamEvent } from "@bindings";
+import { keepNewest, useCoalesced } from "../../lib/messageBuffer";
 import { useUiStore } from "../../lib/uiStore";
 import { useAccess } from "../../lib/access";
 import { RequireConnection } from "../../components/RequireConnection";
@@ -9,7 +10,10 @@ import { Button, Badge, Panel, SectionLabel, cx } from "../../components/ui";
 import { Icon } from "../../components/Icon";
 import { ErrorNote } from "../../components/ErrorNote";
 import { SubjectInput } from "../../components/SubjectInput";
-import { loadRecentSubjects, rememberSubject } from "../../lib/subjectSuggest";
+import { rememberSubject } from "../../lib/subjectSuggest";
+import { RecentInput } from "../../components/RecentInput";
+import { subjectError } from "../../lib/subjectMatch";
+import { remember } from "../../lib/recents";
 import {
   errorMessage,
   exportMessages,
@@ -23,6 +27,8 @@ import {
 } from "./message";
 
 const MAX_MESSAGES = 1000;
+/** Payload kept at most: a thousand big messages would take the window down. */
+const MAX_BYTES = 32 * 1024 * 1024;
 
 interface ActiveSub {
   /** Server-side subscription id (for unsubscribe). */
@@ -46,7 +52,6 @@ function LiveTail({ connId }: { connId: string }): JSX.Element {
   const { writeBlocked } = useAccess(connId);
   const [subject, setSubject] = useState("demo.>");
   const [queueGroup, setQueueGroup] = useState("");
-  const [recent, setRecent] = useState<string[]>(() => loadRecentSubjects());
   const [subs, setSubs] = useState<ActiveSub[]>([]);
   const [messages, setMessages] = useState<Tagged[]>([]);
   const [selected, setSelected] = useState<MessageView | null>(null);
@@ -71,6 +76,8 @@ function LiveTail({ connId }: { connId: string }): JSX.Element {
   }, [tailSubject, tailQueueGroup, clearTailSubject]);
 
   const groupBlocked = !!writeBlocked && queueGroup.trim() !== "";
+  // The server takes "a.>.b" without complaint, and then nothing ever matches it.
+  const problem = subject.trim() === "" ? null : subjectError(subject.trim());
 
   const pausedRef = useRef(false);
   pausedRef.current = paused;
@@ -94,12 +101,24 @@ function LiveTail({ connId }: { connId: string }): JSX.Element {
     [],
   );
 
+  const [skipped, setSkipped] = useState(0);
+  // Arrivals are collected and shown together, a few times a second.
+  const arrived = useRef<{ cid: string; view: MessageView }[]>([]);
+  const show = useCoalesced(() => {
+    const batch = arrived.current.splice(0).reverse();
+    setMessages((prev) => keepNewest([...batch, ...prev], (m) => m.view.size, MAX_MESSAGES, MAX_BYTES));
+  }, 100);
+
   const makeOnEvent =
     (cid: string) =>
     (event: SubStreamEvent): void => {
       if (event.kind === "message") {
         if (pausedRef.current) return;
-        setMessages((prev) => [{ cid, view: event.data }, ...prev].slice(0, MAX_MESSAGES));
+        arrived.current.push({ cid, view: event.data });
+        if (arrived.current.length > MAX_MESSAGES * 2) arrived.current.splice(0, MAX_MESSAGES);
+        show();
+      } else if (event.kind === "skipped") {
+        if (!pausedRef.current) setSkipped((n) => n + event.data);
       } else if (event.kind === "error") {
         setError(`${event.data.code}: ${event.data.message}`);
       }
@@ -107,7 +126,7 @@ function LiveTail({ connId }: { connId: string }): JSX.Element {
 
   const startSub = async (): Promise<void> => {
     const subj = subject.trim();
-    if (subj === "") return;
+    if (subj === "" || subjectError(subj) !== null) return;
     setError(null);
     setStarting(true);
     const cid = crypto.randomUUID();
@@ -117,7 +136,8 @@ function LiveTail({ connId }: { connId: string }): JSX.Element {
         makeOnEvent(cid),
       );
       setSubs((prev) => [...prev, { id: handle.subscriptionId, cid, subject: subj }]);
-      setRecent(rememberSubject(subj));
+      rememberSubject(subj);
+      remember("queueGroup", queueGroup);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -145,20 +165,22 @@ function LiveTail({ connId }: { connId: string }): JSX.Element {
             connId={connId}
             value={subject}
             onChange={setSubject}
-            recent={recent}
             placeholder="events.>"
             aria-label="Subject to subscribe to"
           />
-          <input
-            className="field max-w-[160px]"
+          <RecentInput
+            kind="queueGroup"
+            aria-label="Queue group"
+            className="max-w-[160px]"
             value={queueGroup}
-            onChange={(e) => setQueueGroup(e.target.value)}
+            onChange={setQueueGroup}
             placeholder="queue group (opt.)"
           />
-          <Button type="submit" icon="signal" disabled={starting || subject.trim() === "" || groupBlocked}>
+          <Button type="submit" icon="signal" disabled={starting || subject.trim() === "" || problem !== null || groupBlocked}>
             {starting ? "…" : "Subscribe"}
           </Button>
         </div>
+        {problem && <p className="text-xs text-danger">{problem}</p>}
         {groupBlocked && (
           <p className="text-xs text-muted">
             Joining a queue group takes messages away from its other members, which a read-only connection may not do.
@@ -190,6 +212,11 @@ function LiveTail({ connId }: { connId: string }): JSX.Element {
         <div className="flex items-center gap-2">
           <SectionLabel>{filter === null ? "Live messages" : `Filtered: ${subs.find((s) => s.cid === filter)?.subject ?? ""}`}</SectionLabel>
           <Badge tone={paused ? "warning" : "positive"}>{shown.length}</Badge>
+          {skipped > 0 && (
+            <span className="text-[11px] text-warning" title="They arrived faster than the window could take them.">
+              {skipped.toLocaleString()} not shown
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-1">
           <FlashBadge message={downloaded} />
@@ -219,7 +246,9 @@ function LiveTail({ connId }: { connId: string }): JSX.Element {
             variant="ghost"
             icon="trash"
             onClick={() => {
+              arrived.current = [];
               setMessages([]);
+              setSkipped(0);
               setSelected(null);
             }}
             disabled={messages.length === 0}
@@ -238,8 +267,9 @@ function LiveTail({ connId }: { connId: string }): JSX.Element {
                 : "No messages for this subscription yet."}
             </li>
           )}
-          {shown.map((m, i) => (
-            <li key={`${m.cid}-${m.view.seq}-${m.view.ts}-${i}`}>
+          {shown.map((m) => (
+            // Not keyed by position: that shifts with every arrival and would redraw every row.
+            <li key={`${m.cid}-${m.view.seq}`}>
               <button
                 type="button"
                 onClick={() => setSelected(m.view)}

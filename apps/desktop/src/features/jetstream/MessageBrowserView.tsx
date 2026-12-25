@@ -2,6 +2,8 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ipc, StreamRetention } from "@bindings";
 import type { MessageView, StoredMessageDto, StreamInfoDto } from "@bindings";
+import { useListChoice } from "../../lib/useListChoice";
+import { useInFront } from "../../lib/inFront";
 import { LIST_REFETCH_MS } from "../../lib/liveEvents";
 import { useJsTarget } from "../../lib/uiStore";
 import { useAccess } from "../../lib/access";
@@ -12,6 +14,7 @@ import { Select } from "../../components/Select";
 import { ErrorNote } from "../../components/ErrorNote";
 import { useConfirm } from "../../components/ConfirmDialog";
 import { PayloadView, exportMessages, FlashBadge, fmtBytes, useFlash } from "../messaging/message";
+import { useTimeFormat } from "../../lib/time";
 
 const PAGE = 50;
 
@@ -54,15 +57,18 @@ export function MessageBrowserView(): JSX.Element {
 }
 
 function Browser({ connId }: { connId: string }): JSX.Element {
+  const times = useTimeFormat();
+  const inFront = useInFront();
   const streams = useQuery({
     queryKey: streamsKey(connId),
     queryFn: () => ipc.jetstream.listStreams({ connectionId: connId }),
     refetchInterval: LIST_REFETCH_MS,
+    enabled: inFront,
   });
   const streamNames = (streams.data?.streams ?? []).map((s) => s.config.name);
 
-  const [pickedStream, setPickedStream] = useState<string | null>(null);
-  const stream = pickedStream ?? streamNames[0] ?? null;
+  const streamChoice = useListChoice(streamNames, streams.dataUpdatedAt, () => resetTo(1), "stream");
+  const stream = streamChoice.chosen;
 
   const streamInfo = streams.data?.streams.find((s) => s.config.name === stream);
   const [startSeq, setStartSeq] = useState(1);
@@ -96,7 +102,7 @@ function Browser({ connId }: { connId: string }): JSX.Element {
   };
   // "Browse messages" from the Streams view.
   useJsTarget("browser", (t) => {
-    setPickedStream(t.stream);
+    streamChoice.pick(t.stream);
     resetTo(1);
   });
 
@@ -114,12 +120,18 @@ function Browser({ connId }: { connId: string }): JSX.Element {
           Messages{stream ? ` — ${stream}` : ""}
           {stream && lastSeq > 0 ? ` (seq ${firstSeq}–${lastSeq})` : ""}
         </SectionLabel>
+        {streamChoice.gone !== null && (
+          <span role="status" className="text-xs text-warning">
+            Stream “{streamChoice.gone}” no longer exists.
+          </span>
+        )}
         <div className="flex items-center gap-2">
           <Select
             className="max-w-[220px]"
+            recentKind="stream"
             value={stream ?? ""}
             onChange={(v) => {
-              setPickedStream(v);
+              streamChoice.pick(v);
               resetTo(1);
             }}
             options={streamNames.map((n) => ({ value: n, label: n }))}
@@ -134,7 +146,7 @@ function Browser({ connId }: { connId: string }): JSX.Element {
             onClick={refetchAll}
             disabled={isRefreshing}
           >
-            {isRefreshing ? "Refreshing…" : "Refresh"}
+            Refresh
           </Button>
           <Button
             size="sm"
@@ -219,7 +231,7 @@ function Browser({ connId }: { connId: string }): JSX.Element {
                       </span>
                       <span className="shrink-0 tabular-nums text-faint">{fmtBytes(m.size)}</span>
                       <span className="hidden shrink-0 text-faint sm:inline">
-                        {new Date(m.timeRfc3339).toLocaleTimeString()}
+                        {times.clock(m.timeRfc3339)}
                       </span>
                     </button>
                   </li>
@@ -305,6 +317,7 @@ function MessageDetail({
   msg: StoredMessageDto;
   onDeleted: () => void;
 }): JSX.Element {
+  const times = useTimeFormat();
   const qc = useQueryClient();
   const confirm = useConfirm();
   const { writeBlocked } = useAccess(connId);
@@ -353,7 +366,7 @@ function MessageDetail({
 
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted">
         <span className="tabular-nums">{fmtBytes(msg.size)}</span>
-        <span>{new Date(msg.timeRfc3339).toLocaleString()}</span>
+        <span>{times.dateTime(msg.timeRfc3339)}</span>
       </div>
 
       <PayloadView view={toView(msg)} />

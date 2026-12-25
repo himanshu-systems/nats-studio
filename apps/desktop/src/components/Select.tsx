@@ -1,5 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { remember, useRecent, type RecentKind } from "../lib/recents";
+import { useEscape } from "../lib/useEscape";
 import { Icon } from "./Icon";
 import { cx } from "./ui";
 
@@ -22,7 +24,8 @@ export interface Option {
 /**
  * Searchable dropdown (combobox): a styled trigger that opens a popover with a
  * search box and a filtered, scrollable option list. Drop-in replacement for a
- * native <select> — controlled via `value`/`onChange`.
+ * native <select> — controlled via `value`/`onChange`. With a `recentKind`, the
+ * ones picked lately are listed first.
  */
 export function Select({
   value,
@@ -32,6 +35,7 @@ export function Select({
   disabled,
   className,
   searchable = true,
+  recentKind,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -40,6 +44,7 @@ export function Select({
   disabled?: boolean;
   className?: string;
   searchable?: boolean;
+  recentKind?: RecentKind;
 }): JSX.Element {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
@@ -97,34 +102,48 @@ export function Select({
     [options, needle],
   );
 
+  // Only in a list long enough for it to help, and not while searching.
+  const recent = useRecent(recentKind);
+  const used =
+    needle === "" && options.length > 5
+      ? recent.flatMap((v) => options.filter((o) => o.value === v)).slice(0, 3)
+      : [];
+  const shown = used.length > 0 ? [...used, ...filtered.filter((o) => !used.includes(o))] : filtered;
+
   useLayoutEffect(() => {
     if (open) {
       setQ("");
       setActive(0);
     }
   }, [open]);
+  // The popover mounts a render after `open`, once it has a position.
+  const placed = open && pos !== null;
   useEffect(() => {
-    if (open && searchable) searchRef.current?.focus();
-  }, [open, searchable]);
+    if (placed && searchable) searchRef.current?.focus();
+  }, [placed, searchable]);
+  useEscape(open, () => {
+    setOpen(false);
+    btnRef.current?.focus();
+  });
 
   const commit = (v: string): void => {
+    if (recentKind) remember(recentKind, v);
     onChange(v);
     setOpen(false);
   };
 
   const onKeyDown = (e: React.KeyboardEvent): void => {
-    if (e.key === "Escape") {
-      setOpen(false);
-    } else if (e.key === "ArrowDown") {
+    if (e.key === "ArrowDown") {
       e.preventDefault();
-      setActive((a) => Math.min(a + 1, filtered.length - 1));
+      setActive((a) => Math.min(a + 1, shown.length - 1));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       setActive((a) => Math.max(a - 1, 0));
     } else if (e.key === "Enter") {
       e.preventDefault();
-      const opt = filtered[active];
+      const opt = shown[active];
       if (opt) commit(opt.value);
+      btnRef.current?.focus();
     }
   };
 
@@ -135,6 +154,8 @@ export function Select({
         type="button"
         disabled={disabled}
         onClick={() => setOpen((o) => !o)}
+        // Without a search box to take focus, the open list is driven from here.
+        onKeyDown={open ? onKeyDown : undefined}
         className={cx(
           "flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 text-sm text-content outline-none transition-colors hover:bg-surface-2 focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/25 disabled:cursor-not-allowed disabled:opacity-50",
           open && "border-accent ring-2 ring-accent/25",
@@ -185,24 +206,30 @@ export function Select({
               {filtered.length === 0 ? (
                 <div className="px-2.5 py-3 text-center text-xs text-muted">No matches</div>
               ) : (
-                filtered.map((o, i) => (
-                  <button
-                    key={o.value}
-                    type="button"
-                    onMouseEnter={() => setActive(i)}
-                    onClick={() => commit(o.value)}
-                    className={cx(
-                      "flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors",
-                      i === active ? "bg-surface-2" : "",
-                      o.value === value ? "text-accent" : "text-content",
+                shown.map((o, i) => (
+                  <Fragment key={o.value}>
+                    {used.length > 0 && (i === 0 || i === used.length) && (
+                      <div role="presentation" className="px-2.5 pb-1 pt-2 text-[10px] uppercase tracking-wide text-faint">
+                        {i === 0 ? "Recently used" : "All"}
+                      </div>
                     )}
-                  >
-                    <span className="min-w-0 flex-1 break-words">
-                      {o.label}
-                      {o.hint && <span className="ml-2 text-xs text-muted">{o.hint}</span>}
-                    </span>
-                    {o.value === value && <Icon name="check" size={15} className="shrink-0 text-accent" />}
-                  </button>
+                    <button
+                      type="button"
+                      onMouseEnter={() => setActive(i)}
+                      onClick={() => commit(o.value)}
+                      className={cx(
+                        "flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors",
+                        i === active ? "bg-surface-2" : "",
+                        o.value === value ? "text-accent" : "text-content",
+                      )}
+                    >
+                      <span className="min-w-0 flex-1 break-words">
+                        {o.label}
+                        {o.hint && <span className="ml-2 text-xs text-muted">{o.hint}</span>}
+                      </span>
+                      {o.value === value && <Icon name="check" size={15} className="shrink-0 text-accent" />}
+                    </button>
+                  </Fragment>
                 ))
               )}
             </div>

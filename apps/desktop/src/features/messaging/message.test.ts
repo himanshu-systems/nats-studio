@@ -15,6 +15,8 @@ import {
   hexdump,
   parseHeaders,
   toCsv,
+  packingOf,
+  unpack,
   toJson,
 } from "./message";
 
@@ -258,6 +260,30 @@ describe("decodeMsgpack / encodeMsgpack round trip", () => {
   });
 });
 
+describe("encoding large integers", () => {
+  it.each([
+    ["a negative below the 32-bit range", -3_000_000_000],
+    ["a positive above it", 5_000_000_000],
+    ["the lowest 32-bit int", -(2 ** 31)],
+    ["just under it", -(2 ** 31) - 1],
+  ])("keeps %s an integer in MessagePack", (_label, value) => {
+    const bytes = encodeMsgpack(value);
+    expect(bytes[0]).not.toBe(0xcb); // not a float
+    expect(decodeMsgpack(bytes)).toBe(value);
+  });
+
+  it("writes 64-bit integers exactly in both formats", () => {
+    const id = 1234567890123456789n;
+    expect(decodeMsgpack(encodeMsgpack({ id, low: -id }))).toEqual({ id: "1234567890123456789", low: "-1234567890123456789" });
+    expect(decodeProto(encodeProtoWire({ 1: id }))).toBe("1: varint  1234567890123456789");
+  });
+
+  it("refuses what doesn't fit in 64 bits", () => {
+    expect(() => encodeMsgpack(1n << 64n)).toThrow(/64 bits/);
+    expect(() => encodeProtoWire({ 1: -(1n << 64n) })).toThrow(/64 bits/);
+  });
+});
+
 describe("toCsv / toJson", () => {
   it("emits a header row plus one row per message", () => {
     const csv = toCsv([mkView({ seq: 1, subject: "a" }), mkView({ seq: 2, subject: "b" })]);
@@ -269,7 +295,7 @@ describe("toCsv / toJson", () => {
   });
 
   it("quotes CSV fields containing commas, quotes, or newlines per RFC 4180", () => {
-    const csv = toCsv([mkView({ preview: 'has,comma and "quote"\nand newline' })]);
+    const csv = toCsv([mkView({ payloadBase64: btoa('has,comma and "quote"\nand newline') })]);
     expect(csv).toContain('"has,comma and ""quote""\nand newline"');
   });
 
@@ -294,5 +320,52 @@ describe("explainError on the app's own refusal (ADR-0020)", () => {
     const e = explainError(new NatsStudioError({ code: "PERMISSION_DENIED", message, retriable: false, causes: [] } as never));
     expect(e.summary).toBe("This connection is read-only (set on its profile), so NATS Studio won't publish.");
     expect(e.hint).toMatch(/before it reached the server/);
+  });
+});
+
+describe("exporting and unpacking", () => {
+  const bytes = (b64: string): string => new TextDecoder().decode(b64ToBytes(b64));
+
+  it("exports the payload as sent, not the re-written preview", () => {
+    const sent = '{"zeta":1,"id":9007199254740993,"price":1.50,"alpha":2}';
+    const view = mkView({ format: "json", payloadBase64: btoa(sent), preview: '{\n  "alpha": 2\n}' });
+    const parsed = JSON.parse(toJson([view])) as Array<{ payload: string }>;
+    expect(parsed[0]!.payload).toBe(sent);
+    expect(bytes(view.payloadBase64)).toBe(sent);
+  });
+
+  const pack = async (text: string, format: "gzip" | "deflate"): Promise<Uint8Array> => {
+    const stream = new CompressionStream(format);
+    const writer = stream.writable.getWriter();
+    void writer.write(new TextEncoder().encode(text));
+    void writer.close();
+    const reader = stream.readable.getReader();
+    const out: number[] = [];
+    for (let next = await reader.read(); !next.done; next = await reader.read()) out.push(...next.value);
+    return new Uint8Array(out);
+  };
+
+  it("recognises and unpacks gzip and zlib", async () => {
+    for (const format of ["gzip", "deflate"] as const) {
+      const packed = await pack('{"order":"A-1001"}', format);
+      expect(packingOf(packed)).toBe(format);
+      const out = await unpack(packed, format);
+      expect(new TextDecoder().decode(out.bytes)).toBe('{"order":"A-1001"}');
+      expect(out.cut).toBe(false);
+    }
+    expect(packingOf(new TextEncoder().encode("plain"))).toBeNull();
+  });
+
+  it("stops unpacking at the limit", async () => {
+    const out = await unpack(await pack("a".repeat(100_000), "gzip"), "gzip", 1000);
+    expect(out.bytes.length).toBe(1000);
+    expect(out.cut).toBe(true);
+  });
+
+  it("rejects bytes that only open like a compressed payload", async () => {
+    // "x^" is how a zlib stream starts, and how "x^2 + y^2" does.
+    const text = new TextEncoder().encode("x^2 + y^2");
+    expect(packingOf(text)).toBe("deflate");
+    await expect(unpack(text, "deflate")).rejects.toBeTruthy();
   });
 });

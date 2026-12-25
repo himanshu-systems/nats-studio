@@ -6,8 +6,8 @@
 use async_trait::async_trait;
 use ns_types::{
     ConsumerConfigDto, ConsumerInfoDto, ErrorCode, FetchMessagesResponse, GetMessagesResponse,
-    GetObjectResponse, JsAccountInfoDto, KvBucketDto, KvEntryDto, ObjectBucketDto, ObjectInfoDto,
-    StreamConfigDto, StreamInfoDto, SubjectCountDto,
+    GetObjectResponse, JsAccountInfoDto, KvBucketDto, KvEntryDto, KvRevisionDto, ObjectBucketDto,
+    ObjectInfoDto, StreamConfigDto, StreamInfoDto, SubjectCountDto,
 };
 
 use crate::CoreError;
@@ -25,6 +25,13 @@ pub struct PurgeSpec {
 }
 
 /// Management operations on JetStream streams, resolved from a live client.
+/// A running watch on a KV bucket. Dropping it stops the watch.
+#[async_trait]
+pub trait KvWatch: Send {
+    /// The next change; `None` once the watch has ended.
+    async fn next(&mut self) -> Option<Result<KvRevisionDto, CoreError>>;
+}
+
 #[async_trait]
 pub trait JetStreamManager: Send + Sync {
     /// The account's JetStream usage, limits and API level (`$JS.API.INFO`).
@@ -69,6 +76,14 @@ pub trait JetStreamManager: Send + Sync {
     ) -> Result<ConsumerInfoDto, CoreError>;
     /// Delete a consumer from a stream by name.
     async fn delete_consumer(&self, stream: &str, name: &str) -> Result<(), CoreError>;
+    /// Stop a consumer's delivery for `seconds`, or resume it now with `None`
+    /// (NATS 2.11+). Returns the consumer as it is afterwards.
+    async fn set_consumer_pause(
+        &self,
+        stream: &str,
+        name: &str,
+        seconds: Option<u64>,
+    ) -> Result<ConsumerInfoDto, CoreError>;
     /// Pull up to `batch` messages from a pull consumer WITHOUT acking them, so the
     /// caller can ack/nak/term each via its ACK reply subject. Errors if the named
     /// consumer is not a pull consumer.
@@ -101,6 +116,13 @@ pub trait JetStreamManager: Send + Sync {
     async fn kv_put(&self, bucket: &str, key: &str, value: Vec<u8>) -> Result<u64, CoreError>;
     /// Delete a key (writes a delete marker).
     async fn kv_delete(&self, bucket: &str, key: &str) -> Result<(), CoreError>;
+    /// The revisions the bucket still keeps for a key, newest first.
+    async fn kv_history(&self, bucket: &str, key: &str) -> Result<Vec<KvRevisionDto>, CoreError>;
+    /// Watch every key of a bucket for changes made from now on. A change
+    /// carries only the start of a large value.
+    async fn kv_watch(&self, bucket: &str) -> Result<Box<dyn KvWatch>, CoreError>;
+    /// Delete a KV bucket and everything in it.
+    async fn kv_delete_bucket(&self, bucket: &str) -> Result<(), CoreError>;
     /// Create a KV bucket. `history` `0` -> `1`; `ttl_secs` `None` -> no TTL;
     /// `storage` is `"file"` | `"memory"`.
     async fn kv_create_bucket(
@@ -122,6 +144,8 @@ pub trait JetStreamManager: Send + Sync {
     async fn get_object(&self, bucket: &str, name: &str) -> Result<GetObjectResponse, CoreError>;
     /// Delete an object from a bucket.
     async fn delete_object(&self, bucket: &str, name: &str) -> Result<(), CoreError>;
+    /// Delete an object bucket and everything in it.
+    async fn object_delete_bucket(&self, bucket: &str) -> Result<(), CoreError>;
     /// Create an Object-Store bucket. `ttl_secs` `None` -> no TTL; `storage` is
     /// `"file"` | `"memory"`.
     async fn object_create_bucket(

@@ -11,6 +11,6 @@ mod error;
 mod identity;
 mod service;
 
-pub use access::{publish_access, Access};
+pub use access::{fetch_access, publish_access, Access};
 pub use error::ConnectionError;
 pub use service::ConnectionService;

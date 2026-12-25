@@ -5,8 +5,11 @@ import { useAccess } from "../../lib/access";
 import { RequireConnection } from "../../components/RequireConnection";
 import { SplitPane } from "../../components/SplitPane";
 import { Button, Panel, SectionLabel } from "../../components/ui";
+import { NumberInput } from "../../components/NumberInput";
 import { Select } from "../../components/Select";
 import { useConfirm } from "../../components/ConfirmDialog";
+import { SubjectInput } from "../../components/SubjectInput";
+import { rememberSubject } from "../../lib/subjectSuggest";
 import { errorMessage, headersToRaw, MessageMeta, parseHeaders, PayloadView } from "./message";
 
 const SAVED_REQUESTS_KEY = ["savedRequests"] as const;
@@ -25,15 +28,19 @@ function RequestReply({ connId }: { connId: string }): JSX.Element {
   const { writeBlocked } = useAccess(connId);
 
   const request = useMutation({
-    mutationFn: () =>
-      ipc.pubsub.request({
+    mutationFn: () => {
+      rememberSubject(subject);
+      return ipc.pubsub.request({
         connectionId: connId,
         subject: subject.trim(),
         payload,
         encoding,
         headers: parseHeaders(headersRaw),
         timeoutMs,
-      }),
+      });
+    },
+    // An earlier reply left on screen would read as the answer to this request.
+    onMutate: () => setReply(null),
     onSuccess: (view) => setReply(view),
   });
 
@@ -173,10 +180,10 @@ function RequestReply({ connId }: { connId: string }): JSX.Element {
             </div>
           )}
         </div>
-        <label className="block space-y-1.5">
+        <div className="space-y-1.5">
           <SectionLabel>Subject</SectionLabel>
-          <input className="field" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="svc.echo" />
-        </label>
+          <SubjectInput connId={connId} value={subject} onChange={setSubject} placeholder="svc.echo" literal />
+        </div>
         <label className="block space-y-1.5">
           <SectionLabel>Request payload</SectionLabel>
           <textarea
@@ -200,14 +207,15 @@ function RequestReply({ connId }: { connId: string }): JSX.Element {
           </label>
           <label className="block space-y-1.5">
             <SectionLabel>Timeout (ms)</SectionLabel>
-            <input
-              type="number"
+            <NumberInput
               min={100}
               step={100}
               className="field tabular-nums"
               value={timeoutMs}
-              onChange={(e) => setTimeoutMs(Number(e.target.value) || 0)}
+              parse={(raw) => Number(raw) || 0}
+              onValue={setTimeoutMs}
             />
+            {!(timeoutMs > 0) && <span className="block text-xs text-danger">Give a time to wait, such as 2000.</span>}
           </label>
         </div>
         <label className="block space-y-1.5">
@@ -221,14 +229,14 @@ function RequestReply({ connId }: { connId: string }): JSX.Element {
           />
         </label>
         <div className="flex items-center gap-3 pt-1">
-          <Button icon="swap" iconClassName={request.isPending ? "animate-spin" : undefined} onClick={() => request.mutate()} disabled={request.isPending || subject.trim() === "" || !!writeBlocked} title={writeBlocked}>
+          <Button icon="swap" iconClassName={request.isPending ? "animate-spin" : undefined} onClick={() => request.mutate()} disabled={request.isPending || subject.trim() === "" || !(timeoutMs > 0) || !!writeBlocked} title={writeBlocked}>
             {request.isPending ? "Awaiting reply…" : "Send request"}
           </Button>
           {request.isError && <span className="text-xs text-danger">{errorMessage(request.error)}</span>}
         </div>
       </Panel>
 
-      <Panel className="flex min-h-0 flex-col p-4">
+      <Panel className="flex min-h-0 shrink-0 flex-col p-4">
         <SectionLabel>Reply</SectionLabel>
         {reply ? (
           <div className="mt-2 space-y-2">

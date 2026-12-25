@@ -12,8 +12,11 @@ import { useAccess } from "../../lib/access";
 import { RequireConnection } from "../../components/RequireConnection";
 import { Badge, Button, EmptyState, Panel, SectionLabel } from "../../components/ui";
 import { Select } from "../../components/Select";
+import { NumberInput } from "../../components/NumberInput";
 import { ErrorNote } from "../../components/ErrorNote";
 import { useConfirm } from "../../components/ConfirmDialog";
+import { RecentInput } from "../../components/RecentInput";
+import { rememberSubject } from "../../lib/subjectSuggest";
 import { errorMessage, headersToRaw, MessageMeta, parseHeaders, PayloadView, PUBLISH_CONFIRM_MS } from "./message";
 import { buildMessage, DEFAULT_DRAFT, messageValues } from "./publishDraft";
 
@@ -57,6 +60,8 @@ function SavedRequests({ connId }: { connId: string }): JSX.Element {
 
   const fire = async (r: SavedRequestDto): Promise<void> => {
     setFiringId(r.id);
+    // An earlier reply left on the card would read as the answer to this one.
+    setReplies((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => id !== r.id)));
     setFireErrors((e) => {
       if (!(r.id in e)) return e;
       const next = { ...e };
@@ -121,7 +126,7 @@ function SavedRequests({ connId }: { connId: string }): JSX.Element {
             onClick={() => void list.refetch()}
             disabled={list.isFetching}
           >
-            {list.isFetching ? "Refreshing…" : "Refresh"}
+            Refresh
           </Button>
           {!creating && (
             <Button size="sm" icon="plus" onClick={() => setCreating(true)}>
@@ -265,6 +270,7 @@ function SavedRequestForm(props: {
   const [timeoutMs, setTimeoutMs] = useState(init?.timeoutMs ?? 2000);
 
   const submit = (): void => {
+    rememberSubject(subject);
     props.onSubmit({
       name: name.trim(),
       subject: subject.trim(),
@@ -295,7 +301,7 @@ function SavedRequestForm(props: {
           ]}
         />
       </div>
-      <input className="field font-mono" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="orders.new" />
+      <RecentInput kind="subject" aria-label="Subject" value={subject} onChange={setSubject} placeholder="orders.new" />
       <textarea
         className="field-mono min-h-[120px]"
         value={payload}
@@ -313,14 +319,15 @@ function SavedRequestForm(props: {
           ]}
         />
         {mode === SavedRequestMode.Request && (
-          <input
-            type="number"
+          <NumberInput
             min={100}
             step={100}
             className="field tabular-nums"
             value={timeoutMs}
-            onChange={(e) => setTimeoutMs(Number(e.target.value) || 0)}
+            parse={(raw) => Number(raw) || 0}
+            onValue={setTimeoutMs}
             placeholder="Timeout (ms)"
+            aria-label="Timeout (ms)"
           />
         )}
       </div>
@@ -337,7 +344,7 @@ function SavedRequestForm(props: {
           type="submit"
           className="flex-1"
           icon={init ? "check" : "plus"}
-          disabled={props.pending || name.trim() === "" || subject.trim() === ""}
+          disabled={props.pending || name.trim() === "" || subject.trim() === "" || (mode === SavedRequestMode.Request && !(timeoutMs > 0))}
         >
           {props.pending ? "Saving…" : props.submitLabel}
         </Button>

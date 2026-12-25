@@ -6,6 +6,160 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Themes and appearance settings.** A new button in the top bar opens
+  Appearance: eight colour themes (Studio, Graphite, Midnight, Ocean, Forest,
+  Plum, Sand and High contrast), each in light and dark; an accent colour from
+  six presets or any colour you pick, adjusted where needed so text stays
+  readable; an interface size from 90% to 125%; and a reduce-motion switch.
+  The choice is kept on this computer.
+- **Fonts and text settings**, in Appearance. The fonts now ship with the app:
+  Inter, IBM Plex Sans or Atkinson Hyperlegible for the interface, and
+  JetBrains Mono, Fira Code, IBM Plex Mono or Source Code Pro for subjects,
+  keys and payloads, or your system's own. Set the code text size (13, 14 or
+  16 px), turn ligatures on, and wrap long payload lines.
+- Write times as local time, with milliseconds, or as ISO 8601 (UTC).
+- Reopen the last page when the app starts (off unless you turn it on). The
+  sidebar stays collapsed or open as you left it.
+- Recently used suggestions. Every subject field offers the subjects you used
+  lately, newest first (remove one with × or Shift+Delete), and the queue group
+  field does the same. Stream, bucket and consumer dropdowns list your recent
+  picks first, and pages reopen on the one you used last. Only names are
+  remembered, never message bodies or headers.
+- A filter box above the Key-Value and Object Store lists.
+- **Subject Checker.** Type a subject or a pattern and see who would get it:
+  connected subscribers with their queue groups, the streams that store it, and
+  the consumers that would deliver it. Subscribers come from the server's
+  monitoring endpoint, so only clients of the server you're connected to are
+  listed.
+- **Pause and resume consumers** (NATS 2.11+). Stop a consumer's delivery for 5
+  minutes up to 24 hours; it resumes by itself, or when you press Resume.
+- **Key-Value history.** See the stored revisions of a key and restore an
+  earlier value.
+- **Key-Value watch.** Follow changes to a bucket as they happen. The feed
+  shows the start of each value, and says how many changes it left out when a
+  bucket is busier than the window can follow.
+- **Delete a whole bucket**, in Key-Value and in Object Store.
+
+### Fixed
+
+- **Session replay keeps the recorded order.** It sent messages without waiting
+  for the one before, so a fast replay, Instant above all, could reach the server
+  out of order. Instant replay can now be paused too.
+- **Publisher sends the numbers you type.** Writing a MessagePack or Protobuf
+  body, integers past 2^53 were rounded. MessagePack also sent integers above
+  32 bits as floating point, and turned a negative such as -3000000000 into a
+  positive number.
+- **Object Store dates.** Objects uploaded by Go clients, the `nats` CLI among
+  them, showed as modified on `0001-01-01`: they are dated by the message that
+  holds their details, which the app now reads. The date also follows your time
+  format instead of being shown raw.
+- **Services works on read-only connections.** Discovery also asks for
+  `$SRV.SCHEMA`, which was treated as a change and refused, so the whole scan
+  failed with "this connection is read-only".
+- **Consumer Lab no longer treats every fetch as a harmless look.** A consumer
+  that asks for no acks, or allows one delivery, never sends a fetched message
+  again, yet the page said unacked messages come back, offered Ack, Nak and
+  Term for no-ack consumers, and let a read-only connection fetch from both.
+  The page now says what a fetch takes, read-only connections can't fetch from
+  these consumers, and Nak is off on a message's last delivery.
+- Services showed a service's versions in whatever order its instances replied.
+- Metrics kept polling the server from pages hidden in the background when more
+  than one connection was open.
+- Sessions: pressing Play after Pause sent the last message a second time, and
+  the confirm dialog counted the whole session when starting part way. Changing
+  the speed now applies while playing. Loading a file that only looks like a
+  session no longer breaks the page.
+- Publisher reported "Stored … as #0" when a stream refused a message it was
+  asked to confirm, for example because the stream was full. The message had
+  not been stored; the refusal and its reason are now shown.
+- Dead Letters' Redeliver said "redelivered" when the stream had dropped the
+  copy as a duplicate, which happens to any message published with a message ID.
+  The copy now goes without the headers that steer a publish, and the row says
+  which sequence it was stored as, or why it was refused.
+- Number boxes refilled themselves the moment they were emptied, so deleting a
+  `1` and typing `25` sent 125 messages, or fetched 100. They can now be cleared
+  and retyped.
+- Consumer Lab said a terminated message would not reach "this or any other
+  consumer". Acks are per consumer: other consumers still get it, and only a
+  work-queue stream deletes it. The dialog now says which applies.
+- Consumer Lab left earlier messages looking undecided after an ack under ack
+  policy "all", which settles them too.
+- Request–Reply and Saved Requests kept the previous reply on screen under a
+  request that had just failed, so it read as that request's answer.
+- Request–Reply accepted a timeout of 0, which failed at once.
+- Publisher: waiting for a stream on a subject no stream stores, with a
+  subscriber listening, blamed a slow stream and said the message might have
+  been stored. It now says nothing stores the subject.
+- Live Tail and the session recorder accepted a pattern such as `a.>.b`, which
+  never matches anything. They now say that `>` can only be the last word.
+- The message viewer's JSON tab rounded integers above 2^53, so a large ID could
+  be shown as a different number. Numbers now appear exactly as sent.
+- gzip and zlib messages showed only a hex dump of the compressed bytes. The
+  viewer now unpacks them.
+- The viewer stayed on the first message's tab, so the next message could read
+  "(not valid JSON)".
+- Export JSON and CSV write each payload as it was sent, not re-indented with
+  its keys re-ordered.
+- At some window sizes the Object Store list jumped each time the page refreshed
+  itself, and during an upload, so a click could land on the wrong object.
+- At the default window size an object's name was cut to a few letters and its
+  size badge broke over two lines.
+- A Key-Value or Object Store bucket TTL written as a duration, such as `1h`,
+  created a bucket with no TTL. The TTL fields now read durations as well as
+  seconds, and the bucket and key fields say what is wrong with a value instead
+  of ignoring it or blaming a dot for a space.
+- Copy on the JSON / CLI preview in the stream and consumer forms no longer
+  saves the form. It created the stream or consumer, or applied an edit that had
+  not been saved.
+- Ages read in whole seconds ("20s ago", not "20s868ms ago").
+- Connecting or reconnecting a server could leave the previous one active, so
+  the pages went on showing, and acting on, the other server.
+- The SNI name in a profile's TLS settings had no effect. It is now the name the
+  server's certificate is checked against.
+- A certificate problem was reported as an unreachable server. It is now a TLS
+  failure that says what to change.
+- A profile whose connect had failed offered to "reconnect".
+- A bucket with many thousands of keys or objects no longer stalls the window.
+  Keys and objects are listed by name instead of by last write.
+- NATS's internal subjects (`$KV.`, `$O.`) are only suggested once you type `$`.
+- **Leaving the app running could end in a frozen or blank window.**
+  - If the window's web process dies, for instance when it runs out of memory,
+    the window now reloads itself (Linux and Windows; macOS already did), back
+    on the page you were on.
+  - A very busy subject could push memory into gigabytes. The backend now
+    stops sending when the window falls behind, and the page says how many
+    messages weren't shown.
+  - Live Tail keeps at most 1,000 messages or 32 MB, and redraws a few times a
+    second instead of once per message.
+  - Session recording stops by itself at 20,000 messages or 64 MB instead of
+    growing until the window gives up.
+  - A monitoring address that stops answering is now reported as unreachable,
+    instead of the figures quietly freezing.
+- A dropped connection that reconnected had cleared the page you were on:
+  captured messages, subscriptions and half-typed input now stay.
+- An error on one page no longer blanks the whole window. Opening a consumer's
+  Config tab could do that.
+- Pages kept in the background stay with their own connection, stop asking the
+  server for data until you return, and are released when it is closed.
+- Reloading the window no longer leaves its subscriptions running.
+- In a small window some buttons, such as Send request and Create bucket, were
+  out of reach, and the Key-Value and Object Store lists were squashed.
+- A consumer with several filter subjects was shown as having none.
+- Key-Value no longer replaces an unsaved edit when the key changes underneath
+  it.
+- Long key and object lists are no longer cut off at the bottom of the window.
+- Streams, consumers and buckets are listed by name. They arrived in reverse
+  order, so pages opened on the last one.
+- A stream or bucket deleted elsewhere no longer stays on screen as if it still
+  existed: the page says so and moves to another.
+- Escape on an open drop-down or suggestion list closes just that list. It also
+  closed the form around it, losing what had been typed.
+- A drop-down's search box now has the keyboard the first time it opens, and a
+  drop-down without one answers to the arrow keys.
+- The overview says "1 JetStream API request", not "1 JetStream API requests".
+
 ## [0.5.0] - 2026-12-22
 
 ### Added

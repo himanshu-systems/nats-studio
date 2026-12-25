@@ -8,8 +8,8 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use ns_connection::ConnectionService;
 use ns_core::{
-    CancellationRegistry, Clock, ConnectionProfileRepo, NatsClientFactory, NatsClientProvider,
-    SecretStore, SystemClock,
+    BacklogRegistry, CancellationRegistry, Clock, ConnectionProfileRepo, NatsClientFactory,
+    NatsClientProvider, SecretStore, SystemClock,
 };
 use ns_event::EventBus;
 use ns_jetstream::JetStreamService;
@@ -33,6 +33,8 @@ pub struct AppState {
     pub log_store: LogStore,
     /// Cancellation tokens for active subscription streams, keyed by subscription id.
     pub subscriptions: Arc<CancellationRegistry>,
+    /// How far behind the UI is on each subscription.
+    pub backlogs: Arc<BacklogRegistry>,
     pub started_at: Instant,
 }
 
@@ -85,6 +87,7 @@ pub async fn build_state<R: Runtime>(app: &AppHandle<R>, log_store: LogStore) ->
         events,
         log_store,
         subscriptions: Arc::new(CancellationRegistry::new()),
+        backlogs: Arc::new(BacklogRegistry::new()),
         started_at: Instant::now(),
     })
 }

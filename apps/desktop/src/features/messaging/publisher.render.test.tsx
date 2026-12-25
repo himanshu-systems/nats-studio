@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
-import { BodyFormat, PayloadEncoding, SavedRequestMode, type PublishRequest } from "@bindings";
+import { BodyFormat, ErrorCode, NatsStudioError, PayloadEncoding, SavedRequestMode, type PublishRequest } from "@bindings";
 
 const api = vi.hoisted(() => ({
   publish: vi.fn(),
@@ -121,6 +121,20 @@ describe("PublisherView", () => {
     expect(await within(sentLog()).findByText(/Stored in ORDERS as #42/)).toBeInTheDocument();
     expect(api.request).toHaveBeenCalledWith(expect.objectContaining({ subject: "orders.new", timeoutMs: 2000 }));
     expect(api.publish).not.toHaveBeenCalled();
+  });
+
+  it("tells a slow stream from no stream at all when no confirmation comes", async () => {
+    api.request.mockRejectedValue(new NatsStudioError({ code: ErrorCode.RequestTimeout, message: "request timed out", causes: [], retriable: true }));
+    renderView();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Wait for a stream to store it" }));
+    fireEvent.change(subject(), { target: { value: "orders.new" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Publish/ }));
+    expect(await within(sentLog()).findByText(/No confirmation within 2 s/)).toBeInTheDocument();
+
+    fireEvent.change(subject(), { target: { value: "billing.new" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Publish/ }));
+    expect(await within(sentLog()).findByText("No stream stores this subject")).toBeInTheDocument();
+    expect(within(sentLog()).getByText(/nothing keeps it/)).toBeInTheDocument();
   });
 
   it("warns before sending to a subject this user may not publish to, and blocks wildcards", async () => {

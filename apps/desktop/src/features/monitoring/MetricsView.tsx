@@ -8,6 +8,7 @@ import { InfoTip } from "../../components/InfoTip";
 import { LineChart } from "../../components/Chart";
 import { useActiveConnection } from "../../lib/activeConnection";
 import { useMonitorUrl } from "../../lib/monitorUrl";
+import { useInFront } from "../../lib/inFront";
 import { useUiStore } from "../../lib/uiStore";
 import { useTrafficRates, HISTORY_WINDOW_MS, type TrafficRates } from "../../lib/useTrafficRates";
 import { fmtByteRate, fmtCpu, fmtInt, fmtMsgRate, fmtPerSec, parseServerTime } from "../../lib/monitorMetrics";
@@ -15,6 +16,7 @@ import { fmtBytes } from "../jetstream/jsFormat";
 import { UsageBar } from "../jetstream/jsUi";
 import { IN_COLOR, MetricLabel, MetricTile, OUT_COLOR, spaceDuration, splitUnit } from "./monitorUi";
 import { clientRates, filterClients, fmtGoDuration, PENDING_WARN_BYTES, sortClients, type ClientRate, type ClientSort } from "./clientRates";
+import { useTimeFormat } from "../../lib/time";
 
 /** Poll cadence for /varz and /connz while this view is on screen. */
 export const METRICS_POLL_MS = 1000;
@@ -28,17 +30,18 @@ type Target =
   | { kind: "ok" };
 
 export function MetricsView(): JSX.Element {
+  const times = useTimeFormat();
   const { active } = useActiveConnection();
   const info = active?.status === "connected" ? active.serverInfo : undefined;
   const { url, isCustom } = useMonitorUrl();
   const connectionId = active?.connectionId;
   const { readBlocked } = accessFor(active?.authority);
-  const currentView = useUiStore((s) => s.view);
   const editProfile = useUiStore((s) => s.editProfile);
   const [paused, setPaused] = useState(false);
 
   // Views stay mounted once visited: poll only while Metrics is on screen.
-  const isActive = currentView === "metrics";
+  // Not "is the view Metrics": that also holds for hidden pages of other connections.
+  const isActive = useInFront();
   const every = paused ? false : METRICS_POLL_MS;
 
   const varz = useQuery({
@@ -96,7 +99,7 @@ export function MetricsView(): JSX.Element {
               {v && show && <Fact label="NATS version">{v.version}</Fact>}
               {v && show && (
                 <Fact label="Up" tip="Time since the server process started (/varz uptime). Every counter on this page restarts from zero with it.">
-                  <span title={Number.isFinite(parseServerTime(v.start)) ? `since ${new Date(parseServerTime(v.start)).toLocaleString()}` : undefined}>
+                  <span title={Number.isFinite(parseServerTime(v.start)) ? `since ${times.dateTime(parseServerTime(v.start))}` : undefined}>
                     {spaceDuration(v.uptime || "—")}
                   </span>
                 </Fact>

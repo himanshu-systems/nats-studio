@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 use typeshare::typeshare;
 
-use crate::U64;
+use crate::{IpcError, U64};
 
 /// Summary of a KV bucket (a JetStream stream named `KV_<bucket>`).
 #[typeshare]
@@ -119,4 +119,76 @@ pub struct KvCreateBucketRequest {
     pub history: u8,
     pub ttl_seconds: Option<U64>,
     pub storage: String,
+}
+
+/// What a revision of a key did to it.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum KvOperation {
+    Put,
+    Delete,
+    Purge,
+}
+
+/// One stored revision of a key. `valueBase64` is empty for delete and purge.
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KvRevisionDto {
+    pub key: String,
+    pub value_base64: String,
+    pub revision: U64,
+    pub operation: KvOperation,
+    /// When the server stored it (RFC 3339).
+    pub created: String,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KvHistoryRequest {
+    pub connection_id: String,
+    pub bucket: String,
+    pub key: String,
+}
+
+/// The revisions the bucket still keeps for a key, newest first.
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KvHistoryResponse {
+    pub revisions: Vec<KvRevisionDto>,
+}
+
+/// Watch every key of a bucket. Changes from now on arrive on a Channel; cancel
+/// with `pubsub_unsubscribe`.
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KvWatchRequest {
+    pub connection_id: String,
+    pub bucket: String,
+}
+
+/// Events delivered over a bucket watch's Tauri Channel.
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "data", rename_all = "camelCase")]
+pub enum KvWatchEvent {
+    /// `valueBase64` holds only the start of a large value.
+    Change(KvRevisionDto),
+    /// This many changes were left out because the UI had fallen behind.
+    Skipped(U64),
+    Error(IpcError),
+    Ended,
+}
+
+/// Delete a whole KV or object-store bucket and everything in it.
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteBucketRequest {
+    pub connection_id: String,
+    pub bucket: String,
 }

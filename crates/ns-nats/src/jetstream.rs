@@ -20,12 +20,13 @@ use async_trait::async_trait;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
 use futures::{StreamExt as _, TryStreamExt};
-use ns_core::{CoreError, JetStreamManager, PurgeSpec};
+use ns_core::{CoreError, JetStreamManager, KvWatch, PurgeSpec};
 use ns_types::{
     ConsumerConfigDto, ConsumerInfoDto, ErrorCode, FetchMessagesResponse, FetchedMessageDto,
-    GetMessagesResponse, GetObjectResponse, JsAccountInfoDto, KvBucketDto, KvEntryDto,
-    MessageHeader, ObjectBucketDto, ObjectInfoDto, StoredMessageDto, StreamConfigDto,
-    StreamDiscard, StreamInfoDto, StreamRetention, StreamStateDto, StreamStorage, SubjectCountDto,
+    GetMessagesResponse, GetObjectResponse, JsAccountInfoDto, KvBucketDto, KvEntryDto, KvOperation,
+    KvRevisionDto, MessageHeader, ObjectBucketDto, ObjectInfoDto, StoredMessageDto,
+    StreamConfigDto, StreamDiscard, StreamInfoDto, StreamRetention, StreamStateDto, StreamStorage,
+    SubjectCountDto,
 };
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
@@ -70,6 +71,8 @@ impl JetStreamManager for AsyncJetStream {
         {
             out.push(info_to_dto(&info)?);
         }
+        // async-nats hands out each page back to front.
+        out.sort_by(|a, b| a.config.name.cmp(&b.config.name));
         Ok(out)
     }
 
@@ -203,6 +206,7 @@ impl JetStreamManager for AsyncJetStream {
         {
             out.push(consumer_to_dto(&info));
         }
+        out.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(out)
     }
 
@@ -277,6 +281,53 @@ impl JetStreamManager for AsyncJetStream {
         Ok(())
     }
 
+    async fn set_consumer_pause(
+        &self,
+        stream: &str,
+        name: &str,
+        seconds: Option<u64>,
+    ) -> Result<ConsumerInfoDto, CoreError> {
+        let stream = self
+            .ctx
+            .get_stream(stream)
+            .await
+            .map_err(|e| js_err("get stream", &e, ErrorCode::StreamNotFound))?;
+        match seconds {
+            Some(seconds) => {
+                // The server takes a point in time, so this relies on the
+                // computer's clock being roughly right.
+                let until = OffsetDateTime::now_utc() + Duration::from_secs(seconds);
+                let response = stream.pause_consumer(name, until).await.map_err(|e| {
+                    // An older server doesn't answer the request at all,
+                    // which on its own reads as a bare timeout.
+                    let mut reason = e.to_string();
+                    if !self.ctx.client().is_server_compatible(2, 11, 0) {
+                        reason.push_str(" (pausing needs NATS server 2.11 or later)");
+                    }
+                    js_err("pause consumer", &reason, ErrorCode::Internal)
+                })?;
+                if !response.paused {
+                    return Err(js_err(
+                        "pause consumer",
+                        &"the server did not pause it. Check this computer's clock",
+                        ErrorCode::InvalidArgument,
+                    ));
+                }
+            }
+            None => {
+                stream
+                    .resume_consumer(name)
+                    .await
+                    .map_err(|e| js_err("resume consumer", &e, ErrorCode::Internal))?;
+            }
+        }
+        let info = stream
+            .consumer_info(name)
+            .await
+            .map_err(|e| js_err("consumer info", &e, ErrorCode::ConsumerNotFound))?;
+        Ok(consumer_to_dto(&info))
+    }
+
     async fn fetch_messages(
         &self,
         stream: &str,
@@ -296,6 +347,8 @@ impl JetStreamManager for AsyncJetStream {
         // `expires` bounds the wait so we return promptly with whatever is
         // available (fewer than `batch`); messages are left pending / un-acked.
         let cap = (batch as usize).clamp(1, 100);
+        // A consumer that asks for no acks has nothing to answer to.
+        let acks = !matches!(consumer.cached_info().config.ack_policy, AckPolicy::None);
         let mut msgs = consumer
             .batch()
             .max_messages(cap)
@@ -307,7 +360,13 @@ impl JetStreamManager for AsyncJetStream {
         let mut stopped_reason = None;
         while let Some(item) = msgs.next().await {
             match item {
-                Ok(msg) => out.push(fetched_to_dto(&msg)),
+                Ok(msg) => {
+                    let mut dto = fetched_to_dto(&msg);
+                    if !acks {
+                        dto.ack_subject.clear();
+                    }
+                    out.push(dto);
+                }
                 // A status from the server (409 max ack pending, leadership
                 // change, ...) ends the batch: report it instead of dropping it.
                 Err(e) => {
@@ -389,6 +448,7 @@ impl JetStreamManager for AsyncJetStream {
                 out.push(bucket_to_dto(bucket, &info));
             }
         }
+        out.sort_by(|a, b| a.bucket.cmp(&b.bucket));
         Ok(out)
     }
 
@@ -398,13 +458,15 @@ impl JetStreamManager for AsyncJetStream {
             .get_key_value(bucket)
             .await
             .map_err(|e| js_err("open bucket", &e, ErrorCode::StreamNotFound))?;
-        let keys = store
+        let mut keys = store
             .keys()
             .await
             .map_err(|e| js_err("list keys", &e, ErrorCode::Internal))?
             .try_collect::<Vec<String>>()
             .await
             .map_err(|e| js_err("list keys", &e, ErrorCode::Internal))?;
+        // The server's order is by last write: a list of them would reshuffle.
+        keys.sort_unstable();
         Ok(keys)
     }
 
@@ -444,6 +506,50 @@ impl JetStreamManager for AsyncJetStream {
             .delete(key)
             .await
             .map_err(|e| js_err("kv delete", &e, ErrorCode::Internal))?;
+        Ok(())
+    }
+
+    async fn kv_history(&self, bucket: &str, key: &str) -> Result<Vec<KvRevisionDto>, CoreError> {
+        let store = self
+            .ctx
+            .get_key_value(bucket)
+            .await
+            .map_err(|e| js_err("open bucket", &e, ErrorCode::StreamNotFound))?;
+        let entries: Vec<kv::Entry> = store
+            .history(key)
+            .await
+            .map_err(|e| js_err("kv history", &e, ErrorCode::Internal))?
+            .try_collect()
+            .await
+            .map_err(|e| js_err("kv history", &e, ErrorCode::Internal))?;
+        // The server sends oldest first.
+        Ok(entries
+            .iter()
+            .rev()
+            .map(|e| revision_to_dto(e, usize::MAX))
+            .collect())
+    }
+
+    async fn kv_watch(&self, bucket: &str) -> Result<Box<dyn KvWatch>, CoreError> {
+        let store = self
+            .ctx
+            .get_key_value(bucket)
+            .await
+            .map_err(|e| js_err("open bucket", &e, ErrorCode::StreamNotFound))?;
+        let watch = store
+            .watch_all()
+            .await
+            .map_err(|e| js_err("kv watch", &e, ErrorCode::Internal))?;
+        Ok(Box::new(AsyncKvWatch {
+            inner: Box::pin(watch),
+        }))
+    }
+
+    async fn kv_delete_bucket(&self, bucket: &str) -> Result<(), CoreError> {
+        self.ctx
+            .delete_key_value(bucket)
+            .await
+            .map_err(|e| js_err("delete bucket", &e, ErrorCode::Internal))?;
         Ok(())
     }
 
@@ -489,27 +595,57 @@ impl JetStreamManager for AsyncJetStream {
                 });
             }
         }
+        out.sort_by(|a, b| a.bucket.cmp(&b.bucket));
         Ok(out)
     }
 
     async fn list_objects(&self, bucket: &str) -> Result<Vec<ObjectInfoDto>, CoreError> {
-        let store = self
+        // Not the client's `list()`: it drops each entry's message time, which
+        // is the only date Go clients (the `nats` CLI among them) record.
+        let stream = self
             .ctx
-            .get_object_store(bucket)
+            .get_stream(format!("OBJ_{bucket}"))
             .await
             .map_err(|e| js_err("open object bucket", &e, ErrorCode::StreamNotFound))?;
-        let mut list = store
-            .list()
+        let consumer = stream
+            .create_consumer(consumer::push::OrderedConfig {
+                deliver_subject: self.ctx.client().new_inbox(),
+                filter_subject: format!("$O.{bucket}.M.>"),
+                ..Default::default()
+            })
             .await
             .map_err(|e| js_err("list objects", &e, ErrorCode::Internal))?;
         let mut out = Vec::new();
-        while let Some(info) = list
-            .try_next()
-            .await
-            .map_err(|e| js_err("list objects", &e, ErrorCode::Internal))?
-        {
-            out.push(object_to_dto(&info));
+        if consumer.cached_info().num_pending > 0 {
+            let mut entries = consumer
+                .messages()
+                .await
+                .map_err(|e| js_err("list objects", &e, ErrorCode::Internal))?;
+            while let Some(message) = entries
+                .try_next()
+                .await
+                .map_err(|e| js_err("list objects", &e, ErrorCode::Internal))?
+            {
+                let meta = message.info().map_err(|e| {
+                    CoreError::coded(ErrorCode::Internal, format!("list objects: {e}"), false)
+                })?;
+                let mut info: ObjectInfo =
+                    serde_json::from_slice(&message.payload).map_err(|e| {
+                        CoreError::coded(ErrorCode::Internal, format!("list objects: {e}"), false)
+                    })?;
+                if !info.deleted {
+                    // Year 1 is Go's zero time, not a date.
+                    if info.modified.is_none_or(|t| t.year() <= 1) {
+                        info.modified = Some(meta.published);
+                    }
+                    out.push(object_to_dto(&info));
+                }
+                if meta.pending == 0 {
+                    break;
+                }
+            }
         }
+        out.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(out)
     }
 
@@ -558,6 +694,14 @@ impl JetStreamManager for AsyncJetStream {
             .delete(name)
             .await
             .map_err(|e| js_err("delete object", &e, ErrorCode::Internal))?;
+        Ok(())
+    }
+
+    async fn object_delete_bucket(&self, bucket: &str) -> Result<(), CoreError> {
+        self.ctx
+            .delete_object_store(bucket)
+            .await
+            .map_err(|e| js_err("delete object bucket", &e, ErrorCode::Internal))?;
         Ok(())
     }
 
@@ -814,6 +958,54 @@ fn fetched_to_dto(msg: &jetstream::Message) -> FetchedMessageDto {
     }
 }
 
+/// Adapts `kv::Watch` to the `ns_core::KvWatch` port.
+struct AsyncKvWatch {
+    inner: Pin<Box<kv::Watch>>,
+}
+
+#[async_trait]
+impl KvWatch for AsyncKvWatch {
+    async fn next(&mut self) -> Option<Result<KvRevisionDto, CoreError>> {
+        let entry = self.inner.next().await?;
+        Some(match entry {
+            Ok(e) => Ok(revision_to_dto(&e, WATCH_VALUE_BYTES)),
+            Err(e) => Err(js_err("kv watch", &e, ErrorCode::Internal)),
+        })
+    }
+}
+
+/// How much of a value a watch reports: enough for a feed to show, so a busy
+/// bucket of large values doesn't flood the window.
+const WATCH_VALUE_BYTES: usize = 4096;
+
+/// The first `max` bytes at most, cut between characters when it is text.
+fn head(value: &[u8], max: usize) -> &[u8] {
+    if value.len() <= max {
+        return value;
+    }
+    let cut = &value[..max];
+    match std::str::from_utf8(cut) {
+        // Only the last character was cut through.
+        Err(e) if e.error_len().is_none() => &cut[..e.valid_up_to()],
+        _ => cut,
+    }
+}
+
+fn revision_to_dto(entry: &kv::Entry, max_value: usize) -> KvRevisionDto {
+    let (operation, value): (KvOperation, &[u8]) = match entry.operation {
+        Operation::Put => (KvOperation::Put, head(&entry.value, max_value)),
+        Operation::Delete => (KvOperation::Delete, &[]),
+        Operation::Purge => (KvOperation::Purge, &[]),
+    };
+    KvRevisionDto {
+        key: entry.key.clone(),
+        value_base64: BASE64.encode(value),
+        revision: entry.revision,
+        operation,
+        created: entry.created.format(&Rfc3339).unwrap_or_default(),
+    }
+}
+
 fn consumer_to_dto(info: &consumer::Info) -> ConsumerInfoDto {
     let filter = info.config.filter_subject.trim();
     ConsumerInfoDto {
@@ -825,6 +1017,19 @@ fn consumer_to_dto(info: &consumer::Info) -> ConsumerInfoDto {
         deliver_policy: deliver_policy_str(&info.config.deliver_policy).to_owned(),
         ack_policy: ack_policy_str(&info.config.ack_policy).to_owned(),
         filter_subject: (!filter.is_empty()).then(|| filter.to_owned()),
+        filter_subjects: if info.config.filter_subjects.is_empty() {
+            (!filter.is_empty())
+                .then(|| filter.to_owned())
+                .into_iter()
+                .collect()
+        } else {
+            info.config.filter_subjects.clone()
+        },
+        paused: info.paused,
+        pause_remaining_seconds: info
+            .pause_remaining
+            .filter(|_| info.paused)
+            .map(|left| left.as_secs()),
         num_pending: info.num_pending,
         num_ack_pending: info.num_ack_pending as u64,
         num_redelivered: info.num_redelivered as u64,
@@ -1164,6 +1369,18 @@ mod tests {
     }
 
     #[test]
+    fn a_watched_value_is_cut_between_characters() {
+        assert_eq!(head(b"short", 8), b"short");
+        assert_eq!(head(b"0123456789", 4), b"0123");
+        // "é" is two bytes: cutting through it must not turn text into "binary".
+        assert_eq!(head("abcé".as_bytes(), 4), b"abc");
+        assert_eq!(
+            head(&[0xff, 0x00, 0xff, 0x00, 0xff], 4),
+            &[0xff, 0x00, 0xff, 0x00]
+        );
+    }
+
+    #[test]
     fn account_info_maps_usage_limits_and_api_level() {
         // Shape of a 2.12 `$JS.API.INFO` reply.
         let a = account(
@@ -1419,6 +1636,57 @@ mod tests {
         assert_eq!(capped.len(), 2);
         assert!(truncated);
         raw.delete_stream(&name).await.expect("cleanup");
+    }
+
+    /// Go clients write an object's `mtime` as the zero time and date it by the
+    /// metadata message; the list must show that date, not year 1.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "requires a local nats-server on 127.0.0.1:4222"]
+    async fn live_object_list_dates_entries_without_an_mtime() {
+        let client = async_nats::connect("127.0.0.1:4222")
+            .await
+            .expect("connect to local nats-server");
+        let raw = jetstream::new(client.clone());
+        let js = AsyncJetStream::new(client);
+        let bucket = format!("DATE_PROBE_{}", std::process::id());
+        let _ = raw.delete_object_store(&bucket).await;
+        let store = raw
+            .create_object_store(async_nats::jetstream::object_store::Config {
+                bucket: bucket.clone(),
+                ..Default::default()
+            })
+            .await
+            .expect("create bucket");
+        assert!(js.list_objects(&bucket).await.expect("empty").is_empty());
+
+        let mut data: &[u8] = b"x";
+        let mut info = store.put("a.txt", &mut data).await.expect("put");
+        info.modified = Some(OffsetDateTime::parse("0001-01-01T00:00:00Z", &Rfc3339).unwrap());
+        // Rewrite its metadata the way a Go client would have stored it.
+        let mut headers = async_nats::HeaderMap::new();
+        headers.insert("Nats-Rollup", "sub");
+        raw.publish_with_headers(
+            format!(
+                "$O.{bucket}.M.{}",
+                base64::engine::general_purpose::URL_SAFE.encode("a.txt")
+            ),
+            headers,
+            serde_json::to_vec(&info).unwrap().into(),
+        )
+        .await
+        .expect("publish")
+        .await
+        .expect("ack");
+
+        let listed = js.list_objects(&bucket).await.expect("list");
+        assert_eq!(listed.len(), 1);
+        let this_year = OffsetDateTime::now_utc().year().to_string();
+        assert!(
+            listed[0].modified_rfc3339.starts_with(&this_year),
+            "{}",
+            listed[0].modified_rfc3339
+        );
+        raw.delete_object_store(&bucket).await.expect("cleanup");
     }
 
     /// Browsing must jump over deleted ranges in one request, e.g. a work-queue
@@ -1686,5 +1954,119 @@ mod tests {
         js.delete_stream(stream_name)
             .await
             .expect("cleanup: delete stream");
+    }
+
+    /// Pause and resume against a real server, including that editing a paused
+    /// consumer leaves it paused and that several filters are all reported.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "requires a local nats-server (2.11+) on 127.0.0.1:4222"]
+    async fn live_pause_and_resume_consumer() {
+        let client = async_nats::connect("127.0.0.1:4222")
+            .await
+            .expect("connect to local nats-server");
+        let raw = jetstream::new(client.clone());
+        let js = AsyncJetStream::new(client);
+        let name = format!("PAUSE_PROBE_{}", std::process::id());
+        let stream = raw
+            .create_stream(Config {
+                name: name.clone(),
+                subjects: vec![format!("{name}.>")],
+                ..Default::default()
+            })
+            .await
+            .expect("stream");
+        stream
+            .create_consumer(consumer::pull::Config {
+                durable_name: Some("worker".into()),
+                filter_subjects: vec![format!("{name}.a"), format!("{name}.b")],
+                ..Default::default()
+            })
+            .await
+            .expect("consumer");
+
+        let paused = js
+            .set_consumer_pause(&name, "worker", Some(600))
+            .await
+            .expect("pause");
+        assert!(paused.paused);
+        let left = paused.pause_remaining_seconds.expect("time left");
+        assert!((590..=600).contains(&left), "time left: {left}");
+        assert_eq!(paused.filter_subject, None);
+        assert_eq!(paused.filter_subjects.len(), 2);
+
+        let edited = js
+            .update_consumer(
+                &name,
+                ConsumerConfigDto {
+                    durable_name: "worker".into(),
+                    deliver_policy: "all".into(),
+                    ack_policy: "explicit".into(),
+                    filter_subject: None,
+                    max_deliver: Some(7),
+                    ack_wait_seconds: Some(30),
+                    max_ack_pending: None,
+                    deliver_subject: None,
+                    deliver_group: None,
+                    opt_start_seq: None,
+                    opt_start_time: None,
+                },
+            )
+            .await
+            .expect("edit while paused");
+        assert!(edited.paused, "editing resumed the consumer");
+
+        let resumed = js
+            .set_consumer_pause(&name, "worker", None)
+            .await
+            .expect("resume");
+        assert!(!resumed.paused);
+        assert_eq!(resumed.pause_remaining_seconds, None);
+
+        raw.delete_stream(&name).await.expect("cleanup");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "requires a local nats-server on 127.0.0.1:4222"]
+    async fn live_kv_history_watch_and_delete_bucket() {
+        let client = async_nats::connect("127.0.0.1:4222")
+            .await
+            .expect("connect to local nats-server");
+        let js = AsyncJetStream::new(client);
+        let bucket = format!("HIST_PROBE_{}", std::process::id());
+        js.kv_create_bucket(&bucket, 5, None, "memory")
+            .await
+            .expect("bucket");
+        js.kv_put(&bucket, "a", b"one".to_vec()).await.expect("put");
+
+        let mut watch = js.kv_watch(&bucket).await.expect("watch");
+        js.kv_put(&bucket, "a", b"two".to_vec()).await.expect("put");
+        js.kv_delete(&bucket, "a").await.expect("delete");
+
+        // Only changes made after the watch started.
+        let first = watch.next().await.expect("open").expect("change");
+        assert_eq!(first.operation, KvOperation::Put);
+        assert_eq!(first.value_base64, BASE64.encode(b"two"));
+        let second = watch.next().await.expect("open").expect("change");
+        assert_eq!(second.operation, KvOperation::Delete);
+        assert_eq!(second.value_base64, "");
+
+        let history = js.kv_history(&bucket, "a").await.expect("history");
+        let seen: Vec<_> = history.iter().map(|r| (r.revision, r.operation)).collect();
+        assert_eq!(
+            seen,
+            [
+                (3, KvOperation::Delete),
+                (2, KvOperation::Put),
+                (1, KvOperation::Put)
+            ]
+        );
+        assert!(js
+            .kv_history(&bucket, "never-written")
+            .await
+            .expect("empty history")
+            .is_empty());
+
+        js.kv_delete_bucket(&bucket).await.expect("delete bucket");
+        assert!(js.kv_keys(&bucket).await.is_err());
     }
 }

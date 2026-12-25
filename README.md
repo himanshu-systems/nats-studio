@@ -32,8 +32,14 @@ It’s built with **Rust + Tauri v2** (small, secure, no Electron) and **React +
 - Set a connection to **read-only** or **write-only** to guard against mistakes. Your server's permissions remain the real limit.
 - The overview shows who you are logged in as and what you may publish and subscribe to, with a live test against the server, plus server health and JetStream usage.
 
+**Appearance**
+- Eight colour themes in light and dark, your own accent colour, interface size and reduced motion.
+- Choose the interface font and the code font (shipped with the app, so it looks the same on every machine), the size of subjects and payloads, ligatures and line wrapping.
+- Times as local, with milliseconds, or ISO 8601 (UTC). It can reopen the last page you were on.
+
 **Messages**
 - **Live Tail** subscribes with wildcards and queue groups, with filtering, pause, export and manual replies to requests.
+- **Subject Checker** shows who would receive a subject: connected subscribers, the streams that store it and their consumers.
 - **Publisher** offers templates with `{{uuid}}`, `{{seq}}` and `{{timestamp}}` variables, JSON validation, headers and burst mode.
 - **Request-Reply** console and **Saved Requests** you can fire again.
 - **Message Browser** pages through stored JetStream messages.
@@ -44,9 +50,9 @@ It’s built with **Rust + Tauri v2** (small, secure, no Electron) and **React +
 
 **JetStream**
 - **Streams**: create, edit, delete and purge (all, by subject, keep-N, up to a sequence).
-- **Consumers**: durable pull and push consumers, replay from a sequence or time, pending and ack state.
-- **Key-Value**: create buckets and get, put or delete keys.
-- **Object Store**: create buckets and upload, download or delete objects.
+- **Consumers**: durable pull and push consumers, replay from a sequence or time, pending and ack state, pause and resume.
+- **Key-Value**: create and delete buckets; get, put or delete keys, see their history, restore a value and watch changes live.
+- **Object Store**: create and delete buckets; upload, download or delete objects.
 
 **Monitoring**
 - **Metrics**: live message and byte rates, clients and server health from the monitoring endpoint.

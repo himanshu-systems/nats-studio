@@ -30,6 +30,7 @@ vi.mock("../../components/RequireConnection", () => ({
 }));
 
 import { useUiStore } from "../../lib/uiStore";
+import { InFront } from "../../lib/inFront";
 import { ConfirmProvider } from "../../components/ConfirmDialog";
 import { StreamsView } from "./StreamsView";
 import { ConsumersView } from "./ConsumersView";
@@ -308,6 +309,41 @@ describe("Consumer Lab", () => {
     expect(publish.mock.calls.map((c) => c[0].subject)).toEqual(["$JS.ACK.1", "$JS.ACK.2"]);
   });
 
+  it("shows what an ack settles under ack policy all", async () => {
+    const user = userEvent.setup();
+    api.listConsumers.mockImplementation(async ({ streamName }: { streamName: string }) => ({
+      consumers: streamName === "ORDERS" ? [consumer("puller", "AUDIT", { numPending: 3, ackPolicy: "all" })] : [],
+    }));
+    const msg = (seq: number) => ({ streamSeq: seq, numDelivered: 1, subject: `audit.m${seq}`, payloadBase64: btoa("x"), size: 1, ackSubject: `$JS.ACK.${seq}`, headers: [] });
+    api.fetchMessages.mockResolvedValue({ messages: [msg(1), msg(2), msg(3)] });
+    vi.spyOn((await import("@bindings")).ipc.pubsub, "publish").mockResolvedValue(undefined as never);
+    renderView(<ConsumerLabView />);
+    await user.click(await screen.findByRole("button", { name: "Fetch" }));
+    const list = await screen.findByRole("listbox", { name: "Fetched messages" });
+    await user.click(within(list).getAllByRole("option")[2]!);
+    await user.click(screen.getByRole("button", { name: "Ack" }));
+    await waitFor(() => expect(within(list).getAllByText("Acked")).toHaveLength(3));
+    expect(screen.queryByRole("button", { name: /Ack all/ })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [StreamRetention.Limits, /Other consumers of the stream are not affected/],
+    [StreamRetention.WorkQueue, /the message is deleted from it/],
+  ])("says what Term does on a %s stream", async (retention, consequence) => {
+    const user = userEvent.setup();
+    const orders = stream("ORDERS");
+    api.listStreams.mockResolvedValue({ streams: [{ ...orders, config: { ...orders.config, retention } }] });
+    api.listConsumers.mockResolvedValue({ consumers: [consumer("puller", "ORDERS", { numPending: 1 })] });
+    api.fetchMessages.mockResolvedValue({
+      messages: [{ streamSeq: 1, numDelivered: 1, subject: "orders.a", payloadBase64: btoa("x"), size: 1, ackSubject: "$JS.ACK.1", headers: [] }],
+    });
+    renderView(<ConsumerLabView />);
+    await user.click(await screen.findByRole("button", { name: "Fetch" }));
+    await user.click(await screen.findByRole("button", { name: "Term" }));
+    expect(await screen.findByText(consequence)).toBeInTheDocument();
+    expect(screen.queryByText(/or any other consumer/)).not.toBeInTheDocument();
+  });
+
   it("shows the selected message beside a compact list, and moves on after a decision", async () => {
     const user = userEvent.setup();
     api.listConsumers.mockImplementation(async ({ streamName }: { streamName: string }) => ({
@@ -337,6 +373,39 @@ describe("Consumer Lab", () => {
     list.focus();
     await user.keyboard("{ArrowUp}{ArrowUp}n");
     await waitFor(() => expect(publish).toHaveBeenCalledWith(expect.objectContaining({ subject: "$JS.ACK.1", payload: "-NAK" })));
+  });
+
+  it.each([
+    ["asks for no acks", { ackPolicy: "none" }, /counts as done and isn't sent again/],
+    ["delivers only once", { maxDeliver: 1 }, /One delivery each/],
+  ])("says a fetch takes the messages when the consumer %s", async (_, over, note) => {
+    api.listConsumers.mockImplementation(async ({ streamName }: { streamName: string }) => ({
+      consumers: streamName === "ORDERS" ? [consumer("puller", "AUDIT", { numPending: 3, ...over })] : [],
+    }));
+    renderView(<ConsumerLabView />);
+    expect(await screen.findByText(note)).toBeInTheDocument();
+    expect(screen.getByText(/its workers don't get what you fetch/)).toBeInTheDocument();
+    expect(screen.queryByText(/come back after the ack wait/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Fetch" })).toBeEnabled();
+  });
+
+  it("won't offer a nak on a message's last delivery", async () => {
+    const user = userEvent.setup();
+    api.listConsumers.mockImplementation(async ({ streamName }: { streamName: string }) => ({
+      consumers: streamName === "ORDERS" ? [consumer("puller", "AUDIT", { numPending: 1, maxDeliver: 2 })] : [],
+    }));
+    api.fetchMessages.mockResolvedValue({
+      messages: [{ streamSeq: 1, numDelivered: 2, subject: "audit.a", payloadBase64: btoa("x"), size: 1, ackSubject: "$JS.ACK.1", headers: [] }],
+    });
+    const publish = vi.spyOn((await import("@bindings")).ipc.pubsub, "publish").mockResolvedValue(undefined as never);
+    publish.mockClear();
+    renderView(<ConsumerLabView />);
+    await user.click(await screen.findByRole("button", { name: "Fetch" }));
+    expect(await screen.findByRole("button", { name: "Nak" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Ack" })).toBeEnabled();
+    screen.getByRole("listbox", { name: "Fetched messages" }).focus();
+    await user.keyboard("n");
+    expect(publish).not.toHaveBeenCalled();
   });
 
   it("opens a push consumer with a queue group in Live Tail with that group", async () => {
@@ -375,6 +444,18 @@ describe("Access level (ADR-0020)", () => {
     expect(screen.getByRole("button", { name: "New stream" })).toBeEnabled();
   });
 
+  it("keeps a read-only connection from fetching what won't be delivered again", async () => {
+    level.authority = "READ";
+    api.listConsumers.mockImplementation(async ({ streamName }: { streamName: string }) => ({
+      consumers: streamName === "ORDERS" ? [consumer("puller", "AUDIT", { numPending: 3, ackPolicy: "none" })] : [],
+    }));
+    renderView(<ConsumerLabView />);
+    const fetch = await screen.findByRole("button", { name: "Fetch" });
+    expect(fetch).toBeDisabled();
+    expect(fetch.title).toMatch(/read-only.*take it for good/);
+    expect(screen.getByText(/so Fetch is off/)).toBeInTheDocument();
+  });
+
   it("lets a read-only connection fetch in Consumer Lab but not ack", async () => {
     level.authority = "READ";
     api.fetchMessages.mockResolvedValue({
@@ -388,5 +469,27 @@ describe("Access level (ADR-0020)", () => {
     for (const name of ["Ack", "Nak", "Term", /Ack all/]) {
       expect(await screen.findByRole("button", { name })).toBeDisabled();
     }
+  });
+});
+
+describe("A page in the background", () => {
+  it("asks the server nothing until it's on screen again", async () => {
+    api.listStreams.mockResolvedValue({ streams: [stream("ORDERS")] });
+    api.listConsumers.mockResolvedValue({ consumers: [] });
+    const qc = new QueryClient();
+    const page = (inFront: boolean) => (
+      <QueryClientProvider client={qc}>
+        <ConfirmProvider>
+          <InFront.Provider value={inFront}>
+            <ConsumersView />
+          </InFront.Provider>
+        </ConfirmProvider>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(page(false));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(api.listStreams).not.toHaveBeenCalled();
+    rerender(page(true));
+    await waitFor(() => expect(api.listConsumers).toHaveBeenCalled());
   });
 });

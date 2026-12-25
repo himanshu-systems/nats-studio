@@ -164,4 +164,18 @@ pub struct ConnInfoDto {
     pub authorized_user: Option<String>,
     /// Only with `ConnzRequest.details`: every subject it subscribes to.
     pub subscriptions_list: Vec<String>,
+    /// The same subscriptions, each with its queue group.
+    #[serde(default)]
+    pub subscriptions_detail: Vec<ConnSubscriptionDto>,
+}
+
+/// One subscription of a client connection.
+#[typeshare]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnSubscriptionDto {
+    pub subject: String,
+    /// Members of a queue group share the messages: each goes to only one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queue: Option<String>,
 }

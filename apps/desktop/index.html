@@ -18,6 +18,12 @@
         var root = document.documentElement;
         if (dark) root.classList.add("dark");
         root.style.colorScheme = dark ? "dark" : "light";
+        var boot = JSON.parse(localStorage.getItem("appearance.boot") || "null");
+        if (boot) {
+          var vars = boot[dark ? "dark" : "light"];
+          for (var name in vars) root.style.setProperty(name, vars[name]);
+          Object.assign(root.dataset, boot.data);
+        }
       } catch (e) {}
     </script>
   </head>

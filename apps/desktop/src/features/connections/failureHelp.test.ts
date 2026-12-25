@@ -33,6 +33,21 @@ describe("explainConnectFailure", () => {
     expect(explainConnectFailure("invalid server address: nats://", "INVALID_ARGUMENT").fix).toBe("edit");
   });
 
+  it("calls a certificate problem a TLS one, though the message never says TLS", () => {
+    const cases: [string, RegExp][] = [
+      ["could not reach the server: IO error: invalid peer certificate: UnknownIssuer", /No CA this profile trusts/],
+      ['tls setup failed: TLS error: the certificate of "tls://10.0.0.1:4222" is not valid for "x": it is issued for "localhost"', /for another name/],
+      ["could not reach the server: IO error: invalid peer certificate: certificate expired", /has expired/],
+      ["could not reach the server: IO error: received fatal alert: CertificateRequired", /asks for a client certificate/],
+      ["could not reach the server: IO error: received fatal alert: BadCertificate", /CA certificate/],
+    ];
+    for (const [message, hint] of cases) {
+      const help = explainConnectFailure(message, "IO");
+      expect(help).toMatchObject({ summary: "The TLS handshake failed.", fix: "edit" });
+      expect(help.hint).toMatch(hint);
+    }
+  });
+
   it("falls back to the message itself", () => {
     expect(explainConnectFailure("something odd")).toEqual({ summary: "Something odd", hint: "", fix: "retry" });
   });
