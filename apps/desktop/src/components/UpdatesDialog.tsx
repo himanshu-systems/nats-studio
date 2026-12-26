@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
+import { releaseDate, releaseNotes, spans, type Span } from "../lib/releaseNotes";
+import { useEscape } from "../lib/useEscape";
 import { Icon } from "./Icon";
 import { Logo } from "./Logo";
 import { Button, cx } from "./ui";
@@ -13,16 +15,29 @@ type Phase =
   | { kind: "available"; update: Update }
   | { kind: "downloading"; update: Update; downloaded: number; total: number }
   | { kind: "installing" }
-  | { kind: "error"; message: string };
+  | { kind: "error"; message: string }
+  | { kind: "install-failed"; update: Update; message: string };
 
 function errMessage(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
+/** What to do about an install that failed, going by what the system said. */
+function installAdvice(message: string): string {
+  // A Mac app opened straight from the disk image, or from a download macOS has locked.
+  if (/read-only|os error 30|same mount point/i.test(message)) {
+    return "NATS Studio can't replace itself where it is running from. Move it to your Applications folder, open it from there and try again.";
+  }
+  if (/permission|authentication|package/i.test(message)) {
+    return "The system didn't allow the install. Try again and enter your password when asked, or install the download from nats.studio.";
+  }
+  return "Try again, or download the new version from nats.studio and install it over this one.";
+}
+
 /**
  * About + auto-update dialog. Drives the Tauri updater flow:
  * idle → checking → (up-to-date | available) → downloading → installing → relaunch,
- * with a friendly error state (no network / no published release yet).
+ * with an error state of its own for a failed check and a failed install.
  */
 export function UpdatesDialog({
   open,
@@ -41,14 +56,7 @@ export function UpdatesDialog({
   }, [open]);
 
   // Escape to close (except while installing, when closing would be surprising).
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === "Escape" && phase.kind !== "installing") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, phase.kind, onClose]);
+  useEscape(open && phase.kind !== "installing", onClose);
 
   const runCheck = useCallback(async () => {
     setPhase({ kind: "checking" });
@@ -82,7 +90,7 @@ export function UpdatesDialog({
       });
       await relaunch();
     } catch (e) {
-      setPhase({ kind: "error", message: errMessage(e) });
+      setPhase({ kind: "install-failed", update, message: errMessage(e) });
     }
   }, []);
 
@@ -109,7 +117,7 @@ export function UpdatesDialog({
             <div className="text-sm font-semibold tracking-tight text-content">
               NATS <span className="text-brand-gradient">Studio</span>
             </div>
-            <div className="text-[11px] text-faint">Version {version}</div>
+            <div className="text-2xs text-faint">Version {version}</div>
           </div>
           <button
             type="button"
@@ -166,7 +174,7 @@ function PhaseView({
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-sm text-positive">
             <Icon name="check" size={16} />
-            You&apos;re on the latest version.
+            No newer version has been published.
           </div>
           <Button variant="outline" size="sm" onClick={onCheck}>
             Check again
@@ -206,21 +214,36 @@ function PhaseView({
       );
 
     case "error":
+      return <Failure title="Couldn't check for updates." message={phase.message} onRetry={onCheck} />;
+
+    case "install-failed":
       return (
-        <div className="space-y-3">
-          <div className="flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/10 p-3 text-sm text-danger">
-            <Icon name="alert" size={16} className="mt-0.5 shrink-0" />
-            <div className="min-w-0">
-              <div className="font-medium">Couldn&apos;t check for updates.</div>
-              <div className="mt-0.5 break-words text-[12px] text-danger/80">{phase.message}</div>
-            </div>
-          </div>
-          <Button variant="outline" size="sm" icon="replay" onClick={onCheck}>
-            Try again
-          </Button>
-        </div>
+        <Failure
+          title="Couldn't install the update."
+          advice={installAdvice(phase.message)}
+          message={phase.message}
+          onRetry={() => onInstall(phase.update)}
+        />
       );
   }
+}
+
+function Failure(props: { title: string; advice?: string; message: string; onRetry: () => void }): JSX.Element {
+  return (
+    <div className="space-y-3">
+      <div role="alert" className="flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/10 p-3 text-sm text-danger">
+        <Icon name="alert" size={16} className="mt-0.5 shrink-0" />
+        <div className="min-w-0">
+          <div className="font-medium">{props.title}</div>
+          {props.advice && <p className="mt-1 text-content">{props.advice}</p>}
+          <div className="mt-1 break-words text-xs text-danger/80">{props.message}</div>
+        </div>
+      </div>
+      <Button variant="outline" size="sm" icon="replay" onClick={props.onRetry}>
+        Try again
+      </Button>
+    </div>
+  );
 }
 
 function UpdateCard({ update, onInstall }: { update: Update; onInstall: () => void }): JSX.Element {
@@ -230,16 +253,59 @@ function UpdateCard({ update, onInstall }: { update: Update; onInstall: () => vo
         <div className="text-sm font-semibold text-content">
           Update available — v{update.version}
         </div>
-        {update.date && <span className="text-[11px] text-faint">{update.date.split(" ")[0]}</span>}
+        <span className="shrink-0 text-2xs text-faint">{releaseDate(update.date)}</span>
       </div>
-      {update.body && (
-        <pre className="max-h-40 overflow-y-auto whitespace-pre-wrap break-words text-[12px] leading-relaxed text-muted">
-          {update.body}
-        </pre>
-      )}
-      <Button variant="primary" size="sm" onClick={onInstall}>
-        Download &amp; install
-      </Button>
+      {update.body && <Notes body={update.body} />}
+      <div className="flex items-center justify-between gap-3">
+        <Button variant="primary" size="sm" onClick={onInstall}>
+          Download &amp; install
+        </Button>
+        <span className="text-xs text-muted">The app restarts by itself.</span>
+      </div>
     </div>
   );
+}
+
+/** What changed, laid out; web addresses are shown to be read, not clicked. */
+function Notes({ body }: { body: string }): JSX.Element | null {
+  const blocks = releaseNotes(body);
+  if (blocks.length === 0) return null;
+  return (
+    <div
+      aria-label="What's new"
+      className="max-h-60 space-y-1.5 overflow-y-auto rounded-lg border border-border bg-surface p-3 text-xs leading-relaxed text-muted"
+    >
+      {blocks.map((block) => (
+        <p
+          key={block.id}
+          className={cx(
+            "break-words",
+            block.kind === "heading" && "font-semibold text-content",
+            block.kind === "item" && "relative pl-3 before:absolute before:left-0 before:content-['•']",
+          )}
+        >
+          {spans(block.text).map((span) => (
+            <NoteSpan key={span.at} span={span} />
+          ))}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+function NoteSpan({ span }: { span: Span }): JSX.Element {
+  switch (span.kind) {
+    case "code":
+      return <code className="font-mono text-content">{span.text}</code>;
+    case "strong":
+      return <strong className="font-semibold text-content">{span.text}</strong>;
+    case "link":
+      return (
+        <span>
+          {span.text} (<span className="select-all break-all text-accent">{span.url}</span>)
+        </span>
+      );
+    default:
+      return <>{span.text}</>;
+  }
 }
