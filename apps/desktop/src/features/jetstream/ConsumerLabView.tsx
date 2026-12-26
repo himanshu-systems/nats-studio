@@ -252,7 +252,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
       <div className="flex flex-wrap items-center gap-2">
         <SectionLabel>Consumer Lab</SectionLabel>
         <Select
-          className="max-w-[200px]"
+          className="max-w-[12.5em]"
           recentKind="stream"
           value={stream ?? ""}
           onChange={pickStream}
@@ -261,7 +261,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
           placeholder="No streams"
         />
         <Select
-          className="max-w-[240px]"
+          className="max-w-[15em]"
           recentKind="consumer"
           value={consumer ?? ""}
           onChange={pickConsumer}
@@ -323,7 +323,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
               hint="How long a delivered message may stay unacked before redelivery, and how many attempts it gets."
             />
           </div>
-          <p className="text-[11px] text-faint">
+          <p className="text-2xs text-faint">
             Acked up to #{(consumerInfo.ackFloorStreamSeq ?? 0).toLocaleString()} · last delivered #
             {(consumerInfo.deliveredStreamSeq ?? 0).toLocaleString()}
           </p>
@@ -358,7 +358,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
               {ackingAll ? "Acking…" : `Ack all (${unacted.length})`}
             </Button>
           )}
-          <span className={cx("text-[11px]", takes ? "text-warning" : "text-faint")}>{fetchNote(consumerInfo)}</span>
+          <span className={cx("text-2xs", takes ? "text-warning" : "text-faint")}>{fetchNote(consumerInfo)}</span>
         </div>
       )}
 
@@ -499,7 +499,7 @@ function MessageList({
 
   return (
     <Panel className="flex min-h-0 flex-col overflow-hidden">
-      <div className="flex items-center justify-between border-b border-border px-3 py-2 text-[11px] text-muted">
+      <div className="flex items-center justify-between border-b border-border px-3 py-2 text-2xs text-muted">
         <span>
           {messages.length} fetched · {decided} decided
         </span>
@@ -536,17 +536,17 @@ function MessageList({
                 <span className="shrink-0 font-mono tabular-nums text-muted">#{m.streamSeq > 0 ? m.streamSeq : "—"}</span>
                 <span className="min-w-0 flex-1 truncate font-mono text-content">{m.subject}</span>
                 {m.numDelivered > 1 && (
-                  <span className="shrink-0 font-mono text-[10px] text-warning" title={`Delivered ${m.numDelivered} times`}>
+                  <span className="shrink-0 font-mono text-2xs text-warning" title={`Delivered ${m.numDelivered} times`}>
                     ×{m.numDelivered}
                   </span>
                 )}
                 {failed ? (
-                  <span className="shrink-0 text-[10px] font-medium text-danger">failed</span>
+                  <span className="shrink-0 text-2xs font-medium text-danger">failed</span>
                 ) : state ? (
                   <Badge tone={ACTED_TONE[state]}>{ACTED_LABEL[state]}</Badge>
                 ) : null}
               </div>
-              <div className="truncate font-mono text-[11px] text-faint">{preview || "(empty payload)"}</div>
+              <div className="truncate font-mono text-2xs text-faint">{preview || "(empty payload)"}</div>
             </li>
           );
         })}

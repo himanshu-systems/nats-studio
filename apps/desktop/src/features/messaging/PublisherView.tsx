@@ -304,7 +304,7 @@ function Publisher({ connId }: { connId: string }): JSX.Element {
               ) : (
                 <Button icon="send" onClick={() => void send()} disabled={!canSend} title={blocker ?? `Publish (${MOD}+Enter)`}>
                   {draft.count > 1 ? `Publish ${clampCount(draft.count).toLocaleString()}` : "Publish"}
-                  <kbd className="ml-1 rounded border border-accent-content/30 px-1 text-[10px] font-normal opacity-80">{MOD} ↵</kbd>
+                  <kbd className="ml-1 rounded border border-accent-content/30 px-1 text-2xs font-normal opacity-80">{MOD} ↵</kbd>
                 </Button>
               )}
             </div>
@@ -324,7 +324,7 @@ function Publisher({ connId }: { connId: string }): JSX.Element {
           <section className="space-y-1.5" aria-label="Body">
             <div className="flex items-center gap-2">
               <span className="text-xs font-medium text-muted">Body</span>
-              <label className="w-44 shrink-0">
+              <label className="w-[11em] shrink-0">
                 <span className="sr-only">Body format</span>
                 <Select value={draft.format} onChange={(v) => patch({ format: v as BodyFormat })} options={FORMATS} />
               </label>
@@ -361,7 +361,7 @@ function Publisher({ connId }: { connId: string }): JSX.Element {
                   spellCheck={false}
                 />
               </label>
-              <p className="text-[11px] text-faint">One per line, as Key: Value. Values can use placeholders.</p>
+              <p className="text-2xs text-faint">One per line, as Key: Value. Values can use placeholders.</p>
               {headerLines.issues.map((i) => (
                 <p key={i.line} className={cx("text-xs", i.blocking ? "text-danger" : "text-warning")}>
                   {i.message}
@@ -419,7 +419,7 @@ function Publisher({ connId }: { connId: string }): JSX.Element {
                         />
                       </div>
                       {isBuiltin(v.name.trim()) && (
-                        <p className="text-[11px] text-warning">{`{{${v.name.trim()}}}`} is built in, so this variable is ignored.</p>
+                        <p className="text-2xs text-warning">{`{{${v.name.trim()}}}`} is built in, so this variable is ignored.</p>
                       )}
                     </li>
                   ))}
@@ -600,7 +600,7 @@ function TemplateBar({ draft, onLoad }: { draft: Draft; onLoad: (d: Partial<Draf
   return (
     <div className="space-y-1.5">
       <div className="flex flex-wrap items-center gap-2">
-        <label className="w-56">
+        <label className="w-[14em]">
           <span className="sr-only">Template</span>
           <Select
             value={loadedId ?? ""}
@@ -803,7 +803,7 @@ function Chip({ children, title, onClick }: { children: ReactNode; title: string
       type="button"
       title={title}
       onClick={onClick}
-      className="rounded-md border border-border bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-content hover:border-accent/50 hover:text-accent"
+      className="rounded-md border border-border bg-surface-2 px-1.5 py-0.5 font-mono text-2xs text-content hover:border-accent/50 hover:text-accent"
     >
       {children}
     </button>
@@ -880,7 +880,7 @@ function Preview(props: {
           )}
         </div>
         {m && !props.problem && (
-          <div className="mt-auto shrink-0 space-y-0.5 border-t border-border px-3 py-1.5 text-[11px] text-muted">
+          <div className="mt-auto shrink-0 space-y-0.5 border-t border-border px-3 py-1.5 text-2xs text-muted">
             <p className="tabular-nums">
               Body {fmtBytes(m.bytes.length)}
               {m.headerBytes > 0 && ` + headers ${fmtBytes(m.headerBytes)}`}
@@ -950,7 +950,7 @@ function Sent(props: {
       )}
       {props.runs.length === 0 && !props.progress ? (
         <p className="p-4 text-xs text-muted">
-          Nothing sent yet. <kbd className="rounded border border-border px-1 font-mono text-[10px]">{MOD} ↵</kbd> publishes from anywhere in the form.
+          Nothing sent yet. <kbd className="rounded border border-border px-1 font-mono text-2xs">{MOD} ↵</kbd> publishes from anywhere in the form.
         </p>
       ) : (
         <ol className="min-h-0 flex-1 overflow-auto" role="log" aria-label="Sent messages">
@@ -985,7 +985,7 @@ function RunRow({ run, onLoad, onBrowse }: { run: Run; onLoad: () => void; onBro
           {run.error.detail && (
             <details>
               <summary className="cursor-pointer text-faint">Details</summary>
-              <pre className="mt-1 whitespace-pre-wrap break-all font-mono text-[11px] text-muted">{run.error.detail}</pre>
+              <pre className="mt-1 whitespace-pre-wrap break-all font-mono text-2xs text-muted">{run.error.detail}</pre>
             </details>
           )}
         </div>

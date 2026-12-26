@@ -63,7 +63,7 @@ export function KvKeyHistory({
     <section className="space-y-2 border-t border-border pt-3">
       <SectionLabel>History{history.data ? ` (${revisions.length})` : ""}</SectionLabel>
       {keeps !== undefined && (
-        <p className="text-[11px] text-muted">
+        <p className="text-2xs text-muted">
           {keeps <= 1
             ? "This bucket keeps only the latest value of each key."
             : `This bucket keeps the last ${keeps} revisions of each key.`}
@@ -78,7 +78,7 @@ export function KvKeyHistory({
               <Badge tone="neutral">rev {r.revision}</Badge>
               <Badge tone={r.operation === KvOperation.Put ? "positive" : "danger"}>{r.operation}</Badge>
               {i === 0 && <Badge tone="accent">latest</Badge>}
-              <span className="text-[11px] text-muted" title={r.created}>
+              <span className="text-2xs text-muted" title={r.created}>
                 {fmtAge(r.created)}
               </span>
               {i > 0 && r.operation === KvOperation.Put && (
@@ -95,7 +95,7 @@ export function KvKeyHistory({
                 </Button>
               )}
             </div>
-            <pre className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] text-content">
+            <pre className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap break-all font-mono text-2xs text-content">
               {preview(r)}
             </pre>
           </li>

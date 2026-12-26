@@ -127,7 +127,7 @@ function Browser({ connId }: { connId: string }): JSX.Element {
         )}
         <div className="flex items-center gap-2">
           <Select
-            className="max-w-[220px]"
+            className="max-w-[14em]"
             recentKind="stream"
             value={stream ?? ""}
             onChange={(v) => {
@@ -191,7 +191,7 @@ function Browser({ connId }: { connId: string }): JSX.Element {
                 </Button>
                 <JumpToSeq disabled={stream === null} onJump={resetTo} />
               </div>
-              <span className="text-[11px] tabular-nums text-muted">
+              <span className="text-2xs tabular-nums text-muted">
                 {messages.length > 0
                   ? `seq ${messages[0]?.seq}–${lastOnPage}`
                   : page.isLoading
@@ -225,7 +225,7 @@ function Browser({ connId }: { connId: string }): JSX.Element {
                         m.seq === selected ? "bg-accent/10" : "hover:bg-surface-2",
                       )}
                     >
-                      <span className="w-16 shrink-0 tabular-nums text-muted">#{m.seq}</span>
+                      <span className="w-[5.5em] shrink-0 tabular-nums text-muted">#{m.seq}</span>
                       <span className="min-w-0 flex-1 truncate font-mono text-content">
                         {m.subject}
                       </span>
@@ -364,7 +364,7 @@ function MessageDetail({
         </Button>
       </div>
 
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-2xs text-muted">
         <span className="tabular-nums">{fmtBytes(msg.size)}</span>
         <span>{times.dateTime(msg.timeRfc3339)}</span>
       </div>

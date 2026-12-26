@@ -60,7 +60,7 @@ export function MetricTile({
         <span className={cx("text-2xl font-semibold tabular-nums", TONE_TEXT[tone])}>{value}</span>
         {unit && <span className="text-xs font-medium text-muted">{unit}</span>}
       </div>
-      <div className="mt-0.5 min-h-4 truncate text-[11px] tabular-nums text-muted">{sub ?? ""}</div>
+      <div className="mt-0.5 min-h-4 truncate text-2xs tabular-nums text-muted">{sub ?? ""}</div>
     </Panel>
   );
 }
@@ -136,7 +136,7 @@ export function RateChart({
         </div>
       )}
       {!timed && (
-      <div className="mt-1 flex justify-between text-[10px] text-faint">
+      <div className="mt-1 flex justify-between text-2xs text-faint">
         <span>{enough && spanSec != null ? `${Math.round(spanSec)} s ago` : `last ${Math.round(HISTORY_WINDOW_MS / 1000)} s`}</span>
         <span>now</span>
       </div>

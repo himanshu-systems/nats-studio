@@ -104,7 +104,7 @@ function RequestReply({ connId }: { connId: string }): JSX.Element {
         <div className="flex flex-wrap items-center gap-2 border-b border-border/60 pb-3">
           <SectionLabel>Templates</SectionLabel>
           <Select
-            className="max-w-[220px]"
+            className="max-w-[14em]"
             value={loadedTemplateId ?? ""}
             onChange={loadTemplate}
             options={templates.map((t) => ({ value: t.id, label: t.name, hint: t.subject }))}

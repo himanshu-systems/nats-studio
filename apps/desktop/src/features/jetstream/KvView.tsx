@@ -115,7 +115,7 @@ function Kv({ connId }: { connId: string }): JSX.Element {
           <SectionLabel>Key-Value{bucket ? ` — ${bucket} (${keyList.length})` : ""}</SectionLabel>
           <div className="flex flex-wrap items-center gap-2">
             <Select
-              className="w-48"
+              className="w-[12em]"
               recentKind="kvBucket"
               value={bucket ?? ""}
               onChange={(v) => {
@@ -297,18 +297,18 @@ function CreateKvBucketForm({
     <Panel className="h-fit space-y-3 p-4">
       <SectionLabel>Create bucket</SectionLabel>
       <label className="block space-y-1.5">
-        <span className="text-[11px] text-muted">Bucket name</span>
+        <span className="text-2xs text-muted">Bucket name</span>
         <input
           className="field font-mono"
           value={bucket}
           onChange={(e) => setBucket(e.target.value)}
           placeholder="config"
         />
-        {nameError && <span className="block text-[11px] text-danger">{nameError}</span>}
+        {nameError && <span className="block text-2xs text-danger">{nameError}</span>}
       </label>
       <div className="grid grid-cols-2 gap-3">
         <label className="block space-y-1.5">
-          <span className="text-[11px] text-muted">History</span>
+          <span className="text-2xs text-muted">History</span>
           <input
             className="field tabular-nums"
             value={history}
@@ -316,21 +316,21 @@ function CreateKvBucketForm({
             placeholder="1"
             inputMode="numeric"
           />
-          {historyError && <span className="block text-[11px] text-danger">{historyError}</span>}
+          {historyError && <span className="block text-2xs text-danger">{historyError}</span>}
         </label>
         <label className="block space-y-1.5">
-          <span className="text-[11px] text-muted">TTL</span>
+          <span className="text-2xs text-muted">TTL</span>
           <input
             className="field tabular-nums"
             value={ttl}
             onChange={(e) => setTtl(e.target.value)}
             placeholder="∞ or 1h"
           />
-          {ttlError && <span className="block text-[11px] text-danger">{ttlError}</span>}
+          {ttlError && <span className="block text-2xs text-danger">{ttlError}</span>}
         </label>
       </div>
       <label className="block space-y-1.5">
-        <span className="text-[11px] text-muted">Storage</span>
+        <span className="text-2xs text-muted">Storage</span>
         <Select
           value={storage}
           onChange={setStorage}
@@ -474,7 +474,7 @@ function KeyDetail({
 
       {entry.isError && <p className="text-xs text-danger">{errorMessage(entry.error)}</p>}
       {newer !== null && (
-        <p role="status" className="rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-[11px] text-content">
+        <p role="status" className="rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-2xs text-content">
           <span className="font-medium">This key changed (now rev {newer}).</span> Your edit is kept: Save overwrites the newer
           value, Reload discards your edit.
         </p>
@@ -488,7 +488,7 @@ function KeyDetail({
         placeholder={readBlocked ? "Value hidden: this connection is write-only. Use “Put key” to write one." : "(empty)"}
         readOnly={!!writeBlocked || !!readBlocked}
       />
-      <p className="text-[11px] text-muted">
+      <p className="text-2xs text-muted">
         {binary
           ? "Value isn't valid UTF-8 — editing base64 verbatim."
           : "Plain-text (UTF-8) value. Stored as base64 on the wire."}
@@ -588,17 +588,17 @@ function NewKeyForm({
     <Panel className="h-fit space-y-3 p-4">
       <SectionLabel>New key</SectionLabel>
       <label className="block space-y-1.5">
-        <span className="text-[11px] text-muted">Key</span>
+        <span className="text-2xs text-muted">Key</span>
         <input
           className="field font-mono"
           value={key}
           onChange={(e) => setKey(e.target.value)}
           placeholder="config.timeout"
         />
-        {keyError && <span className="block text-[11px] text-danger">{keyError}</span>}
+        {keyError && <span className="block text-2xs text-danger">{keyError}</span>}
       </label>
       <label className="block space-y-1.5">
-        <span className="text-[11px] text-muted">Value (UTF-8)</span>
+        <span className="text-2xs text-muted">Value (UTF-8)</span>
         <textarea
           className="field-mono min-h-[80px]"
           value={value}

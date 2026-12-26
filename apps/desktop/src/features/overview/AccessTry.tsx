@@ -112,13 +112,13 @@ function TryRow({ r }: { r: TryResult }): JSX.Element {
       </span>
       <div className="min-w-0 flex-1">
         <p className="text-content">
-          {r.op === "publish" ? "Publish to" : "Subscribe to"} <code className="font-mono text-[13px]">{r.subject}</code>
+          {r.op === "publish" ? "Publish to" : "Subscribe to"} <code className="font-mono text-code">{r.subject}</code>
           <span className="text-muted">: {r.failed ? "couldn't tell" : r.ok ? "accepted" : "refused by the server"}</span>
         </p>
         <p className={cx("text-xs", surprise ? "text-warning" : "text-muted")}>{verdict(r)}</p>
-        {r.reason && <p className="mt-0.5 break-words font-mono text-[11px] text-faint">{r.reason}</p>}
+        {r.reason && <p className="mt-0.5 break-words font-mono text-2xs text-faint">{r.reason}</p>}
       </div>
-      <time className="shrink-0 text-[11px] tabular-nums text-faint">{time}</time>
+      <time className="shrink-0 text-2xs tabular-nums text-faint">{time}</time>
     </li>
   );
 }

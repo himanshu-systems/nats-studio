@@ -541,7 +541,7 @@ function Services({ connId }: { connId: string }): JSX.Element {
                                           <td colSpan={6} className="bg-surface-2/40 px-4 py-3">
                                             <div className="space-y-3">
                                               {epRow.queueGroup && (
-                                                <div className="text-[11px] text-muted">
+                                                <div className="text-2xs text-muted">
                                                   <span className="text-faint">queue group: </span>
                                                   <span className="font-mono">{epRow.queueGroup}</span>
                                                 </div>
@@ -552,7 +552,7 @@ function Services({ connId }: { connId: string }): JSX.Element {
                                                     {Object.entries(epRow.metadata).map(([k, v]) => (
                                                       <span
                                                         key={k}
-                                                        className="rounded-md border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] text-muted"
+                                                        className="rounded-md border border-border bg-surface px-1.5 py-0.5 font-mono text-2xs text-muted"
                                                       >
                                                         {k}={String(v)}
                                                       </span>
@@ -563,7 +563,7 @@ function Services({ connId }: { connId: string }): JSX.Element {
                                                 <Subscribers conns={subscribersOf(conns, epRow.subject)} />
                                               )}
                                               {epRow.lastError && (
-                                                <div className="text-[11px] text-danger">
+                                                <div className="text-2xs text-danger">
                                                   <span className="text-faint">last error: </span>
                                                   {epRow.lastError}
                                                 </div>
@@ -607,11 +607,11 @@ function SchemaPane({ label, schema }: { label: string; schema: unknown }): JSX.
     (typeof schema === "object" && Object.keys(schema as object).length === 0);
   return (
     <div>
-      <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-faint">{label}</div>
+      <div className="mb-1 text-2xs font-semibold uppercase tracking-wide text-faint">{label}</div>
       {empty ? (
-        <p className="text-[11px] text-faint">no schema published</p>
+        <p className="text-2xs text-faint">no schema published</p>
       ) : (
-        <pre className="max-h-64 overflow-auto rounded-lg border border-border bg-surface p-2 font-mono text-[11px] leading-relaxed text-muted">
+        <pre className="max-h-64 overflow-auto rounded-lg border border-border bg-surface p-2 font-mono text-2xs leading-relaxed text-muted">
           {typeof schema === "string" ? schema : JSON.stringify(schema, null, 2)}
         </pre>
       )}
@@ -677,7 +677,7 @@ function InstanceTable(props: {
             const c = props.hostOf(inst.id);
             return (
               <tr key={inst.id} className="border-t border-border/40 align-top">
-                <td className="py-1.5 pr-3 font-mono text-[11px] text-muted">
+                <td className="py-1.5 pr-3 font-mono text-2xs text-muted">
                   <span className="inline-flex items-center gap-1">
                     <Icon name="dot" size={10} className="text-accent" />
                     {inst.id}
@@ -728,7 +728,7 @@ function InstanceTable(props: {
 /** Every connection that receives requests sent to an endpoint's subject. */
 function Subscribers({ conns }: { conns: ConnInfoDto[] }): JSX.Element {
   return (
-    <div className="text-[11px] text-muted">
+    <div className="text-2xs text-muted">
       <span className="text-faint">subscribed by: </span>
       {conns.length === 0 ? (
         <span className="text-faint">no connection on this server</span>

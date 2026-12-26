@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { remember, useRecent, type RecentKind } from "../lib/recents";
 import { useEscape } from "../lib/useEscape";
@@ -19,6 +19,8 @@ export interface Option {
   label: string;
   /** Optional secondary text shown muted next to the label. */
   hint?: string;
+  /** Drawn this way, e.g. each font in itself. */
+  style?: CSSProperties;
 }
 
 /**
@@ -36,6 +38,7 @@ export function Select({
   className,
   searchable = true,
   recentKind,
+  label,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -45,6 +48,8 @@ export function Select({
   className?: string;
   searchable?: boolean;
   recentKind?: RecentKind;
+  /** What is being chosen, where nothing beside the list says so to a screen reader. */
+  label?: string;
 }): JSX.Element {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
@@ -153,6 +158,7 @@ export function Select({
         ref={btnRef}
         type="button"
         disabled={disabled}
+        aria-label={label && `${label}: ${selected?.label ?? placeholder}`}
         onClick={() => setOpen((o) => !o)}
         // Without a search box to take focus, the open list is driven from here.
         onKeyDown={open ? onKeyDown : undefined}
@@ -161,7 +167,7 @@ export function Select({
           open && "border-accent ring-2 ring-accent/25",
         )}
       >
-        <span className={cx("truncate", !selected && "text-faint")}>
+        <span className={cx("truncate", !selected && "text-faint")} style={selected?.style}>
           {selected ? selected.label : placeholder}
         </span>
         <Icon name="chevron-down" size={15} className={cx("shrink-0 text-faint transition-transform", open && "rotate-180")} />
@@ -209,7 +215,7 @@ export function Select({
                 shown.map((o, i) => (
                   <Fragment key={o.value}>
                     {used.length > 0 && (i === 0 || i === used.length) && (
-                      <div role="presentation" className="px-2.5 pb-1 pt-2 text-[10px] uppercase tracking-wide text-faint">
+                      <div role="presentation" className="px-2.5 pb-1 pt-2 text-2xs uppercase tracking-wide text-faint">
                         {i === 0 ? "Recently used" : "All"}
                       </div>
                     )}
@@ -223,7 +229,7 @@ export function Select({
                         o.value === value ? "text-accent" : "text-content",
                       )}
                     >
-                      <span className="min-w-0 flex-1 break-words">
+                      <span className="min-w-0 flex-1 break-words" style={o.style}>
                         {o.label}
                         {o.hint && <span className="ml-2 text-xs text-muted">{o.hint}</span>}
                       </span>

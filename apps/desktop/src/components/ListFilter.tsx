@@ -24,7 +24,7 @@ export function ListFilter(props: {
         spellCheck={false}
       />
       {props.value.trim() !== "" && (
-        <p role="status" className="px-1 text-[11px] text-muted">
+        <p role="status" className="px-1 text-2xs text-muted">
           {props.shown.toLocaleString()} of {props.total.toLocaleString()} match
         </p>
       )}

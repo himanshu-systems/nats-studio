@@ -265,7 +265,7 @@ function TrafficSection({ traffic }: { traffic: TrafficRates }): JSX.Element {
         <MetricLabel tip="Rates are the change in the server's cumulative counters between two polls, divided by the time between them on the server's own clock. Route, gateway and leaf node traffic between servers is excluded.">
           Client traffic
         </MetricLabel>
-        <span className="text-[11px] text-faint">
+        <span className="text-2xs text-faint">
           {lastReset === "restart" ? "Server restarted: counters reset, chart started over." : `Per second, last ${HISTORY_WINDOW_MS / 1000} s`}
         </span>
       </div>
@@ -365,7 +365,7 @@ function TrafficCard(props: {
         <div className="flex h-[140px] items-center justify-center text-xs text-faint">Collecting samples…</div>
       )}
       {props.totals && (
-        <div className="mt-2 grid grid-cols-2 gap-4 text-[11px] tabular-nums text-muted">
+        <div className="mt-2 grid grid-cols-2 gap-4 text-2xs tabular-nums text-muted">
           <span>{props.totals[0]}</span>
           <span>{props.totals[1]}</span>
         </div>
@@ -543,7 +543,7 @@ function ClientDetail({ c }: { c: ConnInfoDto }): JSX.Element {
         ) : (
           <ul className="flex max-h-40 flex-wrap gap-1.5 overflow-auto">
             {[...c.subscriptionsList].sort((a, b) => a.localeCompare(b)).map((s, i) => (
-              <li key={`${s}-${i}`} className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] text-content">
+              <li key={`${s}-${i}`} className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-2xs text-content">
                 {s}
               </li>
             ))}

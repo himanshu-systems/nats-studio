@@ -61,7 +61,7 @@ function ProgressBar({ p, label }: { p: ObjectProgress | null; label: string }):
   const pct = p && p.total > 0 ? Math.min(100, (p.bytes / p.total) * 100) : p?.done ? 100 : 0;
   return (
     <div className="space-y-1">
-      <div className="flex items-center justify-between text-[11px] text-muted">
+      <div className="flex items-center justify-between text-2xs text-muted">
         <span>{label}</span>
         <span className="tabular-nums">
           {p ? `${formatBytes(p.bytes)} / ${formatBytes(p.total)}` : "starting…"}
@@ -242,7 +242,7 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
             Stream file
           </Button>
             <Select
-              className="w-44"
+              className="w-[11em]"
               recentKind="objectBucket"
               value={bucket ?? ""}
               onChange={(v) => {
@@ -328,7 +328,7 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
                       )}
                     >
                       <span className="block truncate font-mono text-xs">{o.name}</span>
-                      <span className="block text-[11px] leading-5 text-muted">{formatBytes(o.size)}</span>
+                      <span className="block text-2xs leading-snug text-muted">{formatBytes(o.size)}</span>
                     </button>
                   )}
                 </LongList>
@@ -408,27 +408,27 @@ function CreateObjectBucketForm({
     <Panel className="h-fit space-y-3 p-4">
       <SectionLabel>Create bucket</SectionLabel>
       <label className="block space-y-1.5">
-        <span className="text-[11px] text-muted">Bucket name</span>
+        <span className="text-2xs text-muted">Bucket name</span>
         <input
           className="field font-mono"
           value={bucket}
           onChange={(e) => setBucket(e.target.value)}
           placeholder="assets"
         />
-        {nameError && <span className="block text-[11px] text-danger">{nameError}</span>}
+        {nameError && <span className="block text-2xs text-danger">{nameError}</span>}
       </label>
       <label className="block space-y-1.5">
-        <span className="text-[11px] text-muted">TTL</span>
+        <span className="text-2xs text-muted">TTL</span>
         <input
           className="field tabular-nums"
           value={ttl}
           onChange={(e) => setTtl(e.target.value)}
           placeholder="∞ or 1h"
         />
-        {ttlError && <span className="block text-[11px] text-danger">{ttlError}</span>}
+        {ttlError && <span className="block text-2xs text-danger">{ttlError}</span>}
       </label>
       <label className="block space-y-1.5">
-        <span className="text-[11px] text-muted">Storage</span>
+        <span className="text-2xs text-muted">Storage</span>
         <Select
           value={storage}
           onChange={setStorage}

@@ -3,6 +3,7 @@
  * webview would otherwise act on: Ctrl/⌘ with + - = 0, Ctrl/⌘ + scroll (and the
  * touchpad pinch Chromium reports as one), and Safari's pinch gestures.
  * On Linux, WebKitGTK's own pinch and Ctrl+scroll are stopped natively (main.rs).
+ * The keys still work, on the app's own zoom setting (lib/theme.tsx).
  */
 const ZOOM_KEYS = new Set(["+", "=", "-", "_", "0"]);
 

@@ -187,7 +187,7 @@ function Consumers({ connId }: { connId: string }): JSX.Element {
           <SearchInput value={q} onChange={setQ} placeholder="Filter by name, stream, subject…" />
         </div>
         <Select
-          className="w-44"
+          className="w-[11em]"
           value={streamFilter}
           onChange={setStreamFilter}
           options={[{ value: ALL, label: "All streams" }, ...streamNames.map((n) => ({ value: n, label: n }))]}
@@ -285,7 +285,7 @@ function Consumers({ connId }: { connId: string }): JSX.Element {
                         </td>
                         <td className={cx("px-2 py-2 font-mono font-medium", active ? "text-accent" : "text-content")}>
                           {r.info.name}
-                          <span className="ml-1.5 font-sans text-[10px] font-normal uppercase text-faint">
+                          <span className="ml-1.5 font-sans text-2xs font-normal uppercase text-faint">
                             {r.info.isPull ? "pull" : "push"}
                             {!r.info.durableName && " · eph"}
                             {r.info.paused && <span className="text-warning"> · paused</span>}
@@ -357,7 +357,7 @@ function Num({ v, warn, className }: { v?: number; warn?: boolean; className?: s
   return (
     <td
       className={cx(
-        "px-2 py-2 text-right font-mono tabular-nums",
+        "whitespace-nowrap px-2 py-2 text-right font-mono tabular-nums",
         v === undefined || v === 0 ? "text-faint" : warn ? "text-warning" : "text-content",
         className,
       )}
@@ -428,8 +428,8 @@ function PauseControls(props: { connId: string; stream: string; info: ConsumerIn
           </Button>
         ) : (
           <>
-            <span className="text-[11px] text-muted">Pause for</span>
-            <Select className="w-32" value={seconds} onChange={setSeconds} options={PAUSE_CHOICES} disabled={!!blocked} />
+            <span className="text-2xs text-muted">Pause for</span>
+            <Select className="w-[8.5em]" value={seconds} onChange={setSeconds} options={PAUSE_CHOICES} disabled={!!blocked} />
             <Button size="sm" variant="outline" icon="pause" onClick={askPause} disabled={!!blocked || change.isPending} title={blocked}>
               Pause
             </Button>
@@ -540,7 +540,7 @@ function ConsumerDetail(props: {
                       style={{ left: `${pct(info.ackFloorStreamSeq ?? 0)}%`, width: `${Math.max(0, pct(info.deliveredStreamSeq ?? 0) - pct(info.ackFloorStreamSeq ?? 0))}%` }}
                     />
                   </div>
-                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted">
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-2xs text-muted">
                     <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-positive/60" />acked</span>
                     <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-accent/60" />delivered, unacked</span>
                     <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-surface-2 ring-1 ring-border" />not delivered</span>
@@ -619,7 +619,7 @@ function Stat(props: { label: string; value?: number; warn?: boolean; hint: stri
   const v = props.value;
   return (
     <div className="rounded-lg border border-border px-3 py-2" title={props.hint}>
-      <div className="text-[11px] text-muted">{props.label}</div>
+      <div className="text-2xs text-muted">{props.label}</div>
       <div
         className={cx(
           "font-mono text-lg font-semibold tabular-nums",
@@ -811,7 +811,7 @@ function ConsumerForm({
       </Field>
 
       {isWorkQueue && !isEdit && (
-        <p className="rounded-lg border border-warning/25 bg-warning/10 px-3 py-2 text-[11px] text-content">
+        <p className="rounded-lg border border-warning/25 bg-warning/10 px-3 py-2 text-2xs text-content">
           <span className="font-medium">Work queue stream:</span> each message goes to exactly one consumer, so ack policy is
           locked to Explicit. If another consumer already covers these subjects the server rejects this one; use a
           non-overlapping filter.
@@ -838,7 +838,7 @@ function ConsumerForm({
         </Field>
       )}
       {filterMismatch && (
-        <p className="rounded-lg border border-warning/25 bg-warning/10 px-3 py-2 text-[11px] text-content">
+        <p className="rounded-lg border border-warning/25 bg-warning/10 px-3 py-2 text-2xs text-content">
           <span className="font-medium">Heads up:</span> “{filterTrimmed}” matches none of the stream's subjects. NATS accepts it,
           but the consumer will never receive anything.
         </p>

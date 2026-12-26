@@ -232,7 +232,7 @@ function Dlq({ connId }: { connId: string }): JSX.Element {
         ) : (
           <table className="w-full border-collapse text-sm">
             <thead className="sticky top-0 bg-surface text-left">
-              <tr className="border-b border-border text-[11px] uppercase tracking-wider text-muted">
+              <tr className="border-b border-border text-2xs uppercase tracking-wider text-muted">
                 <th className="px-4 py-2 font-semibold">Time</th>
                 <th className="px-4 py-2 font-semibold">Kind</th>
                 <th className="px-4 py-2 font-semibold">Stream</th>
@@ -266,7 +266,7 @@ function Dlq({ connId }: { connId: string }): JSX.Element {
                       {note && (
                         <span
                           className={cx(
-                            "text-[11px]",
+                            "text-2xs",
                             note.tone === "positive"
                               ? "text-positive"
                               : note.tone === "warning"

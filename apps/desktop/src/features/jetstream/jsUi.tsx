@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { cx, IconButton } from "../../components/ui";
+import { Drawer as SidePanel } from "../../components/Drawer";
 import { Icon } from "../../components/Icon";
 import type { FieldChange, HealthLevel } from "./jsModel";
 
@@ -37,7 +38,7 @@ export function SortHeader<K extends string>(props: {
   const active = props.sort.key === props.col;
   const right = props.align === "right";
   return (
-    <th className={cx("px-2 py-2 font-medium", right && "text-right", props.className)} aria-sort={active ? (props.sort.dir === "asc" ? "ascending" : "descending") : "none"}>
+    <th className={cx("whitespace-nowrap px-2 py-2 font-medium", right && "text-right", props.className)} aria-sort={active ? (props.sort.dir === "asc" ? "ascending" : "descending") : "none"}>
       <button
         type="button"
         onClick={() =>
@@ -126,12 +127,12 @@ export function CopyButton({ text, label = "Copy" }: { text: string; label?: str
 export function CodeBlock({ code, note }: { code: string; note?: ReactNode }): JSX.Element {
   return (
     <div className="space-y-2">
-      {note && <p className="text-[11px] text-muted">{note}</p>}
+      {note && <p className="text-2xs text-muted">{note}</p>}
       <div className="relative">
         <div className="absolute right-1.5 top-1.5">
           <CopyButton text={code} />
         </div>
-        <pre className="max-h-[60vh] overflow-auto rounded-lg border border-border bg-surface-2/60 p-3 pr-10 font-mono text-[11px] leading-relaxed text-content">
+        <pre className="max-h-[60vh] overflow-auto rounded-lg border border-border bg-surface-2/60 p-3 pr-10 font-mono text-2xs leading-relaxed text-content">
           {code}
         </pre>
       </div>
@@ -160,7 +161,7 @@ export function KV({ rows }: { rows: Array<[label: string, value: ReactNode, hin
 export function DetailSection({ title, children }: { title: string; children: ReactNode }): JSX.Element {
   return (
     <section className="space-y-2">
-      <h3 className="text-[11px] font-semibold uppercase tracking-wider text-faint">{title}</h3>
+      <h3 className="text-2xs font-semibold uppercase tracking-wider text-faint">{title}</h3>
       {children}
     </section>
   );
@@ -200,33 +201,20 @@ export function HealthDot({ level, title }: { level: HealthLevel; title?: string
   return <span title={title} className={cx("inline-block h-2 w-2 shrink-0 rounded-full", HEALTH_COLOR[level])} />;
 }
 
-/** Right-hand slide-over for create forms; Esc or the backdrop closes it. */
-export function Drawer(props: { title: string; open: boolean; onClose: () => void; children: ReactNode }): JSX.Element | null {
-  const { open, onClose } = props;
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
-  if (!open) return null;
+/** Right-hand slide-over for create and edit forms. */
+export function Drawer(props: { title: string; open: boolean; onClose: () => void; children: ReactNode }): JSX.Element {
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
-      <button type="button" aria-label="Close" className="absolute inset-0 cursor-default bg-black/40" onClick={onClose} />
-      <aside
-        role="dialog"
-        aria-label={props.title}
-        className="relative flex h-full w-full max-w-md animate-fade-in flex-col border-l border-border bg-surface shadow-pop"
-      >
-        <header className="flex items-center justify-between border-b border-border px-4 py-3">
-          <h2 className="text-sm font-semibold text-content">{props.title}</h2>
-          <IconButton icon="x" label="Close" onClick={onClose} />
-        </header>
-        <div className="min-h-0 flex-1 overflow-y-auto p-4">{props.children}</div>
-      </aside>
-    </div>
+    <SidePanel
+      open={props.open}
+      onClose={props.onClose}
+      label={props.title}
+      closeLabel="Close"
+      width="28rem"
+      dim
+      title={<h2 className="py-1 text-sm font-semibold text-content">{props.title}</h2>}
+    >
+      <div className="min-h-0 flex-1 overflow-y-auto p-4">{props.children}</div>
+    </SidePanel>
   );
 }
 
@@ -237,9 +225,9 @@ export function Field(props: { label: ReactNode; hint?: ReactNode; error?: strin
       <span className="text-xs font-medium text-content">{props.label}</span>
       {props.children}
       {props.error ? (
-        <span className="block text-[11px] text-danger">{props.error}</span>
+        <span className="block text-2xs text-danger">{props.error}</span>
       ) : (
-        props.hint && <span className="block text-[11px] text-faint">{props.hint}</span>
+        props.hint && <span className="block text-2xs text-faint">{props.hint}</span>
       )}
     </label>
   );
@@ -250,7 +238,7 @@ export function ChangePreview(props: { changes: FieldChange[]; warnings?: string
   const { changes, warnings = [] } = props;
   return (
     <div className="space-y-2 rounded-lg border border-border p-3" aria-label="Changes to save">
-      <span className="text-[11px] font-semibold uppercase tracking-wider text-faint">
+      <span className="text-2xs font-semibold uppercase tracking-wider text-faint">
         {changes.length === 0 ? "No changes yet" : `Changes (${changes.length})`}
       </span>
       {changes.length > 0 && (
@@ -266,7 +254,7 @@ export function ChangePreview(props: { changes: FieldChange[]; warnings?: string
         </ul>
       )}
       {warnings.map((w) => (
-        <p key={w} className="flex gap-1.5 rounded-md bg-warning/10 px-2 py-1.5 text-[11px] text-warning">
+        <p key={w} className="flex gap-1.5 rounded-md bg-warning/10 px-2 py-1.5 text-2xs text-warning">
           <Icon name="alert" className="mt-px h-3.5 w-3.5 shrink-0" />
           {w}
         </p>

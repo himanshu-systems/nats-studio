@@ -384,7 +384,7 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
         <div className="flex flex-wrap items-center gap-2">
           <SubjectInput
             connId={connId}
-            className="max-w-[260px]"
+            className="max-w-[16em]"
             value={subject}
             onChange={setSubject}
             placeholder="events.>"
@@ -448,7 +448,7 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
           <div className="space-y-2 border-b border-border px-4 py-2">
             <div className="flex flex-wrap items-center gap-2">
               <input
-                className="field max-w-[220px]"
+                className="field max-w-[14em]"
                 value={filterText}
                 onChange={(e) => setFilterText(e.target.value)}
                 placeholder="Filter by subject…"
@@ -458,7 +458,7 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
                 Exact match
               </label>
               <Select
-                className="w-28"
+                className="w-[7em]"
                 searchable={false}
                 value={String(speed)}
                 onChange={(v) => setSpeed(v === "instant" ? "instant" : (Number(v) as Speed))}
@@ -507,7 +507,7 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
                 </li>
               )}
               {rows.from > 0 && (
-                <li className="px-4 py-1.5 text-[11px] text-muted">
+                <li className="px-4 py-1.5 text-2xs text-muted">
                   {rows.from.toLocaleString()} earlier. Move the slider or filter to reach them.
                 </li>
               )}
@@ -525,7 +525,7 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="truncate text-sm font-medium text-content">{m.message.subject}</span>
-                        <span className="flex shrink-0 items-center gap-2 text-[10px] text-faint">
+                        <span className="flex shrink-0 items-center gap-2 text-2xs text-faint">
                           <span className="tabular-nums">+{(m.receivedAtMs / 1000).toFixed(2)}s</span>
                           <span className="tabular-nums">{fmtBytes(m.message.size)}</span>
                         </span>
@@ -536,7 +536,7 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
                 );
               })}
               {rows.to < filtered.length && (
-                <li className="px-4 py-1.5 text-[11px] text-muted">{(filtered.length - rows.to).toLocaleString()} later.</li>
+                <li className="px-4 py-1.5 text-2xs text-muted">{(filtered.length - rows.to).toLocaleString()} later.</li>
               )}
             </ul>
 

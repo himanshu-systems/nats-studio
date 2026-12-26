@@ -98,7 +98,7 @@ export function Panel({
 
 export function SectionLabel({ children }: { children: ReactNode }): JSX.Element {
   return (
-    <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">{children}</span>
+    <span className="text-2xs font-semibold uppercase tracking-wider text-muted">{children}</span>
   );
 }
 
@@ -115,7 +115,7 @@ export function Badge({ tone = "neutral", children }: { tone?: Tone; children: R
   return (
     <span
       className={cx(
-        "inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium",
+        "inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-2xs font-medium",
         TONES[tone],
       )}
     >

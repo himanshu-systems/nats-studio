@@ -737,7 +737,7 @@ export function PayloadView({ view, className }: { view: MessageView; className?
               type="button"
               onClick={() => setPicked(m)}
               className={cx(
-                "rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors",
+                "rounded-md px-2.5 py-1 text-2xs font-medium transition-colors",
                 mode === m ? "bg-accent text-accent-content shadow-sm" : "text-muted hover:text-content",
               )}
             >
@@ -747,7 +747,7 @@ export function PayloadView({ view, className }: { view: MessageView; className?
         </div>
         <div className="flex items-center gap-2">
           {unpacked && (
-            <span className="text-[11px] text-faint">
+            <span className="text-2xs text-faint">
               {packing === "gzip" ? "gzip" : "zlib"} · {unpacked.cut ? "first " : ""}
               {fmtBytes(unpacked.bytes.length)} unpacked
             </span>
@@ -755,7 +755,7 @@ export function PayloadView({ view, className }: { view: MessageView; className?
           <button
             type="button"
             onClick={copy}
-            className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-1.5 py-1 text-[11px] text-muted transition-colors hover:text-content"
+            className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-1.5 py-1 text-2xs text-muted transition-colors hover:text-content"
           >
             <Icon name={copied ? "check" : "copy"} size={13} />
             {copied ? "Copied" : "Copy"}

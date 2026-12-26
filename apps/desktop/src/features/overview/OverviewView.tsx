@@ -404,7 +404,7 @@ function Permission({ title, perm }: { title: string; perm?: SubjectPermissionDt
           <div className="mt-2 space-y-2 pl-4">
             {groups.jetstreamApi.length > 0 && (
               <div className="flex flex-wrap items-center gap-1">
-                <span className="mr-1 font-mono text-[11px] text-faint">$JS.API.</span>
+                <span className="mr-1 font-mono text-2xs text-faint">$JS.API.</span>
                 {groups.jetstreamApi.map((s) => (
                   <Chip key={s} faint title={`$JS.API.${s}`}>
                     {s}
@@ -640,12 +640,12 @@ function JetStreamSection(props: {
                     title={`Open ${s.config.name} in Streams`}
                     className="flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left hover:bg-surface-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
                   >
-                    <span className="w-32 shrink-0 truncate font-mono text-xs text-content">{s.config.name}</span>
+                    <span className="w-[11em] shrink-0 truncate font-mono text-xs text-content">{s.config.name}</span>
                     <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2">
                       <span className="block h-full rounded-full bg-accent/70" style={{ width: `${(s.state.bytes / widest) * 100}%` }} />
                     </span>
-                    <span className="w-16 shrink-0 text-right font-mono text-xs tabular-nums text-content">{fmtBytes(s.state.bytes)}</span>
-                    <span className="w-24 shrink-0 text-right text-xs tabular-nums text-muted">{fmtInt(s.state.messages)} msgs</span>
+                    <span className="w-[6em] shrink-0 whitespace-nowrap text-right font-mono text-xs tabular-nums text-content">{fmtBytes(s.state.bytes)}</span>
+                    <span className="w-[8em] shrink-0 whitespace-nowrap text-right text-xs tabular-nums text-muted">{fmtInt(s.state.messages)} msgs</span>
                   </button>
                 </li>
               ))}
@@ -849,7 +849,7 @@ function HeaderFact({ label, tip, children }: { label: string; tip?: string; chi
 
 /** A literal the user may type or search for: a subject, user, address, version. */
 function Lit({ children, small }: { children: ReactNode; small?: boolean }): JSX.Element {
-  return <span className={cx("font-mono text-content", small ? "text-[11px]" : "text-[0.8125rem]")}>{children}</span>;
+  return <span className={cx("font-mono text-content", small ? "text-2xs" : "text-code")}>{children}</span>;
 }
 
 function Th({ children, right }: { children: ReactNode; right?: boolean }): JSX.Element {

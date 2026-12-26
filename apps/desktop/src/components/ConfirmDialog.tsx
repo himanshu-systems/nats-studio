@@ -1,5 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { useEscape } from "../lib/useEscape";
 import { Icon } from "./Icon";
 import { Button } from "./ui";
 
@@ -46,15 +47,8 @@ export function ConfirmProvider({ children }: { children: ReactNode }): JSX.Elem
     setPending(null);
   };
 
-  useEffect(() => {
-    if (!pending) return;
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === "Escape") settle(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pending]);
+  // Cancels the dialog only, not the panel it was opened from.
+  useEscape(pending !== null, () => settle(false));
 
   return (
     <Ctx.Provider value={confirm}>

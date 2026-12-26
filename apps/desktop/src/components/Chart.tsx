@@ -14,6 +14,8 @@ export interface Series {
 const DEFAULT_COLOR = "rgb(var(--c-accent))";
 const W = 600;
 const PAD_Y = 6;
+/** Room for the y-axis labels, which grow with the text size. */
+const GUTTER = "calc(3.25rem * var(--text-scale, 1))";
 
 /**
  * Themed time-series line chart (inline SVG, no chart library).
@@ -108,12 +110,12 @@ export function LineChart({
     <div className="flex flex-col gap-1">
       <div className="flex" style={{ height: H }}>
         {/* y-axis gutter: labels never sit on top of the line */}
-        <div className="relative w-12 shrink-0">
+        <div className="relative shrink-0" style={{ width: GUTTER }}>
           {all.length > 0 &&
             ticks.map((t, k) => (
               <span
                 key={k}
-                className="absolute right-2 -translate-y-1/2 whitespace-nowrap text-[10px] tabular-nums text-faint"
+                className="absolute right-2 -translate-y-1/2 whitespace-nowrap text-2xs tabular-nums text-faint"
                 style={{ top: `${((PAD_Y + ((H - 2 * PAD_Y) * k) / 3) / H) * 100}%` }}
               >
                 {formatY(t)}
@@ -195,7 +197,7 @@ export function LineChart({
               })}
               <div
                 role="tooltip"
-                className="pointer-events-none absolute top-1 z-10 min-w-[7rem] rounded-md border border-border bg-surface px-2 py-1.5 text-[11px] shadow-lg"
+                className="pointer-events-none absolute top-1 z-10 min-w-[7rem] rounded-md border border-border bg-surface px-2 py-1.5 text-2xs shadow-lg"
                 style={hoverLeftHalf ? { left: `calc(${xPct(hoverPoint.t)} + 8px)` } : { right: `calc(100% - ${xPct(hoverPoint.t)} + 8px)` }}
               >
                 {times && windowMs && (
@@ -219,8 +221,8 @@ export function LineChart({
 
       {times && windowMs && (
         <div className="flex">
-          <div className="w-12 shrink-0" />
-          <div className="relative h-3 flex-1 text-[10px] tabular-nums text-faint">
+          <div className="shrink-0" style={{ width: GUTTER }} />
+          <div className="relative h-[1.3em] flex-1 text-2xs tabular-nums text-faint">
             {timeTicks(windowMs).map((tk, k, arr) => (
               <span
                 key={tk.label}

@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { useTextScale } from "../lib/appearance";
 import { Icon } from "./Icon";
 
 const TIP_WIDTH = 240;
@@ -15,11 +16,12 @@ export function InfoTip({ text }: { text: ReactNode }): JSX.Element {
   const [hover, setHover] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const open = pinned || hover;
+  const width = Math.round(TIP_WIDTH * useTextScale());
 
   const place = (): void => {
     const r = btnRef.current?.getBoundingClientRect();
     if (!r) return;
-    const left = Math.max(8, Math.min(r.left + r.width / 2 - TIP_WIDTH / 2, window.innerWidth - TIP_WIDTH - 8));
+    const left = Math.max(8, Math.min(r.left + r.width / 2 - width / 2, window.innerWidth - width - 8));
     setPos({ top: r.bottom + 6, left });
   };
 
@@ -50,8 +52,8 @@ export function InfoTip({ text }: { text: ReactNode }): JSX.Element {
         createPortal(
           <span
             role="tooltip"
-            style={{ position: "fixed", top: pos.top, left: pos.left, width: TIP_WIDTH }}
-            className="z-[100] rounded-lg border border-border bg-overlay p-2 text-[11px] font-normal normal-case leading-snug text-content shadow-pop"
+            style={{ position: "fixed", top: pos.top, left: pos.left, width }}
+            className="z-[100] rounded-lg border border-border bg-overlay p-2 text-2xs font-normal normal-case leading-snug text-content shadow-pop"
           >
             {text}
           </span>,
@@ -64,7 +66,7 @@ export function InfoTip({ text }: { text: ReactNode }): JSX.Element {
 /** A field label with a trailing (i) tooltip explaining the option. */
 export function TipLabel({ children, tip }: { children: ReactNode; tip: ReactNode }): JSX.Element {
   return (
-    <span className="flex items-center gap-1 text-[11px] text-muted">
+    <span className="flex items-center gap-1 text-2xs text-muted">
       {children}
       <InfoTip text={tip} />
     </span>

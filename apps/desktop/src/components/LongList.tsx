@@ -1,15 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useTextScale } from "../lib/appearance";
 
 /** Rows drawn above and below what's in view, so scrolling shows no gaps. */
 const SPARE = 20;
 
 /**
  * A list that draws only the rows in view, so a bucket with a hundred thousand
- * keys costs no more than one with fifty. Every row is `rowHeight` pixels.
+ * keys costs no more than one with fifty. Every row is `rowHeight` pixels, and
+ * taller or shorter with the text size.
  */
 export function LongList<T>({
   items,
-  rowHeight,
+  rowHeight: designed,
   keyOf,
   children,
   className,
@@ -22,6 +24,7 @@ export function LongList<T>({
   className?: string;
   label: string;
 }): JSX.Element {
+  const rowHeight = Math.round(designed * useTextScale());
   const ref = useRef<HTMLUListElement>(null);
   const [view, setView] = useState({ top: 0, height: 0 });
   const measure = (): void => {

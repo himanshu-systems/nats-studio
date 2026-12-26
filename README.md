@@ -33,8 +33,9 @@ It’s built with **Rust + Tauri v2** (small, secure, no Electron) and **React +
 - The overview shows who you are logged in as and what you may publish and subscribe to, with a live test against the server, plus server health and JetStream usage.
 
 **Appearance**
-- Eight colour themes in light and dark, your own accent colour, interface size and reduced motion.
-- Choose the interface font and the code font (shipped with the app, so it looks the same on every machine), the size of subjects and payloads, ligatures and line wrapping.
+- Eight colour themes in light and dark, your own accent colour and reduced motion.
+- Choose the interface font and the code font (shipped with the app, so it looks the same on every machine), one text size for the whole app, ligatures and line wrapping.
+- Zoom the whole window (Ctrl or ⌘ with + − 0) and shrink the sidebar to icons (Ctrl or ⌘ B).
 - Times as local, with milliseconds, or ISO 8601 (UTC). It can reopen the last page you were on.
 
 **Messages**

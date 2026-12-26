@@ -122,7 +122,7 @@ export function Combo(props: {
               )}
               {item.badge && (
                 <span
-                  className="shrink-0 rounded bg-surface-2 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted"
+                  className="shrink-0 rounded bg-surface-2 px-1.5 py-0.5 text-2xs uppercase tracking-wide text-muted"
                   title={item.badgeTitle}
                 >
                   {item.badge}

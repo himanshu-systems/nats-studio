@@ -1,7 +1,9 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { isTauri } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ipc, ThemePreference } from "@bindings";
-import { applyAppearance, DEFAULT_APPEARANCE, loadAppearance, type Appearance } from "./appearance";
+import { applyAppearance, DEFAULT_APPEARANCE, loadAppearance, stepZoom, type Appearance } from "./appearance";
+import { isZoomKey } from "./noZoom";
 
 type Resolved = "light" | "dark";
 
@@ -64,6 +66,20 @@ export function ThemeProvider({ children }: { children: ReactNode }): JSX.Elemen
     setAppearanceState((a) => ({ ...a, ...change }));
   const resetAppearance = (): void => setAppearanceState(DEFAULT_APPEARANCE);
 
+  // The keys a browser zooms with change the app's own zoom instead (the page
+  // itself never zooms: see `noZoom`).
+  useEffect(() => {
+    if (!isTauri()) return;
+    const onKey = (e: KeyboardEvent): void => {
+      if (!isZoomKey(e)) return;
+      e.preventDefault();
+      const by = e.key === "-" || e.key === "_" ? -1 : 1;
+      setAppearanceState((a) => ({ ...a, scale: e.key === "0" ? 100 : stepZoom(a.scale, by) }));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   // Apply on preference change; follow the OS while on "system".
   useEffect(() => {
     const next = resolve(pref);
@@ -81,6 +97,14 @@ export function ThemeProvider({ children }: { children: ReactNode }): JSX.Elemen
     mq.addEventListener("change", onChange);
     return () => mq.removeEventListener("change", onChange);
   }, [pref]);
+
+  // The title bar the system draws (macOS, Windows) follows the app's mode too.
+  useEffect(() => {
+    if (!isTauri()) return;
+    void Promise.resolve()
+      .then(() => getCurrentWindow().setTheme(pref === ThemePreference.System ? null : resolved))
+      .catch(() => {});
+  }, [pref, resolved]);
 
   // Hydrate the persisted preference from backend Settings once.
   useEffect(() => {

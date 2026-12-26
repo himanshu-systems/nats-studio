@@ -729,7 +729,7 @@ function Fact({ label, tip, children }: { label: string; tip?: string; children:
 
 /** A literal the user may type or search for: a subject, user, address, version. */
 function Lit({ children }: { children: ReactNode }): JSX.Element {
-  return <span className="font-mono text-[0.8125rem] text-content">{children}</span>;
+  return <span className="font-mono text-code text-content">{children}</span>;
 }
 
 /** `1048576` → `1 MiB`. */
@@ -751,10 +751,10 @@ function FormPane({ title, intro, children }: { title: string; intro?: ReactNode
 function Command({ text }: { text: string }): JSX.Element {
   return (
     <div className="flex items-start gap-2 rounded-lg border border-border bg-surface px-3 py-2.5">
-      <span aria-hidden className="select-none font-mono text-xs leading-5 text-faint">
+      <span aria-hidden className="select-none font-mono text-xs leading-relaxed text-faint">
         $
       </span>
-      <code className="min-w-0 flex-1 whitespace-pre-wrap break-all font-mono text-xs leading-5 text-content">{text}</code>
+      <code className="min-w-0 flex-1 whitespace-pre-wrap break-all font-mono text-xs leading-relaxed text-content">{text}</code>
       <CopyButton text={text} label="Copy the command" />
     </div>
   );
@@ -1019,7 +1019,7 @@ export function ProfileForm(props: {
               User JWT
             </TipLabel>
             <textarea
-              className="field min-h-[4.5rem] resize-y break-all font-mono text-[11px]"
+              className="field min-h-[4.5rem] resize-y break-all font-mono text-2xs"
               value={jwt}
               onChange={(e) => setJwt(e.target.value)}
               placeholder="eyJ0eXAiOiJKV1QiLCJhbGciOiJlZDI1NTE5LW5rZXkifQ…"
@@ -1147,7 +1147,7 @@ export function ProfileForm(props: {
               spellCheck={false}
               aria-invalid={inboxError !== null}
             />
-            {inboxError && <p className="text-[11px] text-danger">{inboxError}</p>}
+            {inboxError && <p className="text-2xs text-danger">{inboxError}</p>}
           </div>
         </div>
       </details>
