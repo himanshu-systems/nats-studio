@@ -99,6 +99,16 @@ describe("remembering the choice", () => {
     expect(root.getAttribute("style") || "").toBe("");
   });
 
+  it("moves the old default fonts, saved without being chosen, to the new ones", () => {
+    localStorage.setItem("appearance", JSON.stringify({ uiFont: "inter", codeFont: "jetbrains", textSize: 110 }));
+    expect(loadAppearance()).toMatchObject({ uiFont: "plex", codeFont: "plex", textSize: 110 });
+  });
+
+  it("keeps Inter and JetBrains Mono when they are chosen now", () => {
+    applyAppearance({ ...DEFAULT_APPEARANCE, uiFont: "inter", codeFont: "jetbrains" }, "light");
+    expect(loadAppearance()).toMatchObject({ uiFont: "inter", codeFont: "jetbrains" });
+  });
+
   it("ignores stored values it doesn't know", () => {
     localStorage.setItem("appearance", JSON.stringify({ theme: "gone", accent: "red;x", scale: 500, reduceMotion: "yes", uiFont: "url(x)", codeFont: 7, codeSize: 99, time: "epoch", wrap: "no" }));
     expect(loadAppearance()).toEqual(DEFAULT_APPEARANCE);

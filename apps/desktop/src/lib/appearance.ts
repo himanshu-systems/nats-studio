@@ -129,16 +129,24 @@ export const DEFAULT_APPEARANCE: Appearance = {
 const STORAGE_KEY = "appearance";
 /** What `index.html` applies before the first paint. */
 const BOOT_KEY = "appearance.boot";
+/** Raised when a default changes, so the old one, saved unasked, doesn't stick. */
+const SAVED_VERSION = 2;
 
 const HEX = /^#[0-9a-f]{6}$/i;
 
 /** Read the stored choice, dropping anything this version doesn't know. */
 export function loadAppearance(): Appearance {
-  let raw: Partial<Appearance> = {};
+  let raw: Partial<Appearance> & { version?: number } = {};
   try {
-    raw = (JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as Partial<Appearance>) ?? {};
+    raw = (JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as typeof raw) ?? {};
   } catch {
     /* unreadable: use the defaults */
+  }
+  // Before version 2 the default fonts were Inter and JetBrains Mono, and every
+  // start saved them, chosen or not. Read those two as "no choice".
+  if (raw.version !== SAVED_VERSION) {
+    if (raw.uiFont === "inter") delete raw.uiFont;
+    if (raw.codeFont === "jetbrains") delete raw.codeFont;
   }
   const accent = String(raw.accent);
   const textSize = Number(raw.textSize);
@@ -287,7 +295,7 @@ export function applyAppearance(appearance: Appearance, mode: Mode): void {
   const data = rootData(appearance);
   Object.assign(root.dataset, data);
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(appearance));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...appearance, version: SAVED_VERSION }));
     localStorage.setItem(
       BOOT_KEY,
       JSON.stringify({ light: cssVars(appearance, "light"), dark: cssVars(appearance, "dark"), data }),
