@@ -178,7 +178,7 @@ function Browser({ connId }: { connId: string }): JSX.Element {
 
       {streams.isError && <ErrorNote error={streams.error} />}
 
-      {stream === null && !streams.isLoading && !streams.isError ? (
+      {streams.data && stream === null ? (
         <EmptyState title="No streams">
           This account has no JetStream streams to browse.
         </EmptyState>

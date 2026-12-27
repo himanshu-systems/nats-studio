@@ -402,7 +402,7 @@ function ClientsSection(props: { connz?: ConnzDto; rates: Map<number, ClientRate
     <section className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <MetricLabel tip="Client connections on this server (/connz), with their traffic over the last poll. Click a row for its subscriptions and details.">
-          {`Clients (${fmtInt(total)}${total > all.length ? `, first ${fmtInt(all.length)} listed` : ""})`}
+          {props.connz ? `Clients (${fmtInt(total)}${total > all.length ? `, first ${fmtInt(all.length)} listed` : ""})` : "Clients"}
         </MetricLabel>
         <div className="flex items-center gap-3">
           {sort !== "activity" && (

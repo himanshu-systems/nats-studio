@@ -169,7 +169,7 @@ function Kv({ connId }: { connId: string }): JSX.Element {
 
         {buckets.isError ? (
           <p className="text-xs text-danger">{errorMessage(buckets.error)}</p>
-        ) : bucket === null && !buckets.isLoading ? (
+        ) : buckets.data && bucket === null ? (
           <EmptyState flush title="No KV buckets">
             Create one with the form on the right.
           </EmptyState>

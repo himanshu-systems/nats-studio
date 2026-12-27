@@ -98,7 +98,8 @@ function Consumers({ connId }: { connId: string }): JSX.Element {
       health: consumerHealth(info),
     })),
   );
-  const loading = streams.isLoading || consumerQueries.some((q) => q.isLoading);
+  // Until every list has answered, or failed, nothing is known to be missing.
+  const loading = (!streams.data && !streams.isError) || consumerQueries.some((q) => !q.data && !q.isError);
   const fetching = streams.isFetching || consumerQueries.some((q) => q.isFetching);
   const firstError = streams.error ?? consumerQueries.find((q) => q.isError)?.error;
   const refetchAll = (): void => {
@@ -201,7 +202,7 @@ function Consumers({ connId }: { connId: string }): JSX.Element {
           )}
         >
           <HealthDot level="warn" />
-          Needs attention ({issues})
+          Needs attention{loading || firstError ? "" : ` (${issues})`}
         </button>
         {allRows.length > 0 && (
           <span className="text-xs text-muted">
@@ -228,7 +229,7 @@ function Consumers({ connId }: { connId: string }): JSX.Element {
         <p className="border-b border-border px-4 py-2 text-xs text-danger">{errorMessage(firstError ?? remove.error)}</p>
       )}
 
-      {streamNames.length === 0 && !streams.isLoading && !streams.isError ? (
+      {streams.data && streamNames.length === 0 ? (
         <EmptyState title="No streams">
           Consumers read from a stream. Create a stream first.
         </EmptyState>
@@ -257,7 +258,11 @@ function Consumers({ connId }: { connId: string }): JSX.Element {
             }}
           >
             {rows.length === 0 ? (
-              <p className="px-4 py-8 text-center text-xs text-muted">No consumers match the current filters.</p>
+              (loading || allRows.length > 0) && (
+                <p className="px-4 py-8 text-center text-xs text-muted">
+                  {loading ? "Loading consumers…" : "No consumers match the current filters."}
+                </p>
+              )
             ) : (
               <table className="w-full min-w-[700px] text-left text-xs">
                 <thead className="sticky top-0 z-10 border-b border-border bg-surface">

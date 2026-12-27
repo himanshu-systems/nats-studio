@@ -167,7 +167,7 @@ function Streams({ connId }: { connId: string }): JSX.Element {
         </p>
       )}
 
-      {items.length === 0 && !streams.isLoading && !streams.isError ? (
+      {streams.data && items.length === 0 ? (
         <EmptyState
           title="No streams"
           action={
@@ -195,7 +195,9 @@ function Streams({ connId }: { connId: string }): JSX.Element {
               }
             }}
           >
-            {rows.length === 0 ? (
+            {!streams.data ? (
+              !streams.isError && <p className="px-4 py-8 text-center text-xs text-muted">Loading streams…</p>
+            ) : rows.length === 0 ? (
               <p className="px-4 py-8 text-center text-xs text-muted">No streams match “{q}”.</p>
             ) : (
               <table className="w-full min-w-[620px] text-left text-xs">

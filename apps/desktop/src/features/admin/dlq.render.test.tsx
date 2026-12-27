@@ -113,3 +113,13 @@ describe("Dead Letters", () => {
     expect(screen.getAllByRole("button", { name: "Redeliver" })).toHaveLength(1);
   });
 });
+
+describe("starting to listen", () => {
+  it("does not claim to be listening when nothing could be subscribed", async () => {
+    api.subscribe.mockRejectedValue(new Error("permission denied"));
+    render(<DlqView />);
+    expect(await screen.findByText(/permission denied/)).toBeInTheDocument();
+    expect(await screen.findByText(/, not listening/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start" })).toBeInTheDocument();
+  });
+});

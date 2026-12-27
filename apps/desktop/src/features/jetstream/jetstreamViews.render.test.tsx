@@ -496,26 +496,33 @@ describe("A page in the background", () => {
 });
 
 describe("while the streams are not known", () => {
-  it.each([
+  const CLAIMS = /No streams|No consumers|No messages|Nothing after|Needs attention \(0\)/;
+  const PAGES: [string, JSX.Element][] = [
     ["Streams", <StreamsView />],
     ["Consumers", <ConsumersView />],
     ["Message Browser", <MessageBrowserView />],
     ["Consumer Lab", <ConsumerLabView />],
-  ])("%s does not say there are none when they cannot be listed", async (_name, view) => {
+  ];
+
+  it.each(PAGES)("%s says it is loading, not that anything is missing", async (_name, view) => {
+    api.listStreams.mockReturnValue(new Promise(() => {}));
+    renderView(view);
+    expect((await screen.findAllByText(/^Loading/)).length).toBeGreaterThan(0);
+    expect(document.body.textContent).not.toMatch(CLAIMS);
+  });
+
+  it.each(PAGES)("%s shows the error, and claims nothing, when they cannot be listed", async (_name, view) => {
     api.listStreams.mockRejectedValue(new Error("no responders"));
     renderView(view);
     expect(await screen.findByText(/no responders/)).toBeInTheDocument();
-    for (const claim of ["No streams", "No consumers", "No messages in range", "Loading…"]) {
-      expect(screen.queryByText(claim)).not.toBeInTheDocument();
-    }
+    expect(document.body.textContent).not.toMatch(CLAIMS);
+    expect(screen.queryByText(/^Loading/)).not.toBeInTheDocument();
   });
 
-  it("Message Browser says it is loading, not that there are no messages", async () => {
-    api.listStreams.mockReturnValue(new Promise(() => {}));
-    renderView(<MessageBrowserView />);
-    // The picker and the range above the list.
-    expect(await screen.findAllByText("Loading…")).toHaveLength(2);
-    expect(screen.queryByText("No messages in range")).not.toBeInTheDocument();
-    expect(screen.queryByText("No streams")).not.toBeInTheDocument();
+  it("Consumers keeps loading until each stream's consumers have been listed", async () => {
+    api.listConsumers.mockReturnValue(new Promise(() => {}));
+    renderView(<ConsumersView />);
+    expect(await screen.findByText("Loading consumers…")).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(CLAIMS);
   });
 });
