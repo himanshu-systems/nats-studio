@@ -75,7 +75,8 @@ jobs:
           fi
           {
             echo "highlights<<END_OF_HIGHLIGHTS"
-            tr -d '\r' < CHANGELOG.md | awk -v title="## [$version]" 'index($0, title) == 1 { on = 1; next } on && /^##/ { exit } on'
+            # No pipe: awk stops early, which would kill the writer and fail the step.
+            awk -v title="## [$version]" '{ sub(/\r$/, "") } index($0, title) == 1 { on = 1; next } on && /^##/ { exit } on' CHANGELOG.md
             echo "END_OF_HIGHLIGHTS"
           } >> "$GITHUB_OUTPUT"
 
