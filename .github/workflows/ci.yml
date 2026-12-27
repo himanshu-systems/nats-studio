@@ -20,13 +20,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
-        with:
-          version: 9
       - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Tauri crate and npm versions match (else `tauri build` refuses to release)
         run: node scripts/check-tauri-versions.mjs
       - name: Type-check + build
@@ -43,13 +41,11 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev patchelf libayatana-appindicator3-dev
       - uses: Swatinem/rust-cache@v2
       - uses: pnpm/action-setup@v6
-        with:
-          version: 9
       - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Build frontend (the Tauri bin embeds ../dist via generate_context!)
         run: pnpm --filter nats-studio-desktop build
       - name: rustfmt
@@ -128,13 +124,11 @@ jobs:
         with:
           key: ${{ matrix.os }}
       - uses: pnpm/action-setup@v6
-        with:
-          version: 9
       - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Build frontend
         run: pnpm --filter nats-studio-desktop build
       - name: cargo build
