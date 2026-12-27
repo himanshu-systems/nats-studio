@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type JSX } from "react";
 import { createPortal } from "react-dom";
 import { cx, IconButton } from "./ui";
 

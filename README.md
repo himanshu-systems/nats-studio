@@ -92,7 +92,7 @@ The builds are not code-signed yet, so your computer may warn you on first launc
 - **macOS:** open the app once, then go to **System Settings → Privacy & Security** and choose **Open Anyway**. If macOS says the app is damaged, run `xattr -cr "/Applications/NATS Studio.app"`.
 
 ### Build from source
-Prerequisites: [Rust](https://rustup.rs), [Node 20+](https://nodejs.org), [pnpm](https://pnpm.io), and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your OS (WebView2 for Windows, `webkit2gtk` for Linux).
+Prerequisites: [Rust](https://rustup.rs), [Node 22.12+](https://nodejs.org), [pnpm](https://pnpm.io), and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your OS (WebView2 for Windows, `webkit2gtk` for Linux).
 
 ```bash
 git clone https://github.com/himanshu-systems/nats-studio.git nats-studio

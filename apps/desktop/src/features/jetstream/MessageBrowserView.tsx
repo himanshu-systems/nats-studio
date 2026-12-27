@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type JSX } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ipc, StreamRetention } from "@bindings";
 import type { MessageView, StoredMessageDto, StreamInfoDto } from "@bindings";

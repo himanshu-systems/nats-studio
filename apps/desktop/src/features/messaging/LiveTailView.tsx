@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type JSX } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { ipc, PayloadEncoding, type MessageView, type SubStreamEvent } from "@bindings";
 import { keepNewest, useCoalesced } from "../../lib/messageBuffer";

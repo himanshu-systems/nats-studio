@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type JSX } from "react";
 import type { MessageView, MessageHeader } from "@bindings";
 import { NatsStudioError } from "@bindings";
 import { Badge, cx } from "../../components/ui";

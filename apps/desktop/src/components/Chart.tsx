@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type JSX } from "react";
 import { niceAxis } from "../lib/monitorMetrics";
 import { monotonePath, nearestByTime, splitOnGaps, timeTicks, type TimePoint } from "../lib/chartMath";
 

@@ -1,3 +1,4 @@
+import type { JSX } from "react";
 import { GLOSSARY, PAGE_GUIDES } from "../lib/pageGuides";
 import { findNavItem } from "../nav";
 import { Drawer } from "./Drawer";

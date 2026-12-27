@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useState, type JSX } from "react";
 import { ConnectionStatus, UserAuthority } from "@bindings";
 import { AUTHORITY_LABEL } from "../lib/access";
 import { useUiStore } from "../lib/uiStore";

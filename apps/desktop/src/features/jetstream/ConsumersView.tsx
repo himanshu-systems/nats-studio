@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type JSX } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ipc, StreamRetention } from "@bindings";
 import type { ConsumerConfigDto, ConsumerInfoDto, StreamInfoDto } from "@bindings";

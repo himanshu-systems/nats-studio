@@ -1,6 +1,6 @@
 import { useInFront } from "../../lib/inFront";
 import { accessFor } from "../../lib/access";
-import { useState, type ReactNode } from "react";
+import { useState, type ReactNode, type JSX } from "react";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import {
   CapabilityAccess,

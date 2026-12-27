@@ -1,4 +1,4 @@
-import { useState, type InputHTMLAttributes } from "react";
+import { useState, type InputHTMLAttributes, type JSX } from "react";
 
 /**
  * A number box that can be emptied while a new number is typed. Refilling it

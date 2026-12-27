@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type JSX } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ipc, BodyFormat, ErrorCode, NatsStudioError, PayloadEncoding, SavedRequestMode, type SavedRequestDto } from "@bindings";
 import { useAccess } from "../../lib/access";

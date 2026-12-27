@@ -11,6 +11,14 @@ updates:
       rust-deps:
         patterns: ["*"]
         update-types: ["minor", "patch"]
+    ignore:
+      # These have to be the versions Tauri is built with (see
+      # apps/desktop/src-tauri/Cargo.toml): a newer one does not compile.
+      # They move by hand when Tauri does.
+      - dependency-name: "webview2-com"
+      - dependency-name: "windows-core"
+      - dependency-name: "webkit2gtk"
+      - dependency-name: "gtk"
   - package-ecosystem: npm
     # pnpm workspace: the only lockfile is the root pnpm-lock.yaml. Pointing at
     # /apps/desktop made Dependabot edit package.json without the lockfile, so
@@ -20,6 +28,13 @@ updates:
       interval: weekly
     open-pull-requests-limit: 5
     groups:
+      # react and react-dom must be the same version, and their types follow:
+      # one of them alone still builds, and the app then opens to a blank window.
+      react:
+        patterns: ["react", "react-dom", "@types/react", "@types/react-dom"]
+      # The React plugin and Vitest follow Vite's major version.
+      vite:
+        patterns: ["vite", "vitest", "@vitejs/*"]
       frontend-deps:
         patterns: ["*"]
         update-types: ["minor", "patch"]

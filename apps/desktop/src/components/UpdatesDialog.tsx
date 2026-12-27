@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode, type JSX } from "react";
 import { createPortal } from "react-dom";
 import type { Update } from "@tauri-apps/plugin-updater";
 import { fmtBytes } from "../features/jetstream/jsFormat";

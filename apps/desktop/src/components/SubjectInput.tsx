@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type JSX } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { ipc } from "@bindings";
 import { suggestSubjects, type SubjectSuggestion, type SuggestionSource } from "../lib/subjectSuggest";

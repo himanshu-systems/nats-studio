@@ -20,9 +20,8 @@
     "esModuleInterop": true,
     "allowImportingTsExtensions": true,
     "forceConsistentCasingInFileNames": true,
-    "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*"],
+      "@/*": ["./src/*"],
       "@bindings": ["../../packages/ns-bindings/src/index.ts"],
       "@bindings/*": ["../../packages/ns-bindings/src/*"]
     }

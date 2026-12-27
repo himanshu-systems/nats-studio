@@ -29,6 +29,8 @@ jobs:
         run: node scripts/check-tauri-versions.mjs
       - name: Type-check + build
         run: pnpm --filter nats-studio-desktop build
+      - name: Tests
+        run: pnpm --filter nats-studio-desktop test
 
   rust-lint:
     name: Rust (fmt + clippy + check-layers)

@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode, type JSX } from "react";
 import { createPortal } from "react-dom";
 import { useTextScale } from "../lib/appearance";
 import { Icon } from "./Icon";

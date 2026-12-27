@@ -1,3 +1,4 @@
+import type { JSX } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ipc, KvOperation } from "@bindings";
 import type { KvRevisionDto } from "@bindings";

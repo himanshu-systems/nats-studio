@@ -1,3 +1,4 @@
+import type { JSX } from "react";
 import { forget, useRecent, type RecentKind } from "../lib/recents";
 import { Combo } from "./Combo";
 import { cx } from "./ui";

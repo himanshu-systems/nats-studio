@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState, type ReactNode, type JSX } from "react";
 import { ConnectionStatus } from "@bindings";
 import { accessFor } from "../lib/access";
 import { useActiveConnection } from "../lib/activeConnection";

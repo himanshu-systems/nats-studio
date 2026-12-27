@@ -197,7 +197,7 @@ flowchart TB
     classDef infra fill:#234d34,stroke:#4caf7d,color:#fff
     classDef ext fill:#333,stroke:#888,color:#fff
 
-    subgraph FE["Frontend (React 18 WebView)"]
+    subgraph FE["Frontend (React 19 WebView)"]
         RQ["TanStack Query cache<br/>(all server-state)"]:::fe
         ZU["Zustand<br/>(UI/session)"]:::fe
         HK["useAppEvents() / useStreamChannel()"]:::fe

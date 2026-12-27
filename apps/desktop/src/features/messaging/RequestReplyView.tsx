@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type JSX } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ipc, PayloadEncoding, SavedRequestMode, type MessageView, type SavedRequestDto } from "@bindings";
 import { useAccess } from "../../lib/access";

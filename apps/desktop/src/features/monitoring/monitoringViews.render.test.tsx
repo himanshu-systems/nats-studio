@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ReactNode } from "react";
+import type { ReactNode, JSX } from "react";
 import { type ConnInfoDto, type ConnzDto, type VarzDto } from "@bindings";
 
 const api = vi.hoisted(() => ({

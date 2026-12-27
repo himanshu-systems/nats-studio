@@ -28,7 +28,7 @@ export function rowWindow(total: number, index: number, length: number): { from:
 export function useCoalesced(run: () => void, ms: number): () => void {
   const latest = useRef(run);
   latest.current = run;
-  const timer = useRef<ReturnType<typeof setTimeout>>();
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(
     () => () => {
       clearTimeout(timer.current);

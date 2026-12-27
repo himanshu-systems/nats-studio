@@ -1,5 +1,5 @@
 import { AUTHORITY_LABEL } from "../../lib/access";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type JSX } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { open } from "@tauri-apps/plugin-dialog";
 import { ConnectionStatus, IdentitySource, NatsStudioError, ipc, type ConnectionAuth, type ConnectionProfile, type ConnectionProfileInput, type ConnectionSummary, type ListProfilesResponse, type SessionIdentityDto, type TlsConfig, UserAuthority } from "@bindings";

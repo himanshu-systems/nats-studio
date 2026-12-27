@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type JSX } from "react";
 import { useTextScale } from "../lib/appearance";
 
 /** Rows drawn above and below what's in view, so scrolling shows no gaps. */

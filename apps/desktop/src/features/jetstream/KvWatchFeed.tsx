@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type JSX } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ipc, KvOperation } from "@bindings";
 import type { KvRevisionDto, KvWatchEvent } from "@bindings";
