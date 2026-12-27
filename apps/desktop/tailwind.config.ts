@@ -63,6 +63,8 @@ export default {
         "fade-out": { from: { opacity: "1" }, to: { opacity: "0" } },
         "slide-in": { from: { transform: "translateX(100%)" }, to: { transform: "translateX(0)" } },
         "slide-out": { from: { transform: "translateX(0)" }, to: { transform: "translateX(100%)" } },
+        // A quarter-width bar crossing its track, for a size not yet known.
+        travel: { from: { transform: "translateX(-100%)" }, to: { transform: "translateX(400%)" } },
       },
       // The slide times match `SLIDE_MS` in `components/Drawer.tsx`.
       animation: {
@@ -70,6 +72,7 @@ export default {
         "fade-out": "fade-out 0.18s ease-in forwards",
         "slide-in": "slide-in 0.18s ease-out",
         "slide-out": "slide-out 0.18s ease-in forwards",
+        travel: "travel 1.3s linear infinite",
       },
     },
   },

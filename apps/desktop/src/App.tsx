@@ -4,6 +4,7 @@ import { ConnectionScope, useActiveConnection } from "@/lib/activeConnection";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { InFront } from "@/lib/inFront";
 import { useLiveEvents } from "@/lib/liveEvents";
+import { useStartupUpdateCheck } from "@/lib/updates";
 import { PermissionNotices } from "@/components/PermissionNotices";
 import { findNavItem } from "@/nav";
 import { instanceKey, isScoped, keepInstances, type Instance } from "@/lib/viewInstances";
@@ -91,6 +92,7 @@ function ViewInstance({ view, connectionId }: Instance): JSX.Element {
  */
 export default function App(): JSX.Element {
   useLiveEvents();
+  useStartupUpdateCheck();
   const view = useUiStore((s) => s.view);
   const { activeId, connections } = useActiveConnection();
   const activeKey = instanceKey(view, activeId);

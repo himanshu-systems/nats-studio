@@ -1,26 +1,20 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { check, type Update } from "@tauri-apps/plugin-updater";
-import { relaunch } from "@tauri-apps/plugin-process";
+import type { Update } from "@tauri-apps/plugin-updater";
+import { fmtBytes } from "../features/jetstream/jsFormat";
 import { releaseDate, releaseNotes, spans, type Span } from "../lib/releaseNotes";
+import {
+  checksOnStart,
+  downloadPercent,
+  setChecksOnStart,
+  STALL_MS,
+  useUpdates,
+  type UpdatePhase,
+} from "../lib/updates";
 import { useEscape } from "../lib/useEscape";
 import { Icon } from "./Icon";
 import { Logo } from "./Logo";
-import { Button, cx } from "./ui";
-
-type Phase =
-  | { kind: "idle" }
-  | { kind: "checking" }
-  | { kind: "up-to-date" }
-  | { kind: "available"; update: Update }
-  | { kind: "downloading"; update: Update; downloaded: number; total: number }
-  | { kind: "installing" }
-  | { kind: "error"; message: string }
-  | { kind: "install-failed"; update: Update; message: string };
-
-function errMessage(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
+import { Button, cx, Toggle } from "./ui";
 
 /** What to do about an install that failed, going by what the system said. */
 function installAdvice(message: string): string {
@@ -34,10 +28,17 @@ function installAdvice(message: string): string {
   return "Try again, or download the new version from nats.studio and install it over this one.";
 }
 
+/** What to do about a check or a download that failed. */
+function fetchAdvice(message: string): string {
+  if (/signature/i.test(message)) {
+    return "The file didn't match its signature, so it was not installed. Try again, or download the new version from nats.studio.";
+  }
+  return "Check your internet connection, then try again.";
+}
+
 /**
- * About + auto-update dialog. Drives the Tauri updater flow:
- * idle → checking → (up-to-date | available) → downloading → installing → relaunch,
- * with an error state of its own for a failed check and a failed install.
+ * About and updates: check, download, then restart when you choose to. The
+ * update itself lives in `lib/updates`, so it carries on with this closed.
  */
 export function UpdatesDialog({
   open,
@@ -48,54 +49,19 @@ export function UpdatesDialog({
   onClose: () => void;
   version: string;
 }): JSX.Element | null {
-  const [phase, setPhase] = useState<Phase>({ kind: "idle" });
+  const phase = useUpdates((s) => s.phase);
+  const dropStaleResult = useUpdates((s) => s.dropStaleResult);
+  const [onStart, setOnStart] = useState(checksOnStart);
 
-  // Fresh state each time the dialog opens.
   useEffect(() => {
-    if (open) setPhase({ kind: "idle" });
-  }, [open]);
+    if (open) dropStaleResult();
+  }, [open, dropStaleResult]);
 
-  // Escape to close (except while installing, when closing would be surprising).
-  useEscape(open && phase.kind !== "installing", onClose);
-
-  const runCheck = useCallback(async () => {
-    setPhase({ kind: "checking" });
-    try {
-      const update = await check();
-      setPhase(update ? { kind: "available", update } : { kind: "up-to-date" });
-    } catch (e) {
-      setPhase({ kind: "error", message: errMessage(e) });
-    }
-  }, []);
-
-  const runInstall = useCallback(async (update: Update) => {
-    let downloaded = 0;
-    let total = 0;
-    setPhase({ kind: "downloading", update, downloaded, total });
-    try {
-      await update.downloadAndInstall((event) => {
-        switch (event.event) {
-          case "Started":
-            total = event.data.contentLength ?? 0;
-            setPhase({ kind: "downloading", update, downloaded, total });
-            break;
-          case "Progress":
-            downloaded += event.data.chunkLength;
-            setPhase({ kind: "downloading", update, downloaded, total });
-            break;
-          case "Finished":
-            setPhase({ kind: "installing" });
-            break;
-        }
-      });
-      await relaunch();
-    } catch (e) {
-      setPhase({ kind: "install-failed", update, message: errMessage(e) });
-    }
-  }, []);
+  // Only the install itself can't be left: the app is about to restart.
+  const busy = phase.kind === "installing";
+  useEscape(open && !busy, onClose);
 
   if (!open) return null;
-  const busy = phase.kind === "checking" || phase.kind === "downloading" || phase.kind === "installing";
 
   return createPortal(
     <div
@@ -109,7 +75,7 @@ export function UpdatesDialog({
         aria-modal="true"
         aria-label="About NATS Studio"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-xl border border-border bg-surface shadow-pop"
+        className="flex max-h-full w-full max-w-md flex-col rounded-xl border border-border bg-surface shadow-pop"
       >
         <div className="flex items-center gap-3 border-b border-border px-5 py-4">
           <Logo size={30} />
@@ -128,13 +94,26 @@ export function UpdatesDialog({
           </button>
         </div>
 
-        <div className="space-y-4 px-5 py-5">
+        <div className="min-h-0 space-y-4 overflow-y-auto px-5 py-5">
           <p className="text-sm leading-relaxed text-muted">
             A desktop workbench for NATS: connect, publish, subscribe, and inspect streams and
             services across your clusters.
           </p>
 
-          <PhaseView phase={phase} onCheck={runCheck} onInstall={runInstall} />
+          <PhaseView phase={phase} />
+        </div>
+
+        <div className="border-t border-border px-5 py-3">
+          <Toggle
+            id="check-on-start"
+            label="Check for updates at start"
+            hint="Asks GitHub whether there is a newer version. Nothing downloads until you say so."
+            checked={onStart}
+            onChange={(on) => {
+              setChecksOnStart(on);
+              setOnStart(on);
+            }}
+          />
         </div>
       </div>
     </div>,
@@ -142,77 +121,86 @@ export function UpdatesDialog({
   );
 }
 
-function PhaseView({
-  phase,
-  onCheck,
-  onInstall,
-}: {
-  phase: Phase;
-  onCheck: () => void;
-  onInstall: (update: Update) => void;
-}): JSX.Element {
+function PhaseView({ phase }: { phase: UpdatePhase }): JSX.Element {
+  const { checkNow, download, install } = useUpdates.getState();
+
   switch (phase.kind) {
     case "idle":
       return (
-        <Button variant="primary" icon="replay" onClick={onCheck}>
+        <Button variant="primary" icon="replay" onClick={() => void checkNow()}>
           Check for updates
         </Button>
       );
 
     case "checking":
-      return (
-        <div className="flex items-center gap-2 text-sm text-muted">
-          <Icon name="replay" size={16} className="animate-spin" />
-          Checking for updates…
-        </div>
-      );
+      return <Working>Checking for updates…</Working>;
 
     case "up-to-date":
       return (
         <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-sm text-positive">
+          <div role="status" className="flex items-center gap-2 text-sm text-positive">
             <Icon name="check" size={16} />
             No newer version has been published.
           </div>
-          <Button variant="outline" size="sm" onClick={onCheck}>
+          <Button variant="outline" size="sm" onClick={() => void checkNow()}>
             Check again
           </Button>
         </div>
       );
 
     case "available":
-      return (
-        <UpdateCard update={phase.update} onInstall={() => onInstall(phase.update)} />
-      );
+      return <UpdateCard update={phase.update} onDownload={() => void download()} />;
 
-    case "downloading": {
-      const pct = phase.total > 0 ? Math.round((phase.downloaded / phase.total) * 100) : null;
+    case "downloading":
+      return <Downloading phase={phase} onStartAgain={() => void download()} />;
+
+    case "verifying":
+      return <Working>Download complete. Checking it…</Working>;
+
+    case "ready":
       return (
-        <div className="space-y-2">
-          <div className="flex items-center justify-between text-sm text-muted">
-            <span>Downloading update…</span>
-            {pct !== null && <span className="tabular-nums text-content">{pct}%</span>}
+        <div className="space-y-3">
+          <div role="status" className="flex items-center gap-2 text-sm font-medium text-content">
+            <Icon name="check" size={16} className="text-positive" />
+            Version {phase.update.version} is downloaded
           </div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-surface-2">
-            <div
-              className={cx("h-full rounded-full bg-accent transition-[width]", pct === null && "animate-pulse")}
-              style={{ width: pct !== null ? `${pct}%` : "100%" }}
-            />
-          </div>
+          <Button variant="primary" size="sm" onClick={() => void install()}>
+            Restart and update
+          </Button>
+          <p className="text-xs text-muted">
+            NATS Studio closes and opens again on the new version. If you quit without doing this,
+            it has to be downloaded again.
+          </p>
         </div>
       );
-    }
 
     case "installing":
       return (
-        <div className="flex items-center gap-2 text-sm text-muted">
-          <Icon name="replay" size={16} className="animate-spin" />
-          Installing. The app will restart…
-        </div>
+        <Working>
+          Installing version {phase.update.version}. NATS Studio closes and opens again. If your
+          computer asks for your password, enter it.
+        </Working>
       );
 
-    case "error":
-      return <Failure title="Couldn't check for updates." message={phase.message} onRetry={onCheck} />;
+    case "check-failed":
+      return (
+        <Failure
+          title="Couldn't check for updates."
+          advice={fetchAdvice(phase.message)}
+          message={phase.message}
+          onRetry={() => void checkNow()}
+        />
+      );
+
+    case "download-failed":
+      return (
+        <Failure
+          title="Couldn't download the update."
+          advice={fetchAdvice(phase.message)}
+          message={phase.message}
+          onRetry={() => void download()}
+        />
+      );
 
     case "install-failed":
       return (
@@ -220,31 +208,120 @@ function PhaseView({
           title="Couldn't install the update."
           advice={installAdvice(phase.message)}
           message={phase.message}
-          onRetry={() => onInstall(phase.update)}
+          onRetry={() => void install()}
+        />
+      );
+
+    case "restart-failed":
+      return (
+        <Failure
+          title={`Version ${phase.update.version} is installed, but the restart didn't work.`}
+          advice="Close NATS Studio and open it again to use the new version."
+          message={phase.message}
+          retry="Restart now"
+          onRetry={() => void install()}
         />
       );
   }
 }
 
-function Failure(props: { title: string; advice?: string; message: string; onRetry: () => void }): JSX.Element {
+function Working({ children }: { children: ReactNode }): JSX.Element {
+  return (
+    <div role="status" className="flex items-start gap-2 text-sm text-muted">
+      <Icon name="replay" size={16} className="mt-0.5 shrink-0 animate-spin" />
+      <span>{children}</span>
+    </div>
+  );
+}
+
+/** The time, moving on once a second. */
+function useClock(): number {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
+}
+
+function Downloading({
+  phase,
+  onStartAgain,
+}: {
+  phase: Extract<UpdatePhase, { kind: "downloading" }>;
+  onStartAgain: () => void;
+}): JSX.Element {
+  const now = useClock();
+  const percent = downloadPercent(phase);
+  const stalled = now - phase.lastDataAt >= STALL_MS;
+  const { version } = phase.update;
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-baseline justify-between gap-3 text-sm">
+        <span role="status" className="text-content">
+          {phase.received === 0 ? `Connecting to download version ${version}…` : `Downloading version ${version}`}
+        </span>
+        {percent !== null && <span className="tabular-nums text-content">{percent}%</span>}
+      </div>
+      <div
+        role="progressbar"
+        aria-label="Download progress"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent ?? undefined}
+        className="h-2 w-full overflow-hidden rounded-full bg-surface-2"
+      >
+        {/* With no size to measure against, a short bar travels: it claims no amount. */}
+        <div
+          className={cx("h-full rounded-full bg-accent", percent === null ? "w-1/4 animate-travel" : "transition-[width]")}
+          style={percent === null ? undefined : { width: `${percent}%` }}
+        />
+      </div>
+      {phase.received > 0 && (
+        <div className="text-xs tabular-nums text-muted">
+          {phase.total ? `${fmtBytes(phase.received)} of ${fmtBytes(phase.total)}` : `${fmtBytes(phase.received)} so far`}
+        </div>
+      )}
+      {stalled ? (
+        <div role="alert" className="space-y-2 text-xs text-warning">
+          <p>Nothing has arrived for a while. Check your connection.</p>
+          <Button variant="outline" size="sm" icon="replay" onClick={onStartAgain}>
+            Start again
+          </Button>
+        </div>
+      ) : (
+        <p className="text-xs text-muted">You can close this window. The download carries on.</p>
+      )}
+    </div>
+  );
+}
+
+function Failure(props: {
+  title: string;
+  advice: string;
+  message: string;
+  retry?: string;
+  onRetry: () => void;
+}): JSX.Element {
   return (
     <div className="space-y-3">
       <div role="alert" className="flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/10 p-3 text-sm text-danger">
         <Icon name="alert" size={16} className="mt-0.5 shrink-0" />
         <div className="min-w-0">
           <div className="font-medium">{props.title}</div>
-          {props.advice && <p className="mt-1 text-content">{props.advice}</p>}
+          <p className="mt-1 text-content">{props.advice}</p>
           <div className="mt-1 break-words text-xs text-danger/80">{props.message}</div>
         </div>
       </div>
       <Button variant="outline" size="sm" icon="replay" onClick={props.onRetry}>
-        Try again
+        {props.retry ?? "Try again"}
       </Button>
     </div>
   );
 }
 
-function UpdateCard({ update, onInstall }: { update: Update; onInstall: () => void }): JSX.Element {
+function UpdateCard({ update, onDownload }: { update: Update; onDownload: () => void }): JSX.Element {
   return (
     <div className="space-y-3 rounded-lg border border-accent/25 bg-accent/10 p-4">
       <div className="flex items-center justify-between gap-2">
@@ -255,10 +332,10 @@ function UpdateCard({ update, onInstall }: { update: Update; onInstall: () => vo
       </div>
       {update.body && <Notes body={update.body} />}
       <div className="flex items-center justify-between gap-3">
-        <Button variant="primary" size="sm" onClick={onInstall}>
-          Download &amp; install
+        <Button variant="primary" size="sm" onClick={onDownload}>
+          Download update
         </Button>
-        <span className="text-xs text-muted">The app restarts by itself.</span>
+        <span className="text-xs text-muted">You choose when to restart.</span>
       </div>
     </div>
   );
