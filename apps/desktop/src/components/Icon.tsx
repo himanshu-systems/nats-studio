@@ -245,6 +245,7 @@ const ICONS: Record<string, ReactNode> = {
       <circle cx="12" cy="8" r="0.7" fill="currentColor" stroke="none" />
     </>
   ),
+  download: <path d="M12 4 v11 M7 10.5 l5 5 5-5 M5 20 h14" />,
   network: (
     <>
       <circle cx="5" cy="6" r="2.2" />

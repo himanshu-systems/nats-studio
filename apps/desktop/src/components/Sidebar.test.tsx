@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +10,7 @@ vi.mock("@bindings", async (actual) => ({
 
 import { Sidebar } from "./Sidebar";
 import { useUiStore } from "../lib/uiStore";
+import { useUpdates, type UpdatePhase } from "../lib/updates";
 
 const collapsed = () => useUiStore.getState().sidebarCollapsed;
 
@@ -17,6 +18,7 @@ describe("Sidebar", () => {
   beforeEach(() => {
     localStorage.clear();
     useUiStore.setState({ sidebarCollapsed: false, view: "overview" });
+    useUpdates.setState({ phase: { kind: "idle" } });
   });
 
   const show = () =>
@@ -35,6 +37,23 @@ describe("Sidebar", () => {
     // Plain "b", as typed into a field, does nothing.
     await userEvent.keyboard("b");
     expect(collapsed()).toBe(false);
+  });
+
+  it("says where an update has got to, in place of the version", async () => {
+    show();
+    expect(await screen.findByText("Version 9.9.9")).toBeInTheDocument();
+    const update = { version: "10.0.0" } as never;
+    const at = (phase: UpdatePhase) => act(() => useUpdates.setState({ phase }));
+    at({ kind: "available", update });
+    expect(screen.getByRole("button", { name: "Update available. About and updates" })).toBeInTheDocument();
+    at({ kind: "downloading", update, received: 30, total: 40, lastDataAt: 0 });
+    expect(screen.getByText("Downloading 75%")).toBeInTheDocument();
+    at({ kind: "ready", update });
+    expect(screen.getByText("Restart to update")).toBeInTheDocument();
+    at({ kind: "download-failed", update, message: "offline" });
+    expect(screen.getByText("Update failed")).toBeInTheDocument();
+    at({ kind: "idle" });
+    expect(screen.getByText("Version 9.9.9")).toBeInTheDocument();
   });
 
   it("keeps every page, and the way to updates, when collapsed", async () => {

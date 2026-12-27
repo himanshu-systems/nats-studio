@@ -37,9 +37,10 @@ use crate::state::AppState;
 // --- app / settings ---------------------------------------------------------
 
 #[tauri::command]
-pub fn app_info() -> Result<AppInfo, IpcError> {
+pub fn app_info(app: tauri::AppHandle) -> Result<AppInfo, IpcError> {
     Ok(AppInfo {
-        version: env!("CARGO_PKG_VERSION").to_owned(),
+        // The version the updater compares against, so the two can't disagree.
+        version: app.package_info().version.to_string(),
         app_schema_version: ns_types::APP_SCHEMA_VERSION,
         plugin_api_version: "0.1.0".to_owned(),
         storage_schema_version: 1,

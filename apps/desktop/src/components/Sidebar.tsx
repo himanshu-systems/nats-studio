@@ -8,6 +8,7 @@ import { Logo } from "./Logo";
 import { Icon } from "./Icon";
 import { cx } from "./ui";
 import { UpdatesDialog } from "./UpdatesDialog";
+import { updateStatus, useUpdates } from "../lib/updates";
 
 /** Width bounds for the expanded sidebar, in px. */
 const MIN_W = 180;
@@ -31,6 +32,9 @@ export function Sidebar(): JSX.Element {
   const setCollapsed = useUiStore((s) => s.setSidebarCollapsed);
   const toggle = useUiStore((s) => s.toggleSidebar);
   const [updatesOpen, setUpdatesOpen] = useState(false);
+  // Two plain values, so the sidebar redraws per percent rather than per packet.
+  const updateText = useUpdates((s) => updateStatus(s.phase)?.text ?? null);
+  const updateFailed = useUpdates((s) => updateStatus(s.phase)?.failed === true);
 
   // Draggable width, remembered across sessions. Collapsed mode ignores it.
   const [width, setWidth] = useState<number>(() => {
@@ -137,12 +141,17 @@ export function Sidebar(): JSX.Element {
           <button
             type="button"
             onClick={() => setUpdatesOpen(true)}
-            title={`About and updates. NATS Studio ${info.version}, ${info.os}/${info.arch}, ${info.buildChannel} build`}
-            className="flex h-11 shrink-0 items-center gap-2.5 border-t border-border pl-[23px] pr-3 text-left text-2xs text-faint transition-colors hover:bg-surface-2 hover:text-content"
+            aria-label={updateText ? `${updateText}. About and updates` : undefined}
+            title={`${updateText ?? "About and updates"}. NATS Studio ${info.version}, ${info.os}/${info.arch}, ${info.buildChannel} build`}
+            className={cx(
+              "flex h-11 shrink-0 items-center gap-2.5 border-t border-border pl-[23px] pr-3 text-left text-2xs transition-colors hover:bg-surface-2",
+              !updateText && "text-faint hover:text-content",
+              updateText && (updateFailed ? "font-medium text-danger" : "font-medium text-accent"),
+            )}
           >
-            <Icon name="info" size={17} className="shrink-0" />
-            <span className={cx("min-w-0 truncate", fading(collapsed))}>
-              Version {info.version}
+            <Icon name={updateFailed ? "alert" : updateText ? "download" : "info"} size={17} className="shrink-0" />
+            <span className={cx("min-w-0 truncate tabular-nums", fading(collapsed))}>
+              {updateText ?? `Version ${info.version}`}
             </span>
           </button>
         )}

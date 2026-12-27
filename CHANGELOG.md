@@ -6,6 +6,12 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- **A check for a newer version when the app starts.** The sidebar says when
+  there is one, and nothing downloads until you ask. It can be turned off in the
+  version dialog.
+
 ### Changed
 
 - **A quieter look.** Flat panels, tighter corners, no all-capitals labels, icon
@@ -23,8 +29,11 @@ All notable changes to this project are documented here. Format follows
   slide in below the title bar, so the window can still be moved and closed.
   Escape closes only the one on top.
 - On macOS and Windows the title bar follows light or dark mode.
-- **Updates** show only what changed, laid out, and a failed install says so
-  and what to do about it.
+- **Updating is in two steps:** Download update, then Restart and update when
+  it suits you. The dialog and the sidebar show how far it has got (a percentage
+  only when the size is known), say when data has stopped arriving, and tell a
+  failed download, install or restart apart. Release notes show only what
+  changed.
 
 ### Fixed
 
@@ -34,6 +43,8 @@ All notable changes to this project are documented here. Format follows
   empty space.
 - Dead Letters can no longer end up listening twice, which listed each message
   twice.
+- Closing the version dialog during a download no longer loses track of it.
+  Opening it again offered to check once more and could start a second download.
 
 ## [0.6.0] - 2026-12-25
 

@@ -60,9 +60,12 @@ jobs:
       - name: Install frontend deps
         run: pnpm install --frozen-lockfile
 
-      # The release text links to CHANGELOG.md rather than copying from it, so
-      # it stays short. Fail early if the changelog has no entry to link to.
-      - name: Check CHANGELOG.md has this version
+      # The release text stays short: the lines under this version's heading in
+      # CHANGELOG.md, up to its first subheading, and a link to the rest. The
+      # app shows the same lines when it offers the update. Fails early when the
+      # changelog has no such section.
+      - name: Read this version's highlights from CHANGELOG.md
+        id: notes
         shell: bash
         run: |
           version=$(node -p "require('./apps/desktop/src-tauri/tauri.conf.json').version")
@@ -70,6 +73,11 @@ jobs:
             echo "::error::CHANGELOG.md has no '## [$version]' section"
             exit 1
           fi
+          {
+            echo "highlights<<END_OF_HIGHLIGHTS"
+            tr -d '\r' < CHANGELOG.md | awk -v title="## [$version]" 'index($0, title) == 1 { on = 1; next } on && /^##/ { exit } on'
+            echo "END_OF_HIGHLIGHTS"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Build + bundle + attach to release
         uses: tauri-apps/tauri-action@v1
@@ -105,6 +113,8 @@ jobs:
             > may warn on first launch. See the README for the one-time workaround.
 
             ## What's new
+
+            ${{ steps.notes.outputs.highlights }}
 
             See the [changelog](https://github.com/${{ github.repository }}/blob/${{ github.sha }}/CHANGELOG.md).
           args: ${{ matrix.args }}

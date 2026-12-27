@@ -20,7 +20,7 @@ import { useUiStore } from "../lib/uiStore";
 import { Drawer } from "./Drawer";
 import { Icon } from "./Icon";
 import { Select } from "./Select";
-import { Button, cx, IconButton } from "./ui";
+import { Button, cx, IconButton, Toggle } from "./ui";
 
 const TABS = [
   { id: "theme", name: "Theme", icon: "palette" },
@@ -399,37 +399,6 @@ function Group({ title, aside, children }: { title: string; aside?: string; chil
       </legend>
       {children}
     </fieldset>
-  );
-}
-
-/** An on/off switch with a line saying what it does. */
-function Toggle(props: {
-  id: string;
-  label: string;
-  hint: ReactNode;
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-}): JSX.Element {
-  return (
-    <div className="flex items-start justify-between gap-4">
-      <div className="min-w-0">
-        <label htmlFor={props.id} className="block cursor-pointer text-sm font-medium text-content">
-          {props.label}
-        </label>
-        <p id={`${props.id}-hint`} className="text-xs text-muted">
-          {props.hint}
-        </p>
-      </div>
-      <input
-        id={props.id}
-        type="checkbox"
-        role="switch"
-        aria-describedby={`${props.id}-hint`}
-        className="switch mt-0.5"
-        checked={props.checked}
-        onChange={(e) => props.onChange(e.target.checked)}
-      />
-    </div>
   );
 }
 
