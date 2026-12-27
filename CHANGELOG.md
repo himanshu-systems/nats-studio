@@ -30,6 +30,8 @@ All notable changes to this project are documented here. Format follows
 
 - At large text sizes and in small windows, numbers no longer wrap, drop-downs
   are no longer cut off and the page title stays readable.
+- With many saved connections, the Connections page no longer scrolls into
+  empty space.
 
 ## [0.6.0] - 2026-12-25
 

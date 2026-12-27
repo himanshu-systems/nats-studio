@@ -278,7 +278,7 @@ function Publisher({ connId }: { connId: string }): JSX.Element {
     <SplitPane id="publisher" className="h-full gap-4 overflow-auto p-4" initial={60} min={42} max={76} stackBelow={1024}>
       {/* Catches Ctrl/Cmd+Enter bubbling up from any field below (send). The
           fields are the interactive elements; this wrapper only listens. */}
-      <div role="presentation" className="h-full min-h-0 overflow-auto" onKeyDown={onKeyDown}>
+      <div role="presentation" className="relative h-full min-h-0 overflow-auto" onKeyDown={onKeyDown}>
         <Panel className="space-y-5 p-4">
           <TemplateBar draft={draft} onLoad={(d) => setDraft((cur) => ({ ...cur, ...d }))} />
 

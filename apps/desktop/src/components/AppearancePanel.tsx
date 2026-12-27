@@ -73,7 +73,7 @@ export function AppearancePanel({ open = true, onClose }: { open?: boolean; onCl
       }
     >
       <Tabs value={tab} onChange={setTab} />
-      <div id={`appearance-${tab}`} role="tabpanel" aria-label={tab} className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
+      <div id={`appearance-${tab}`} role="tabpanel" aria-label={tab} className="relative min-h-0 flex-1 overflow-y-auto px-5 py-5">
         <div className="space-y-6">
           {tab === "theme" && <ThemeTab />}
           {tab === "text" && <TextTab />}

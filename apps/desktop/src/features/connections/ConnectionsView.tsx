@@ -310,7 +310,8 @@ export function ConnectionsView(): JSX.Element {
             <SearchInput value={query} onChange={setQuery} placeholder="Filter by name, address or user" />
           </div>
         )}
-        <ul ref={listRef} className="min-h-0 flex-1 space-y-0.5 overflow-auto px-2 pb-3" onKeyDown={onListKey}>
+        {/* relative: keeps the rows' screen-reader text inside this scroll box, or it stretches the page. */}
+        <ul ref={listRef} className="relative min-h-0 flex-1 space-y-0.5 overflow-auto px-2 pb-3" onKeyDown={onListKey}>
           {visible.map((row) => (
             <ProfileRow
               key={row.profile.id}
