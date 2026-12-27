@@ -7,7 +7,7 @@ section { padding-top: clamp(72px, 9vw, 124px); }
 /* hero */
 .hero { padding-top: clamp(40px, 6vw, 84px); }
 .hero .wrap { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: clamp(32px, 5vw, 64px); align-items: center; }
-.hero h1 { font-size: clamp(2.5rem, 5.4vw, 4.25rem); letter-spacing: -.028em; line-height: 1.02; font-weight: 750; }
+.hero h1 { font-size: clamp(2.5rem, 5.4vw, 4.25rem); letter-spacing: -.02em; line-height: 1.08; font-weight: 700; }
 .hero .lede { font-size: 1.1875rem; color: var(--muted); margin-top: 22px; max-width: 46ch; }
 .hero-cta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 30px; }
 .hero-cta .btn { min-height: 50px; padding: 0 22px; font-size: 1rem; }
@@ -17,20 +17,20 @@ section { padding-top: clamp(72px, 9vw, 124px); }
 /* hero demo: a working model of subject filtering */
 .demo { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow); overflow: hidden; }
 .demo-head { padding: 16px 16px 12px; border-bottom: 1px solid var(--border); }
-.demo-head label { display: block; font-size: .875rem; font-weight: 550; margin-bottom: 7px; }
+.demo-head label { display: block; font-size: .875rem; font-weight: 500; margin-bottom: 7px; }
 .demo-row { display: flex; gap: 8px; }
 .demo input {
   flex: 1; min-width: 0; height: 42px; padding: 0 13px; border: 1px solid var(--border-strong); border-radius: 8px;
-  background: var(--canvas); color: var(--text); font: 500 .9375rem "JetBrains Mono", ui-monospace, monospace;
+  background: var(--canvas); color: var(--text); font: 500 .9375rem "IBM Plex Mono", ui-monospace, monospace;
 }
 .demo input[aria-invalid="true"] { border-color: var(--danger); }
 .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-.presets button { border: 1px solid var(--border); background: transparent; color: var(--muted); border-radius: 999px; padding: 3px 11px; font: 500 .8125rem "JetBrains Mono", ui-monospace, monospace; cursor: pointer; }
+.presets button { border: 1px solid var(--border); background: transparent; color: var(--muted); border-radius: 999px; padding: 3px 11px; font: 500 .8125rem "IBM Plex Mono", ui-monospace, monospace; cursor: pointer; }
 .presets button:hover { color: var(--text); border-color: var(--border-strong); }
 .presets button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .demo-status { margin-top: 10px; font-size: .8125rem; color: var(--muted); min-height: 2.7em; line-height: 1.35; }
 .demo-status.bad { color: var(--danger); }
-.feed { list-style: none; margin: 0; padding: 0; height: 288px; overflow: hidden; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .8125rem; }
+.feed { list-style: none; margin: 0; padding: 0; height: 288px; overflow: hidden; font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: .8125rem; }
 .feed button { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; width: 100%; height: 36px; padding: 0 16px; align-items: center; border: 0; border-bottom: 1px solid var(--border); background: transparent; color: var(--muted); font: inherit; text-align: left; cursor: pointer; }
 .feed button:hover, .feed button[aria-pressed="true"] { background: var(--surface-2); }
 .feed .subj { color: var(--text); white-space: nowrap; font-weight: 500; }
@@ -84,7 +84,6 @@ dialog.zoom img { display: block; width: 100%; height: auto; cursor: zoom-out; }
 
 /* download */
 .pick { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; padding: clamp(22px, 3vw, 34px); border: 1px solid var(--border); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); position: relative; overflow: hidden; }
-.pick::before { content: ""; position: absolute; inset: 0 0 auto; height: 3px; background: linear-gradient(90deg, #2e8de8, #27c6a0); }
 .pick h3 { font-size: 1.5rem; }
 .pick-logo { display: block; width: 84px; height: 84px; margin-bottom: 16px; }
 .pick .why { color: var(--muted); font-size: .9375rem; margin-top: 8px; }

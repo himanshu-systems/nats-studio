@@ -59,10 +59,6 @@ It’s built with **Rust + Tauri v2** (small, secure, no Electron) and **React +
 - **Metrics**: live message and byte rates, clients and server health from the monitoring endpoint.
 - **Services**: NATS micro-service discovery via `$SRV.PING`.
 
-**Polish**
-- Light and dark themes that match the NATS brand.
-- Searchable dropdowns, tooltips, smooth charts and keyboard-friendly controls.
-
 ## Screenshots
 
 | Overview | Live Tail |
@@ -120,12 +116,12 @@ This is a layered Rust workspace that inverts dependencies (18 crates): typed wi
 
 Recently shipped:
 
-- ✅ Read-only and write-only access per connection
-- ✅ Push & pull JetStream consumers, with replay from a specific sequence or timestamp
-- ✅ Manual reply panel in Live Tail — respond to requests by hand, including service-style error replies
-- ✅ Saved Requests: reusable Publish / Request-Reply templates with variables
-- ✅ Save & Replay message sessions — record live traffic, replay it back at 1×–5× speed
-- ✅ Export message history to JSON/CSV from Live Tail and Message Browser
+- Read-only and write-only access per connection
+- Push & pull JetStream consumers, with replay from a specific sequence or timestamp
+- Manual reply panel in Live Tail: respond to requests by hand, including service-style error replies
+- Saved Requests: reusable Publish / Request-Reply templates with variables
+- Save & Replay message sessions: record live traffic, replay it back at 1×–5× speed
+- Export message history to JSON/CSV from Live Tail and Message Browser
 
 Planned:
 
@@ -139,8 +135,8 @@ Issues and pull requests are welcome. If you use NATS and discover something tha
 
 ## Connect
 
-- LinkedIn — [himanshuchavda](https://www.linkedin.com/in/himanshuchavda/)
-- Email — himanshu.tech.profile@gmail.com
+- LinkedIn: [himanshuchavda](https://www.linkedin.com/in/himanshuchavda/)
+- Email: himanshu.tech.profile@gmail.com
 
 ## License
 

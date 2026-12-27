@@ -16,7 +16,7 @@ You will get an acknowledgement as soon as possible, and the fix and disclosure 
 
 ## General questions and everything else
 
-Email <himanshu.tech.profile@gmail.com>, or reach out on [LinkedIn](https://www.linkedin.com/in/himanshuchavda/). Questions about whether NATS Studio fits a particular workflow are welcome — so is feedback that it does not.
+Email <himanshu.tech.profile@gmail.com>, or reach out on [LinkedIn](https://www.linkedin.com/in/himanshuchavda/). Questions about whether NATS Studio fits a particular workflow are welcome, and so is feedback that it does not.
 
 NATS Studio is a free, MIT-licensed open-source project maintained by one person, not a company with a support desk. There is no paid support tier and no response-time guarantee, but genuine questions do get answered.
 
