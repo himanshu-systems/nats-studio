@@ -87,16 +87,17 @@ export function AppearancePanel({ open = true, onClose }: { open?: boolean; onCl
 const ARROWS: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1 };
 
 function Tabs({ value, onChange }: { value: Tab; onChange: (tab: Tab) => void }): JSX.Element {
-  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
+  // On the tabs rather than the list: focus is always on one of them.
+  const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>): void => {
     const by = ARROWS[e.key];
     if (by === undefined) return;
     e.preventDefault();
     const next = TABS[(TABS.findIndex((t) => t.id === value) + by + TABS.length) % TABS.length]!;
     onChange(next.id);
-    e.currentTarget.querySelector<HTMLButtonElement>(`[data-tab="${next.id}"]`)?.focus();
+    e.currentTarget.parentElement?.querySelector<HTMLButtonElement>(`[data-tab="${next.id}"]`)?.focus();
   };
   return (
-    <div role="tablist" aria-label="Appearance sections" onKeyDown={onKeyDown} className="flex gap-1 border-b border-border px-4">
+    <div role="tablist" aria-label="Appearance sections" className="flex gap-1 border-b border-border px-4">
       {TABS.map((t) => (
         <button
           key={t.id}
@@ -107,6 +108,7 @@ function Tabs({ value, onChange }: { value: Tab; onChange: (tab: Tab) => void })
           aria-controls={`appearance-${t.id}`}
           tabIndex={value === t.id ? 0 : -1}
           onClick={() => onChange(t.id)}
+          onKeyDown={onKeyDown}
           className={cx(
             "-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm font-medium transition-colors focus:outline-none focus-visible:bg-surface-2",
             value === t.id ? "border-accent text-content" : "border-transparent text-muted hover:text-content",

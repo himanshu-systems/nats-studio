@@ -25,7 +25,7 @@ function show(onClose = vi.fn()) {
   return onClose;
 }
 
-const check = () => userEvent.click(screen.getByRole("button", { name: /Check for updates/ }));
+const pressCheck = () => userEvent.click(screen.getByRole("button", { name: /Check for updates/ }));
 
 describe("UpdatesDialog", () => {
   beforeEach(() => vi.clearAllMocks());
@@ -33,7 +33,7 @@ describe("UpdatesDialog", () => {
   it("says when there is nothing newer", async () => {
     updater.check.mockResolvedValue(null);
     show();
-    await check();
+    await pressCheck();
     expect(await screen.findByText("No newer version has been published.")).toBeInTheDocument();
   });
 
@@ -41,7 +41,7 @@ describe("UpdatesDialog", () => {
     const downloadAndInstall = vi.fn(() => Promise.resolve());
     updater.check.mockResolvedValue({ version: "0.7.0", date: "2026-12-22T16:05:06.718Z", body: BODY, downloadAndInstall });
     show();
-    await check();
+    await pressCheck();
 
     expect(await screen.findByText("Version 0.7.0 is available")).toBeInTheDocument();
     expect(screen.getByText(/2026/)).not.toHaveTextContent("T16:05");
@@ -58,7 +58,7 @@ describe("UpdatesDialog", () => {
     const downloadAndInstall = vi.fn(() => Promise.reject(new Error("Read-only file system (os error 30)")));
     updater.check.mockResolvedValue({ version: "0.7.0", downloadAndInstall });
     show();
-    await check();
+    await pressCheck();
     await userEvent.click(await screen.findByRole("button", { name: "Download & install" }));
 
     const alert = await screen.findByRole("alert");
@@ -73,7 +73,7 @@ describe("UpdatesDialog", () => {
   it("reports a failed check, and closes with Escape", async () => {
     updater.check.mockRejectedValue("error sending request");
     const onClose = show();
-    await check();
+    await pressCheck();
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't check for updates.");
     await userEvent.keyboard("{Escape}");
     expect(onClose).toHaveBeenCalled();

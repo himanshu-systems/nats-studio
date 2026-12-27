@@ -42,7 +42,8 @@ export type Span = { at: number; kind: "plain" | "code" | "strong" | "link"; tex
 /** The Markdown within a line: `code`, **bold** and [links](url). */
 export function spans(text: string): Span[] {
   const out: Span[] = [];
-  const pattern = /`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\(([^)\s]+)\)/g;
+  // Each part stops where the next could start, so an unclosed one costs one pass.
+  const pattern = /`([^`]+)`|\*\*([^*]+)\*\*|\[([^[\]]+)\]\(([^()\s[]+)\)/g;
   let from = 0;
   for (const m of text.matchAll(pattern)) {
     if (m.index > from) out.push({ at: from, kind: "plain", text: text.slice(from, m.index) });
