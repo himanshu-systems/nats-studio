@@ -10,7 +10,7 @@ Thanks for your interest! Bug reports, feature requests, and pull requests are a
 
 ## Development setup
 
-Prerequisites: [Rust](https://rustup.rs) (stable), [Node 22+](https://nodejs.org), [pnpm 9+](https://pnpm.io), and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your OS (WebView2 on Windows, `webkit2gtk` + friends on Linux — see the `libwebkit2gtk-4.1-dev …` list in `.github/workflows/ci.yml`).
+Prerequisites: [Rust](https://rustup.rs) (stable), [Node 22.12+](https://nodejs.org), [pnpm 9+](https://pnpm.io), and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your OS (WebView2 on Windows, `webkit2gtk` + friends on Linux — see the `libwebkit2gtk-4.1-dev …` list in `.github/workflows/ci.yml`).
 
 ```bash
 git clone https://github.com/himanshu-systems/nats-studio.git
@@ -67,7 +67,7 @@ cargo xtask check-layers
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo xtask gen-types && git diff --exit-code -- packages/ns-bindings/src/generated/types.ts
-cd apps/desktop && pnpm build     # tsc + vite build
+cd apps/desktop && pnpm test && pnpm build     # vitest, then tsc + vite build
 ```
 
 ## Pull request guidelines
