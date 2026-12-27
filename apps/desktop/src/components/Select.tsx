@@ -215,7 +215,7 @@ export function Select({
                 shown.map((o, i) => (
                   <Fragment key={o.value}>
                     {used.length > 0 && (i === 0 || i === used.length) && (
-                      <div role="presentation" className="px-2.5 pb-1 pt-2 text-2xs uppercase tracking-wide text-faint">
+                      <div role="presentation" className="px-2.5 pb-1 pt-2 text-2xs text-faint">
                         {i === 0 ? "Recently used" : "All"}
                       </div>
                     )}

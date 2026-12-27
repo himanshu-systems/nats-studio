@@ -49,14 +49,9 @@ export function PageGuidePanel({
 
         <section>
           <h3 className="mb-1.5 font-semibold text-content">Try it</h3>
-          <ol className="space-y-2">
-            {guide.steps.map((s, i) => (
-              <li key={s} className="flex gap-3 text-muted">
-                <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent/10 text-2xs font-semibold text-accent">
-                  {i + 1}
-                </span>
-                <span className="text-content">{s}</span>
-              </li>
+          <ol className="list-decimal space-y-2 pl-5 text-content marker:text-faint">
+            {guide.steps.map((s) => (
+              <li key={s}>{s}</li>
             ))}
           </ol>
         </section>

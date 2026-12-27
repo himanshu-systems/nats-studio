@@ -103,7 +103,7 @@ describe("pausing a consumer", () => {
     api.resumeConsumer.mockResolvedValue(consumer());
     show(consumer({ paused: true, pauseRemainingSeconds: 3660 }));
 
-    expect(await screen.findByText(/Delivery is paused for another 1h1m\. 4 message\(s\) waiting\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Delivery is paused for another 1h1m\. 4 messages waiting\./)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Resume delivery" }));
     await waitFor(() =>
       expect(api.resumeConsumer).toHaveBeenCalledWith({ connectionId: "conn-1", streamName: "ORDERS", name: "worker" }),
@@ -129,7 +129,7 @@ describe("a consumer with several filter subjects", () => {
   it("shows them all instead of 'all'", async () => {
     show(consumer({ filterSubjects: ["orders.eu.>", "orders.us.>"] }));
     const table = await screen.findByRole("table");
-    expect(within(table).getByText("orders.eu.>, orders.us.>")).toBeInTheDocument();
+    expect(table).toHaveTextContent("orders.eu.>, orders.us.>");
   });
 
   it("is healthy-checked as paused before it is called stuck", () => {

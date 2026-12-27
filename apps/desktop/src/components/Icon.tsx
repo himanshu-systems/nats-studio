@@ -231,6 +231,13 @@ const ICONS: Record<string, ReactNode> = {
   "chevron-down": <path d="M6 9 L12 15 L18 9" />,
   "chevron-right": <path d="M9 6 L15 12 L9 18" />,
   dot: <circle cx="12" cy="12" r="3" fill="currentColor" stroke="none" />,
+  help: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M9.6 9.4 a2.5 2.5 0 1 1 3.6 2.3 c-.8.4-1.2.9-1.2 1.8" />
+      <path d="M12 16.8 h.01" />
+    </>
+  ),
   info: (
     <>
       <circle cx="12" cy="12" r="9" />

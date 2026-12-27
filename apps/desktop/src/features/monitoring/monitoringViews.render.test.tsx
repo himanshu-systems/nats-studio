@@ -265,10 +265,10 @@ describe("MetricsView, which server and which client", () => {
     const rows = within(table).getAllByRole("row");
     expect(rows[1]).toHaveTextContent("orders-svc");
     expect(within(table).getByText("You")).toBeInTheDocument();
-    expect(within(table).getByText("APP · app")).toBeInTheDocument();
+    expect(within(table).getByText("APP / app")).toBeInTheDocument();
 
     fireEvent.click(within(table).getByRole("button", { name: /orders-svc/ }));
-    expect(within(table).getByText("orders.>")).toBeInTheDocument();
+    expect(table).toHaveTextContent("orders.>");
     expect(within(table).getByText("_INBOX.abc.*")).toBeInTheDocument();
   });
 
@@ -324,8 +324,8 @@ describe("OverviewView", () => {
 
     expect(await screen.findByText("alice")).toBeInTheDocument();
     expect(screen.getByText("APP")).toBeInTheDocument();
-    expect(screen.getAllByText("orders.>")).toHaveLength(2);
-    expect(screen.getByText("orders.admin.>")).toBeInTheDocument(); // denied
+    expect(screen.getAllByText((_, el) => el?.tagName === "CODE" && el.textContent === "orders.>")).toHaveLength(2);
+    expect(screen.getByText((_, el) => el?.tagName === "CODE" && el.textContent === "orders.admin.>")).toBeInTheDocument(); // denied
     // JetStream API and internal subjects are folded away, counted.
     expect(screen.getByText("and 2 JetStream API and 1 internal subjects")).toBeInTheDocument();
     expect(screen.getByText("See streams")).toBeInTheDocument();

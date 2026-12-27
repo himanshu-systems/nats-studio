@@ -10,7 +10,8 @@ import {
 } from "@bindings";
 import { useAccess } from "../../lib/access";
 import { RequireConnection } from "../../components/RequireConnection";
-import { Badge, Button, EmptyState, Panel, SectionLabel } from "../../components/ui";
+import { Badge, Button, EmptyState, Panel } from "../../components/ui";
+import { plural } from "../../lib/words";
 import { Select } from "../../components/Select";
 import { NumberInput } from "../../components/NumberInput";
 import { ErrorNote } from "../../components/ErrorNote";
@@ -116,7 +117,7 @@ function SavedRequests({ connId }: { connId: string }): JSX.Element {
   return (
     <div className="h-full space-y-3 overflow-auto p-4">
       <div className="flex items-center justify-between">
-        <SectionLabel>Saved requests{requests.length > 0 ? ` (${requests.length})` : ""}</SectionLabel>
+        <span className="text-xs text-muted">{requests.length > 0 && plural(requests.length, "saved request")}</span>
         <div className="flex items-center gap-2">
           <Button
             size="sm"
@@ -151,7 +152,7 @@ function SavedRequests({ connId }: { connId: string }): JSX.Element {
       )}
 
       {requests.length === 0 && !creating ? (
-        <EmptyState icon="archive" title="No saved requests yet">
+        <EmptyState title="No saved requests yet">
           Save a publish or request pattern you test over and over, then fire it with one click instead
           of retyping it every time.
         </EmptyState>

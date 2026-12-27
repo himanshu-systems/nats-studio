@@ -161,7 +161,7 @@ export function KV({ rows }: { rows: Array<[label: string, value: ReactNode, hin
 export function DetailSection({ title, children }: { title: string; children: ReactNode }): JSX.Element {
   return (
     <section className="space-y-2">
-      <h3 className="text-2xs font-semibold uppercase tracking-wider text-faint">{title}</h3>
+      <h3 className="text-xs font-semibold text-content">{title}</h3>
       {children}
     </section>
   );
@@ -238,7 +238,7 @@ export function ChangePreview(props: { changes: FieldChange[]; warnings?: string
   const { changes, warnings = [] } = props;
   return (
     <div className="space-y-2 rounded-lg border border-border p-3" aria-label="Changes to save">
-      <span className="text-2xs font-semibold uppercase tracking-wider text-faint">
+      <span className="text-xs font-semibold text-content">
         {changes.length === 0 ? "No changes yet" : `Changes (${changes.length})`}
       </span>
       {changes.length > 0 && (

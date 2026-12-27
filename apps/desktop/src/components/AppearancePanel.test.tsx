@@ -38,7 +38,9 @@ describe("AppearancePanel", () => {
   const tab = (name: string) => userEvent.click(screen.getByRole("tab", { name }));
   const pick = async (list: RegExp, option: string) => {
     await userEvent.click(screen.getByRole("button", { name: list }));
-    await userEvent.click(screen.getByRole("button", { name: new RegExp(`^${option}`) }));
+    // The option itself, not a list's own button ("Interface font: …").
+    const choices = screen.getAllByRole("button", { name: new RegExp(`^${option}`) });
+    await userEvent.click(choices.find((b) => !b.getAttribute("aria-label")?.includes("font:"))!);
   };
 
   it("changes mode, theme and accent at once, and resets", async () => {
@@ -67,8 +69,8 @@ describe("AppearancePanel", () => {
     fireEvent.change(screen.getByRole("slider", { name: "Text size" }), { target: { value: "120" } });
     expect(root.style.getPropertyValue("--text-scale")).toBe("1.2");
     expect(screen.getByText("120%")).toBeInTheDocument();
-    await pick(/^Interface font/, "IBM Plex Sans");
-    expect(root.style.getPropertyValue("--font-ui")).toBe('"IBM Plex Sans"');
+    await pick(/^Interface font:/, "Inter");
+    expect(root.style.getPropertyValue("--font-ui")).toBe('"Inter Variable"');
     await pick(/^Code font/, "Source Code Pro");
     expect(root.style.getPropertyValue("--font-code")).toBe('"Source Code Pro Variable"');
     expect(screen.getByRole("button", { name: "Code font: Source Code Pro" })).toBeInTheDocument();
@@ -142,7 +144,7 @@ describe("AppearancePanel", () => {
     await tab("Text");
     await userEvent.click(screen.getByRole("button", { name: /^Interface font/ }));
     await userEvent.keyboard("{Escape}");
-    expect(screen.queryByRole("button", { name: /^IBM Plex Sans/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Inter$/ })).not.toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
   });
 });

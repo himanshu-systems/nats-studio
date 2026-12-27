@@ -46,7 +46,7 @@ describe("Session recording limits", () => {
     });
 
     expect(screen.getByRole("status")).toHaveTextContent("Recording stopped by itself");
-    expect(screen.getByText("20000 message(s) — unsaved")).toBeInTheDocument();
+    expect(screen.getByText("20,000 messages, unsaved")).toBeInTheDocument();
     expect(pubsub.unsubscribe).toHaveBeenCalledWith("sub-1");
     expect(screen.getByText("19,500 later.")).toBeInTheDocument();
     expect(screen.getAllByText(/^n\d+$/).length).toBeLessThan(600);
@@ -154,7 +154,7 @@ describe("Session replay", () => {
     await load(user, recorded);
     await user.click(await screen.findByRole("button", { name: /events\.b/ }));
     await user.click(screen.getByRole("button", { name: "Play" }));
-    expect(ask.mock.calls.at(-1)![0].description).toMatch(/^2 of 3 message\(s\), from number 2,/);
+    expect(ask.mock.calls.at(-1)![0].description).toMatch(/^2 of 3 messages, from number 2,/);
     expect(sent()).toEqual(["events.b"]);
   });
 

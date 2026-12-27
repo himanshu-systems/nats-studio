@@ -7,6 +7,8 @@ import { useAccess } from "../../lib/access";
 import { RequireConnection } from "../../components/RequireConnection";
 import { SplitPane } from "../../components/SplitPane";
 import { Button, Badge, Panel, SectionLabel, cx } from "../../components/ui";
+import { Subject } from "../../components/Subject";
+import { plural } from "../../lib/words";
 import { Icon } from "../../components/Icon";
 import { ErrorNote } from "../../components/ErrorNote";
 import { SubjectInput } from "../../components/SubjectInput";
@@ -201,7 +203,7 @@ function LiveTail({ connId }: { connId: string }): JSX.Element {
                 onClick={() => setFilter(s.cid)}
                 onClose={() => stopSub(s)}
               >
-                {s.subject}
+                <Subject value={s.subject} />
               </FilterChip>
             ))}
           </div>
@@ -210,8 +212,11 @@ function LiveTail({ connId }: { connId: string }): JSX.Element {
 
       <div className="flex items-center justify-between border-b border-border px-4 py-1.5">
         <div className="flex items-center gap-2">
-          <SectionLabel>{filter === null ? "Live messages" : `Filtered: ${subs.find((s) => s.cid === filter)?.subject ?? ""}`}</SectionLabel>
-          <Badge tone={paused ? "warning" : "positive"}>{shown.length}</Badge>
+          <span className={cx("text-xs", paused ? "text-warning" : "text-muted")}>
+            {plural(shown.length, "message")}
+            {filter !== null && ` on ${subs.find((s) => s.cid === filter)?.subject ?? ""}`}
+            {paused && ", paused"}
+          </span>
           {skipped > 0 && (
             <span className="text-2xs text-warning" title="They arrived faster than the window could take them.">
               {skipped.toLocaleString()} not shown
@@ -279,10 +284,10 @@ function LiveTail({ connId }: { connId: string }): JSX.Element {
                 )}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-sm font-medium text-content">{m.view.subject}</span>
+                  <span className="truncate font-mono text-xs font-medium text-content">{m.view.subject}</span>
                   <span className="flex shrink-0 items-center gap-2 text-2xs text-faint">
                     <span className="tabular-nums">{fmtBytes(m.view.size)}</span>
-                    <span className="uppercase">{m.view.format}</span>
+                    <span>{m.view.format}</span>
                   </span>
                 </div>
                 <div className="truncate font-mono text-xs text-muted">{m.view.preview.slice(0, 100)}</div>
@@ -392,7 +397,7 @@ function ReplyPanel({ connId, replyTo }: { connId: string; replyTo: string }): J
           {send.isPending ? "Sending…" : "Send reply"}
         </Button>
         <span className="text-2xs text-faint">
-          Sending more than once is fine — useful for streaming/multi-response replies.
+          You can send more than once, for requests that expect several replies.
         </span>
       </div>
       {send.isError && <ErrorNote error={send.error} />}

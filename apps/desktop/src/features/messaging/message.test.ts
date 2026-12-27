@@ -74,7 +74,7 @@ describe("explainError", () => {
 
   it("falls back to a transient-retry hint for codes with no curated hint", () => {
     const explained = explainError(mkNatsError({ code: ErrorCode.Internal, retriable: true }));
-    expect(explained.hint).toBe("This looks transient — safe to retry.");
+    expect(explained.hint).toBe("This looks temporary, so it's safe to retry.");
   });
 
   it("falls back to a generic hint for non-retriable codes with no curated hint", () => {

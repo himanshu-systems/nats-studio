@@ -25,8 +25,8 @@
   --c-danger: 216 62 62;
   --c-series-out: 39 198 160; /* the second line in traffic charts */
 
-  --font-ui: "Inter Variable";
-  --font-code: "JetBrains Mono Variable";
+  --font-ui: "IBM Plex Sans";
+  --font-code: "IBM Plex Mono";
 
   color-scheme: light;
 }
@@ -79,7 +79,7 @@ html {
     line-height: 1.5;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
-    font-feature-settings: var(--font-features, "cv02", "cv03", "cv04", "ss01");
+    font-feature-settings: var(--font-features, normal);
   }
 
   /* Subjects, keys and payloads: no letter variants, and no ligatures unless asked
@@ -137,20 +137,9 @@ html {
 }
 
 @layer components {
-  /* Brand gradient (logo blue → teal), for text or fills. */
-  .text-brand-gradient {
-    background-image: linear-gradient(120deg, #2e8de8 0%, #27c6a0 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-  }
-  .bg-brand-gradient {
-    background-image: linear-gradient(120deg, #2e8de8 0%, #27c6a0 100%);
-  }
-
   /* Standard form control. */
   .field {
-    @apply w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-content
+    @apply w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-content
       outline-none transition placeholder:text-faint
       focus:border-accent focus:ring-2 focus:ring-accent/25;
   }

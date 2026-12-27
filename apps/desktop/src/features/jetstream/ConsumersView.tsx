@@ -10,7 +10,9 @@ import { subjectsOverlap } from "../../lib/subjectMatch";
 import { useServerCaps } from "../../lib/serverCaps";
 import { RequireConnection } from "../../components/RequireConnection";
 import { SplitPane } from "../../components/SplitPane";
-import { Badge, Button, EmptyState, IconButton, SearchInput, SectionLabel, cx } from "../../components/ui";
+import { Button, EmptyState, IconButton, SearchInput, cx } from "../../components/ui";
+import { Subjects } from "../../components/Subject";
+import { plural } from "../../lib/words";
 import { Select } from "../../components/Select";
 import { useConfirm } from "../../components/ConfirmDialog";
 import { SubjectInput } from "../../components/SubjectInput";
@@ -118,7 +120,7 @@ function Consumers({ connId }: { connId: string }): JSX.Element {
       description: `On stream "${stream}". This cannot be undone.`,
       consequences: [
         (info.numPending ?? 0) > 0
-          ? `${(info.numPending ?? 0).toLocaleString()} pending message(s) will stop being delivered to it.`
+          ? `${plural(info.numPending ?? 0, "pending message")} will stop being delivered to it.`
           : "Any messages published after this will never reach it.",
         "Anything relying on its delivery/ack progress will lose that state.",
       ],
@@ -180,9 +182,6 @@ function Consumers({ connId }: { connId: string }): JSX.Element {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex flex-wrap items-center gap-3 border-b border-border bg-surface px-4 py-2.5">
-        <SectionLabel>
-          Consumers {allRows.length > 0 && `(${filtered.length !== allRows.length ? `${filtered.length} / ` : ""}${allRows.length})`}
-        </SectionLabel>
         <div className="w-full max-w-xs">
           <SearchInput value={q} onChange={setQ} placeholder="Filter by name, stream, subject…" />
         </div>
@@ -197,13 +196,20 @@ function Consumers({ connId }: { connId: string }): JSX.Element {
           onClick={() => setOnlyIssues((v) => !v)}
           aria-pressed={onlyIssues}
           className={cx(
-            "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors",
+            "inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors",
             onlyIssues ? "border-warning/40 bg-warning/10 text-warning" : "border-border text-muted hover:text-content",
           )}
         >
           <HealthDot level="warn" />
           Needs attention ({issues})
         </button>
+        {allRows.length > 0 && (
+          <span className="text-xs text-muted">
+            {filtered.length === allRows.length
+              ? plural(allRows.length, "consumer")
+              : `${filtered.length} of ${plural(allRows.length, "consumer")}`}
+          </span>
+        )}
         <div className="ml-auto flex items-center gap-1.5">
           <IconButton
             icon="replay"
@@ -223,12 +229,11 @@ function Consumers({ connId }: { connId: string }): JSX.Element {
       )}
 
       {streamNames.length === 0 && !streams.isLoading ? (
-        <EmptyState icon="database" title="No streams">
+        <EmptyState title="No streams">
           Consumers read from a stream. Create a stream first.
         </EmptyState>
       ) : allRows.length === 0 && !loading ? (
         <EmptyState
-          icon="users"
           title="No consumers"
           action={
             <Button icon="plus" onClick={() => setCreating(true)} disabled={!!writeBlocked} title={writeBlocked}>
@@ -285,16 +290,20 @@ function Consumers({ connId }: { connId: string }): JSX.Element {
                         </td>
                         <td className={cx("px-2 py-2 font-mono font-medium", active ? "text-accent" : "text-content")}>
                           {r.info.name}
-                          <span className="ml-1.5 font-sans text-2xs font-normal uppercase text-faint">
+                          <span className="ml-1.5 font-sans text-2xs font-normal text-faint">
                             {r.info.isPull ? "pull" : "push"}
-                            {!r.info.durableName && " · eph"}
-                            {r.info.paused && <span className="text-warning"> · paused</span>}
+                            {!r.info.durableName && ", ephemeral"}
+                            {r.info.paused && <span className="text-warning">, paused</span>}
                           </span>
                         </td>
                         <td className="px-2 py-2 font-mono text-muted">{r.stream}</td>
                         <td className="max-w-[180px] px-2 py-2 font-mono text-muted">
                           <span className="block truncate">
-                            {consumerFilters(r.info).join(", ") || <span className="text-faint">all</span>}
+                            {consumerFilters(r.info).length > 0 ? (
+                              <Subjects values={consumerFilters(r.info)} />
+                            ) : (
+                              <span className="text-faint">all</span>
+                            )}
                           </span>
                         </td>
                         <Num v={r.info.numPending} />
@@ -468,11 +477,10 @@ function ConsumerDetail(props: {
               <h2 className="truncate font-mono text-base font-semibold text-content">{info.name}</h2>
               <CopyButton text={info.name} label="Copy consumer name" />
             </div>
-            <p className="font-mono text-xs text-muted">on {stream}</p>
-          </div>
-          <div className="flex shrink-0 flex-wrap justify-end gap-1">
-            <Badge tone={info.isPull ? "neutral" : "accent"}>{info.isPull ? "Pull" : "Push"}</Badge>
-            <Badge tone={info.durableName ? "neutral" : "warning"}>{info.durableName ? "Durable" : "Ephemeral"}</Badge>
+            <p className="text-xs text-muted">
+              <span className={info.durableName ? undefined : "text-warning"}>{info.durableName ? "Durable" : "Ephemeral"}</span>{" "}
+              {info.isPull ? "pull" : "push"} consumer on <span className="font-mono">{stream}</span>
+            </p>
           </div>
         </div>
 
@@ -519,16 +527,22 @@ function ConsumerDetail(props: {
         {tab === "Overview" && (
           <>
             <DetailSection title="Counters">
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                <Stat label="Pending" value={info.numPending} hint="In the stream, not yet delivered to this consumer." />
-                <Stat label="Ack pending" value={info.numAckPending} hint="Delivered, waiting for an ack." />
-                <Stat label="Redelivered" value={info.numRedelivered} warn hint="Delivered more than once (nak or ack timeout)." />
-                <Stat
-                  label="Waiting pulls"
-                  value={info.isPull ? info.numWaiting : undefined}
-                  hint="Open pull requests from clients. 0 with a backlog means nobody is fetching."
-                />
-              </div>
+              <KV
+                rows={[
+                  ["Pending", count(info.numPending), "In the stream, not yet delivered to this consumer."],
+                  ["Ack pending", count(info.numAckPending), "Delivered, waiting for an ack."],
+                  [
+                    "Redelivered",
+                    <span className={(info.numRedelivered ?? 0) > 0 ? "text-warning" : undefined}>{count(info.numRedelivered)}</span>,
+                    "Delivered more than once (nak or ack timeout).",
+                  ],
+                  [
+                    "Waiting pulls",
+                    count(info.isPull ? info.numWaiting : undefined),
+                    "Open pull requests from clients. 0 with a backlog means nobody is fetching.",
+                  ],
+                ]}
+              />
             </DetailSection>
             <DetailSection title="Position in stream">
               {props.streamInfo ? (
@@ -564,9 +578,12 @@ function ConsumerDetail(props: {
           <KV
             rows={[
               ["Stream", stream],
-              ["Durable name", info.durableName ?? "— (ephemeral)"],
+              ["Durable name", info.durableName ?? "None (ephemeral)"],
               ["Type", info.isPull ? "pull" : "push"],
-              ["Filter subject", consumerFilters(info).join(", ") || "— (all subjects)"],
+              [
+                "Filter subject",
+                consumerFilters(info).length > 0 ? <Subjects values={consumerFilters(info)} /> : "All subjects",
+              ],
               ["Deliver policy", info.deliverPolicy],
               ...(info.optStartSeq !== undefined ? [["Start sequence", `#${info.optStartSeq.toLocaleString()}`] as [string, string]] : []),
               ...(info.optStartTime ? [["Start time", info.optStartTime] as [string, string]] : []),
@@ -615,22 +632,8 @@ function ConsumerDetail(props: {
   );
 }
 
-function Stat(props: { label: string; value?: number; warn?: boolean; hint: string }): JSX.Element {
-  const v = props.value;
-  return (
-    <div className="rounded-lg border border-border px-3 py-2" title={props.hint}>
-      <div className="text-2xs text-muted">{props.label}</div>
-      <div
-        className={cx(
-          "font-mono text-lg font-semibold tabular-nums",
-          v === undefined ? "text-faint" : props.warn && v > 0 ? "text-warning" : "text-content",
-        )}
-      >
-        {v === undefined ? "—" : v.toLocaleString()}
-      </div>
-    </div>
-  );
-}
+/** A counter from the server, or a dash where it doesn't apply. */
+const count = (v: number | undefined): string => (v === undefined ? "—" : v.toLocaleString());
 
 /**
  * Create a durable consumer, or edit one when `editing` is set. Editing locks

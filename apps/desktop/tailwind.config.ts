@@ -43,20 +43,16 @@ export default {
         positive: token("--c-positive"),
         warning: token("--c-warning"),
         danger: token("--c-danger"),
-        // Fixed brand hues (the logo's blue → teal on navy).
-        brand: {
-          blue: "#2e8de8",
-          teal: "#27c6a0",
-          navy: "#131a29",
-        },
       },
       // Appearance picks the first of each; the rest cover missing glyphs.
       fontFamily: {
         sans: ["var(--font-ui)", '"Segoe UI"', "system-ui", "-apple-system", "sans-serif"],
         mono: ["var(--font-code)", "ui-monospace", "SFMono-Regular", "Menlo", "Consolas", "monospace"],
       },
+      // Corners say what a thing is: controls a little, floating layers more.
+      borderRadius: { md: "5px", lg: "6px", xl: "8px", "2xl": "8px" },
+      // Only what floats casts a shadow.
       boxShadow: {
-        panel: "0 1px 2px rgb(2 6 23 / 0.04), 0 1px 3px rgb(2 6 23 / 0.06)",
         pop: "0 10px 34px rgb(2 6 23 / 0.16)",
       },
       keyframes: {

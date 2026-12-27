@@ -41,7 +41,7 @@ describe("Sidebar", () => {
     useUiStore.setState({ sidebarCollapsed: true });
     show();
     expect(screen.getByRole("button", { name: "Streams" })).toHaveAttribute("title", "Streams");
-    const about = await screen.findByTitle("About & check for updates (v9.9.9)");
+    const about = await screen.findByTitle(/^About and updates\. NATS Studio 9\.9\.9/);
     await userEvent.click(about);
     expect(screen.getByRole("dialog", { name: "About NATS Studio" })).toBeInTheDocument();
   });

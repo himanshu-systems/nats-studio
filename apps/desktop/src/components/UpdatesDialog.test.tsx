@@ -43,7 +43,7 @@ describe("UpdatesDialog", () => {
     show();
     await check();
 
-    expect(await screen.findByText("Update available — v0.7.0")).toBeInTheDocument();
+    expect(await screen.findByText("Version 0.7.0 is available")).toBeInTheDocument();
     expect(screen.getByText(/2026/)).not.toHaveTextContent("T16:05");
     const notes = screen.getByLabelText("What's new");
     expect(notes).toHaveTextContent("Themes. Eight of them, each in light and dark.");

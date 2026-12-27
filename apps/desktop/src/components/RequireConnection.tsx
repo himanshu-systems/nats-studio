@@ -29,7 +29,6 @@ export function RequireConnection({
   if (!active || !(isConnected || shownFor === active.connectionId)) {
     return (
       <EmptyState
-        icon="link"
         title="No active connection"
         action={
           <Button icon="link" onClick={() => setView("connections")}>
@@ -46,7 +45,6 @@ export function RequireConnection({
   if (needsRead && readBlocked) {
     return (
       <EmptyState
-        icon="alert"
         title="Write-only connection"
         action={
           <Button icon="link" onClick={() => setView("connections")}>

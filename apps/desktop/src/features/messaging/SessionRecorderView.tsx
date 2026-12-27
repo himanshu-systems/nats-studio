@@ -12,6 +12,7 @@ import { SubjectInput } from "../../components/SubjectInput";
 import { subjectError } from "../../lib/subjectMatch";
 import { rememberSubject } from "../../lib/subjectSuggest";
 import { errorMessage, fmtBytes, FlashBadge, MessageMeta, PayloadView, useFlash } from "./message";
+import { plural } from "../../lib/words";
 
 /** One recorded message: the decoded view plus its arrival offset (ms) from
  *  the moment recording started. Exactly what gets written to / read from disk. */
@@ -121,7 +122,7 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
       if (dirty) {
         const ok = await confirm({
           title: "Start a new recording?",
-          description: `The current session isn't saved yet — ${session?.messages.length ?? 0} message(s) will be lost.`,
+          description: `The current session isn't saved yet. ${plural(session?.messages.length ?? 0, "message")} will be lost.`,
           consequences: ["The unsaved session will be discarded."],
           confirmLabel: "Start recording",
           confirmIcon: "signal",
@@ -194,7 +195,7 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
     if (dirty) {
       const ok = await confirm({
         title: "Load a different session?",
-        description: `The current session isn't saved yet — ${session?.messages.length ?? 0} message(s) will be lost.`,
+        description: `The current session isn't saved yet. ${plural(session?.messages.length ?? 0, "message")} will be lost.`,
         consequences: ["The unsaved session will be discarded."],
         confirmLabel: "Load session",
         confirmIcon: "inbox",
@@ -207,7 +208,7 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
       try {
         const parsed = JSON.parse(String(reader.result)) as Partial<RecordedSession>;
         if (!Array.isArray(parsed.messages) || !parsed.messages.every(isRecorded)) {
-          throw new Error('Not a session file — it needs a "messages" list of recorded messages.');
+          throw new Error('Not a session file: it needs a "messages" list of recorded messages.');
         }
         setSession({
           subject: typeof parsed.subject === "string" ? parsed.subject : "",
@@ -355,7 +356,7 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
     if (filtered.length === 0 || playing) return;
     // From the chosen message, or the one after the last sent; then start over.
     const start = sentRef.current !== idx ? Math.min(idx, filtered.length - 1) : idx + 1 < filtered.length ? idx + 1 : 0;
-    const count = start === 0 ? `${filtered.length} message(s)` : `${filtered.length - start} of ${filtered.length} message(s), from number ${start + 1},`;
+    const count = start === 0 ? plural(filtered.length, "message") : `${filtered.length - start} of ${plural(filtered.length, "message")}, from number ${start + 1},`;
     const ok = await confirm({
       title: "Replay this session?",
       description: `${count} will be republished to the connected server${speed === "instant" ? ", instantly" : ` at ${speed}x speed`}.`,
@@ -405,7 +406,7 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
           {session && !recording && (
             <>
               <Badge tone={dirty ? "warning" : "neutral"}>
-                {session.messages.length} message(s){dirty ? " — unsaved" : ""}
+                {plural(session.messages.length, "message")}{dirty ? ", unsaved" : ""}
               </Badge>
               <Button type="button" size="sm" variant="outline" icon="archive" onClick={saveSession}>
                 Save session
@@ -440,7 +441,7 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
       </form>
 
       {session === null && !recording ? (
-        <EmptyState icon="replay" title="No session loaded">
+        <EmptyState title="No session loaded">
           Record live messages above, or load a previously saved session to replay it.
         </EmptyState>
       ) : (
@@ -502,7 +503,7 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
                   {recording
                     ? "Waiting for messages on this subject…"
                     : session && session.messages.length === 0
-                      ? "No messages were captured during this recording — nothing was published to this subject while it ran."
+                      ? "No messages were captured: nothing was published to this subject during the recording."
                       : "No messages match this filter."}
                 </li>
               )}

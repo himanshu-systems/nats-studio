@@ -1011,16 +1011,16 @@ function fmtMs(ms: number): string {
 /** One line on what a send did. */
 function summary(r: Run): string {
   const n = (x: number): string => x.toLocaleString();
-  const rate = r.sent > 1 && r.ms > 0 ? ` · ${n(Math.round((r.sent / r.ms) * 1000))}/s` : "";
+  const rate = r.sent > 1 && r.ms > 0 ? `, ${n(Math.round((r.sent / r.ms) * 1000))}/s` : "";
   const seqs = (s: Stored): string => (s.first === s.last ? `#${n(s.first)}` : `#${n(s.first)}–#${n(s.last)}`);
   const dups = (s: Stored): string => (s.duplicates > 0 ? ` (${n(s.duplicates)} already stored: duplicates)` : "");
   switch (r.outcome) {
     case "published":
-      return r.total === 1 ? `Published · ${fmtBytes(r.bytes)} · ${fmtMs(r.ms)}` : `Published ${n(r.total)} messages in ${fmtMs(r.ms)}${rate}`;
+      return r.total === 1 ? `Published ${fmtBytes(r.bytes)} in ${fmtMs(r.ms)}` : `Published ${n(r.total)} messages in ${fmtMs(r.ms)}${rate}`;
     case "stored":
-      return `Stored in ${r.stored!.stream} as ${seqs(r.stored!)}${dups(r.stored!)} · ${fmtMs(r.ms)}${rate}`;
+      return `Stored in ${r.stored!.stream} as ${seqs(r.stored!)}${dups(r.stored!)} in ${fmtMs(r.ms)}${rate}`;
     case "stopped":
-      return `Stopped after ${n(r.sent)} of ${n(r.total)}${r.stored ? `, stored as ${seqs(r.stored)}` : ""} · ${fmtMs(r.ms)}`;
+      return `Stopped after ${n(r.sent)} of ${n(r.total)}${r.stored ? `, stored as ${seqs(r.stored)}` : ""}, ${fmtMs(r.ms)}`;
     default:
       return `${r.error?.summary ?? "Failed"}${r.total > 1 ? ` (after ${n(r.sent)} of ${n(r.total)} sent)` : ""}`;
   }

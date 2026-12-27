@@ -29,6 +29,7 @@ import { explainError } from "../messaging/message";
 import { explainConnectFailure } from "../connections/failureHelp";
 import { displayAddress } from "../connections/profileText";
 import { Badge, Button, EmptyState, statusMeta, cx } from "../../components/ui";
+import { Subject } from "../../components/Subject";
 import { Icon } from "../../components/Icon";
 import { InfoTip } from "../../components/InfoTip";
 import { LineChart } from "../../components/Chart";
@@ -50,7 +51,6 @@ export function OverviewView(): JSX.Element {
   if (!active) {
     return (
       <EmptyState
-        icon="dashboard"
         title="No connection selected"
         action={
           <Button icon="link" onClick={() => setView("connections")}>
@@ -204,7 +204,7 @@ function Dashboard({ summary }: { summary: ConnectionSummary }): JSX.Element {
         <IdentityPanel connId={connId} identity={identity.data} loading={identity.isLoading} error={identity.error} />
         <section className="space-y-4">
           <h3 className="text-sm font-semibold text-content">Health</h3>
-          <ul className="space-y-4">
+          <ul className="space-y-3">
             <HealthItem tone="ok" title="Connected">
               {me ? `For ${me.uptime}.` : undefined}
             </HealthItem>
@@ -302,7 +302,7 @@ function Dashboard({ summary }: { summary: ConnectionSummary }): JSX.Element {
 function IdentityPanel(props: { connId: string; identity?: SessionIdentityDto; loading: boolean; error: unknown }): JSX.Element {
   const me = props.identity;
   return (
-    <section aria-label="Who you are" className="rounded-xl border border-border bg-surface p-5 shadow-panel">
+    <section aria-label="Who you are" className="min-w-0">
       {props.loading ? (
         <p className="text-sm text-faint">Asking the server who you are…</p>
       ) : props.error || !me || me.source === IdentitySource.Unknown ? (
@@ -332,9 +332,9 @@ function Identity({ me }: { me: SessionIdentityDto }): JSX.Element {
   return (
     <div className="space-y-5">
       <div>
-        <p className="text-sm text-muted">Logged in as</p>
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <span className="font-mono text-3xl font-semibold tracking-tight text-content" title={nkey ? user : undefined}>
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          <span className="text-base text-muted">Logged in as</span>
+          <span className="font-mono text-base font-semibold text-content" title={nkey ? user : undefined}>
             {user ? shortUser(user) : "anonymous"}
           </span>
           {nkey && <CopyButton text={user} label="Copy the NKey public key" />}
@@ -354,7 +354,7 @@ function Identity({ me }: { me: SessionIdentityDto }): JSX.Element {
 
       {unrestricted ? (
         <p className="text-sm text-content">
-          No limits: this login may publish and subscribe to <Chip tone="any">any subject</Chip>
+          No limits: this login may publish and subscribe to any subject.
         </p>
       ) : (
         <div className="grid gap-5 sm:grid-cols-2">
@@ -365,7 +365,7 @@ function Identity({ me }: { me: SessionIdentityDto }): JSX.Element {
 
       {me.checks.length > 0 && (
         <div className="space-y-2.5 border-t border-border pt-4">
-          <h4 className="text-xs font-medium text-muted">With these permissions you can</h4>
+          <h4 className="text-xs font-semibold text-content">What these permissions allow</h4>
           <Checks checks={me.checks} />
         </div>
       )}
@@ -384,9 +384,9 @@ function Permission({ title, perm }: { title: string; perm?: SubjectPermissionDt
   return (
     <div className="min-w-0 space-y-2">
       <h4 className="text-xs font-medium text-muted">{title}</h4>
-      <div className="flex flex-wrap gap-1.5">
+      <div className="flex flex-wrap gap-x-3 gap-y-1">
         {!groups ? (
-          <Chip tone="any">any subject</Chip>
+          <span className="text-sm text-content">any subject</span>
         ) : groups.app.length > 0 ? (
           groups.app.map((s) => <Chip key={s}>{s}</Chip>)
         ) : hidden === 0 ? (
@@ -443,68 +443,53 @@ const CHECK_ORDER = Object.keys(CHECK_LABELS);
 function Checks({ checks }: { checks: CapabilityCheckDto[] }): JSX.Element {
   const sorted = [...checks].sort((a, b) => CHECK_ORDER.indexOf(a.id) - CHECK_ORDER.indexOf(b.id));
   return (
-    <ul className="grid gap-x-6 gap-y-2.5 sm:grid-cols-2">
-      {sorted.map((c) => {
-        const verb = c.id === "replies" ? "subscribe" : "publish";
-        return (
-          <li key={c.id} className="flex items-start gap-2 text-sm">
-            <AccessMark access={c.access} />
-            <span className="min-w-0">
-              <span className={c.access === CapabilityAccess.No ? "text-muted" : "text-content"}>{CHECK_LABELS[c.id] ?? c.id}</span>
-              {c.access === CapabilityAccess.Partial && (
-                <span className="block text-xs text-muted">
-                  for some names only, under <Lit small>{c.subject}</Lit>
-                </span>
-              )}
-              {c.access === CapabilityAccess.No && (
-                <span className="block break-words text-xs text-faint">
-                  needs {verb} on <Lit small>{c.subject}</Lit>
-                  {c.id === "replies" && ": without it requests and JetStream calls get no answer"}
-                </span>
-              )}
-            </span>
-          </li>
-        );
-      })}
-    </ul>
+    <table className="w-full max-w-xl text-left text-sm">
+      <tbody>
+        {sorted.map((c) => {
+          const verb = c.id === "replies" ? "subscribe" : "publish";
+          return (
+            <tr key={c.id} className="border-b border-border/60 align-top last:border-0">
+              <th scope="row" className="py-1.5 pr-4 font-normal text-content">
+                {CHECK_LABELS[c.id] ?? c.id}
+                {c.access === CapabilityAccess.Partial && (
+                  <span className="block text-xs text-muted">
+                    for some names only, under <Lit small>{c.subject}</Lit>
+                  </span>
+                )}
+                {c.access === CapabilityAccess.No && (
+                  <span className="block break-words text-xs text-faint">
+                    needs {verb} on <Lit small>{c.subject}</Lit>
+                    {c.id === "replies" && ": without it requests and JetStream calls get no answer"}
+                  </span>
+                )}
+              </th>
+              <td className={cx("w-16 py-1.5 text-right", ACCESS_COLOR[c.access])}>{ACCESS_WORD[c.access]}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
   );
 }
 
-function AccessMark({ access }: { access: CapabilityAccess }): JSX.Element {
-  const label = access === CapabilityAccess.Yes ? "allowed" : access === CapabilityAccess.Partial ? "partly allowed" : "not allowed";
-  return (
-    <span className="mt-0.5 shrink-0">
-      <span className="sr-only">{label}: </span>
-      {access === CapabilityAccess.Yes ? (
-        <Icon name="check" size={16} className="text-positive" />
-      ) : access === CapabilityAccess.Partial ? (
-        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden className="text-warning">
-          <circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
-          <path d="M8 2.5 a5.5 5.5 0 0 1 0 11 z" fill="currentColor" />
-        </svg>
-      ) : (
-        <Icon name="x" size={16} className="text-faint" />
-      )}
-    </span>
-  );
-}
+const ACCESS_WORD: Record<CapabilityAccess, string> = {
+  [CapabilityAccess.Yes]: "Yes",
+  [CapabilityAccess.Partial]: "Partly",
+  [CapabilityAccess.No]: "No",
+};
+const ACCESS_COLOR: Record<CapabilityAccess, string> = {
+  [CapabilityAccess.Yes]: "text-muted",
+  [CapabilityAccess.Partial]: "text-warning",
+  [CapabilityAccess.No]: "text-danger",
+};
 
-function Chip({ children, tone, faint, title }: { children: ReactNode; tone?: "any" | "deny"; faint?: boolean; title?: string }): JSX.Element {
+function Chip({ children, tone, faint, title }: { children: ReactNode; tone?: "deny"; faint?: boolean; title?: string }): JSX.Element {
   return (
     <code
       title={title}
-      className={cx(
-        "inline-block rounded-md border px-1.5 py-0.5 font-mono text-xs",
-        tone === "any"
-          ? "border-positive/25 bg-positive/10 text-positive"
-          : tone === "deny"
-            ? "border-danger/25 bg-danger/10 text-danger"
-            : faint
-              ? "border-transparent bg-surface-2 text-muted"
-              : "border-border bg-surface-2 text-content",
-      )}
+      className={cx("inline-block font-mono text-xs", tone === "deny" ? "text-danger" : faint ? "text-muted" : "text-content")}
     >
-      {children}
+      {typeof children === "string" ? <Subject value={children} /> : children}
     </code>
   );
 }
@@ -562,11 +547,10 @@ function MonitorHealth(props: {
 }
 
 function HealthItem(props: { tone: "ok" | "warn" | "info"; title: string; children?: ReactNode; action?: ReactNode }): JSX.Element {
-  const icon = props.tone === "ok" ? "check" : props.tone === "warn" ? "alert" : "info";
-  const color = props.tone === "ok" ? "text-positive" : props.tone === "warn" ? "text-warning" : "text-muted";
+  const color = props.tone === "ok" ? "bg-positive" : props.tone === "warn" ? "bg-warning" : "bg-faint";
   return (
     <li className="flex gap-2.5">
-      <Icon name={icon} size={16} className={cx("mt-0.5 shrink-0", color)} />
+      <span aria-hidden className={cx("mt-1.5 h-2 w-2 shrink-0 rounded-full", color)} />
       <div className="min-w-0 space-y-1">
         <p className="text-sm font-medium text-content">{props.title}</p>
         {props.children && <div className="break-words text-sm text-muted">{props.children}</div>}

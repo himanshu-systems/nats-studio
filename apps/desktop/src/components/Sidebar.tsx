@@ -90,12 +90,12 @@ export function Sidebar(): JSX.Element {
     >
       {/* Everything keeps its place while the width changes; what doesn't fit is clipped. */}
       <div className="flex h-full flex-col overflow-hidden">
-        <div className="flex h-14 shrink-0 items-center gap-2.5 pl-[17px] pr-3">
+        <div className="flex h-12 shrink-0 items-center gap-2.5 pl-[17px] pr-3">
           <span className="flex shrink-0">
             <Logo size={30} />
           </span>
-          <span className={cx("text-sm font-semibold tracking-tight text-content", fading(collapsed))}>
-            NATS <span className="text-brand-gradient">Studio</span>
+          <span className={cx("whitespace-nowrap text-sm font-semibold text-content", fading(collapsed))}>
+            NATS Studio
           </span>
         </div>
 
@@ -107,7 +107,7 @@ export function Sidebar(): JSX.Element {
             <div key={section.id}>
               {/* Same height either way, so the icons below don't jump. */}
               <div className="relative mb-1 flex h-5 items-center">
-                <span className={cx("px-2.5 text-2xs font-semibold uppercase tracking-wider text-faint", fading(collapsed))}>
+                <span className={cx("px-2.5 text-xs text-faint", fading(collapsed))}>
                   {section.label}
                 </span>
                 <span
@@ -137,12 +137,12 @@ export function Sidebar(): JSX.Element {
           <button
             type="button"
             onClick={() => setUpdatesOpen(true)}
-            title={collapsed ? `About & check for updates (v${info.version})` : "About & check for updates"}
+            title={`About and updates. NATS Studio ${info.version}, ${info.os}/${info.arch}, ${info.buildChannel} build`}
             className="flex h-11 shrink-0 items-center gap-2.5 border-t border-border pl-[23px] pr-3 text-left text-2xs text-faint transition-colors hover:bg-surface-2 hover:text-content"
           >
             <Icon name="info" size={17} className="shrink-0" />
             <span className={cx("min-w-0 truncate", fading(collapsed))}>
-              v{info.version} · {info.os}/{info.arch} · {info.buildChannel}
+              Version {info.version}
             </span>
           </button>
         )}
@@ -158,7 +158,7 @@ export function Sidebar(): JSX.Element {
         aria-valuenow={Math.round(collapsed ? COLLAPSED_W : width)}
         aria-valuemin={COLLAPSED_W}
         aria-valuemax={MAX_W}
-        title="Drag to resize or collapse · double-click to reset · arrow keys"
+        title="Drag to resize or collapse. Double-click to reset. Arrow keys work too."
         onPointerDown={(e) => {
           e.preventDefault();
           e.currentTarget.setPointerCapture?.(e.pointerId);
@@ -226,8 +226,9 @@ function NavButton({
       aria-current={active ? "page" : undefined}
       className={cx(
         // 11px puts the 18px icon in the middle of the collapsed sidebar.
-        "group flex w-full items-center gap-2.5 rounded-lg px-[11px] py-2 text-sm font-medium transition-colors",
-        active ? "bg-accent/10 text-accent" : "text-muted hover:bg-surface-2 hover:text-content",
+        "group flex w-full items-center gap-2.5 rounded-md px-[11px] py-1.5 text-sm transition-colors",
+        // Selected as in a system sidebar: a grey row, the icon in the accent.
+        active ? "bg-surface-2 font-medium text-content [&_svg]:text-accent" : "text-muted hover:bg-surface-2/60 hover:text-content",
       )}
     >
       <Icon name={item.icon} size={18} className={cx("shrink-0", active && "text-accent")} />

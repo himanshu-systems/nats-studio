@@ -37,7 +37,7 @@ export function TopBar(): JSX.Element {
     <header
       {...drag}
       className={cx(
-        "flex h-14 shrink-0 items-center gap-3 border-b border-border bg-surface px-3",
+        "flex h-12 shrink-0 items-center gap-2 border-b border-border bg-surface px-3",
         frameless && "select-none pr-1.5",
       )}
     >
@@ -48,31 +48,23 @@ export function TopBar(): JSX.Element {
         aria-expanded={!collapsed}
         onClick={toggleSidebar}
       />
-      <div {...drag} className="flex min-w-[5em] flex-1 flex-col justify-center self-stretch">
-        <div {...drag} className="flex items-center gap-2">
-          <h1 {...drag} className="truncate text-sm font-semibold text-content">
-            {item?.label ?? "NATS Studio"}
-          </h1>
-        </div>
-        {item?.blurb && (
-          <p {...drag} className="hidden truncate text-xs text-muted md:block">
-            {item.blurb}
-          </p>
+      <div {...drag} className="flex min-w-[5em] flex-1 items-center gap-1 self-stretch">
+        <h1 {...drag} className="truncate text-base font-semibold text-content">
+          {item?.label ?? "NATS Studio"}
+        </h1>
+        {/* Help sits beside the name of the thing it explains. */}
+        {PAGE_GUIDES[view] && (
+          <IconButton
+            icon="help"
+            size={16}
+            label="What is this page?"
+            aria-haspopup="dialog"
+            aria-expanded={panel === "guide"}
+            onClick={() => setPanel((p) => (p === "guide" ? null : "guide"))}
+            className="shrink-0"
+          />
         )}
       </div>
-      {PAGE_GUIDES[view] && (
-        <button
-          type="button"
-          onClick={() => setPanel((p) => (p === "guide" ? null : "guide"))}
-          aria-haspopup="dialog"
-          aria-expanded={panel === "guide"}
-          className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-sm text-muted transition-colors hover:bg-surface-2 hover:text-content focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
-        >
-          <Icon name="info" size={16} />
-          <span className="hidden md:inline">What is this?</span>
-          <span className="sr-only md:hidden">What is this page?</span>
-        </button>
-      )}
       <ConnectionSwitcher />
       {/* In a narrow window the title needs the room; Appearance has the same choice. */}
       <div className="hidden shrink-0 md:block">
@@ -123,7 +115,7 @@ function ConnectionSwitcher(): JSX.Element {
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="flex h-9 items-center gap-2 rounded-lg border border-border bg-surface px-3 text-sm transition-colors hover:bg-surface-2"
+        className="flex h-8 items-center gap-2 rounded-md border border-border bg-surface px-2.5 text-sm transition-colors hover:bg-surface-2"
       >
         {active ? (
           <>
@@ -145,10 +137,8 @@ function ConnectionSwitcher(): JSX.Element {
             className="fixed inset-0 z-40 cursor-default"
             onClick={() => setOpen(false)}
           />
-          <div className="absolute right-0 top-11 z-50 w-72 animate-fade-in rounded-xl border border-border bg-overlay p-1.5 shadow-pop">
-            <div className="px-2.5 py-1.5 text-2xs font-semibold uppercase tracking-wider text-faint">
-              Active connection
-            </div>
+          <div className="absolute right-0 top-10 z-50 w-72 animate-fade-in rounded-lg border border-border bg-overlay p-1 shadow-pop">
+            <div className="px-2.5 py-1.5 text-2xs text-faint">Pages work on this connection</div>
             {connections.length === 0 && (
               <p className="px-2.5 py-2 text-xs text-muted">
                 No connections yet. Create a profile and connect.

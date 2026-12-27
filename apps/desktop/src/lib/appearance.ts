@@ -71,18 +71,18 @@ export const TEXT_SIZE = { min: 90, max: 130, step: 5 };
 
 /** Fonts shipped with the app (see `fonts.ts`), and the machine's own. */
 export const UI_FONTS = [
-  { id: "inter", name: "Inter", stack: '"Inter Variable"' },
-  { id: "system", name: "System font", stack: "system-ui" },
   { id: "plex", name: "IBM Plex Sans", stack: '"IBM Plex Sans"' },
+  { id: "system", name: "System font", stack: "system-ui" },
+  { id: "inter", name: "Inter", stack: '"Inter Variable"' },
   { id: "atkinson", name: "Atkinson Hyperlegible", stack: '"Atkinson Hyperlegible"' },
 ];
 
 export const CODE_FONTS = [
-  { id: "jetbrains", name: "JetBrains Mono", stack: '"JetBrains Mono Variable"' },
+  { id: "plex", name: "IBM Plex Mono", stack: '"IBM Plex Mono"' },
   // Not every webview knows `ui-monospace`, so name what to fall back to.
   { id: "system", name: "System monospace", stack: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" },
+  { id: "jetbrains", name: "JetBrains Mono", stack: '"JetBrains Mono Variable"' },
   { id: "fira", name: "Fira Code", stack: '"Fira Code Variable"' },
-  { id: "plex", name: "IBM Plex Mono", stack: '"IBM Plex Mono"' },
   { id: "source", name: "Source Code Pro", stack: '"Source Code Pro Variable"' },
 ];
 
@@ -118,8 +118,8 @@ export const DEFAULT_APPEARANCE: Appearance = {
   scale: 100,
   textSize: 100,
   reduceMotion: false,
-  uiFont: "inter",
-  codeFont: "jetbrains",
+  uiFont: "plex",
+  codeFont: "plex",
   ligatures: false,
   wrap: false,
   time: "local",
@@ -235,11 +235,9 @@ const triplet = (hex: string): string => rgb(hex).join(" ");
 function textVars(appearance: Appearance): Record<string, string> {
   const vars: Record<string, string> = {};
   const ui = UI_FONTS.find((f) => f.id === appearance.uiFont);
-  if (ui && ui.id !== DEFAULT_APPEARANCE.uiFont) {
-    vars["--font-ui"] = ui.stack;
-    // The stylesheet's letter variants are Inter's; other fonts read them differently.
-    vars["--font-features"] = "normal";
-  }
+  if (ui && ui.id !== DEFAULT_APPEARANCE.uiFont) vars["--font-ui"] = ui.stack;
+  // Inter needs these to tell l, I and 1 apart. Other fonts read the codes differently.
+  if (ui?.id === "inter") vars["--font-features"] = '"cv02", "cv03", "cv04", "ss01"';
   const code = CODE_FONTS.find((f) => f.id === appearance.codeFont);
   if (code && code.id !== DEFAULT_APPEARANCE.codeFont) vars["--font-code"] = code.stack;
   if (appearance.textSize !== 100) vars["--text-scale"] = String(appearance.textSize / 100);

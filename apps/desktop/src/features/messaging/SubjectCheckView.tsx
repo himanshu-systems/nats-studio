@@ -11,6 +11,7 @@ import { useUiStore } from "../../lib/uiStore";
 import { RequireConnection } from "../../components/RequireConnection";
 import { SubjectInput } from "../../components/SubjectInput";
 import { Badge, Button, EmptyState, Panel, SectionLabel, cx } from "../../components/ui";
+import { Subject, Subjects } from "../../components/Subject";
 import { rememberSubject } from "../../lib/subjectSuggest";
 import { consumerFilters } from "../jetstream/jsModel";
 import { errorMessage } from "./message";
@@ -53,7 +54,7 @@ function SubjectCheck({ connId }: { connId: string }): JSX.Element {
           for (const queryKey of CHECKED) void qc.invalidateQueries({ queryKey });
         }}
       >
-        <SectionLabel>Who receives a subject?</SectionLabel>
+        <span className="text-xs font-semibold text-content">Subject to check</span>
         <div className="flex items-start gap-2">
           <SubjectInput connId={connId} value={input} onChange={setInput} placeholder="orders.new" />
           <Button type="submit" icon="search" disabled={input.trim() === "" || problem !== null}>
@@ -64,7 +65,7 @@ function SubjectCheck({ connId }: { connId: string }): JSX.Element {
       </form>
 
       {subject === null || !active ? (
-        <EmptyState icon="search" title="Enter a subject">
+        <EmptyState flush title="Enter a subject">
           See which connected clients are subscribed to it, which streams store it and which consumers would deliver it.
         </EmptyState>
       ) : (
@@ -178,7 +179,9 @@ function Verdict(props: {
       role="status"
       className={cx("rounded-lg border px-4 py-3", unheard ? "border-warning/30 bg-warning/10" : "border-accent/25 bg-accent/10")}
     >
-      <p className="font-mono text-sm font-semibold text-content">{props.subject}</p>
+      <p className="font-mono text-sm font-semibold text-content">
+        <Subject value={props.subject} />
+      </p>
       <p className="mt-1 text-xs text-content">
         {nobody
           ? "Nothing would receive a message on this right now: no subscriber and no stream."
@@ -261,8 +264,8 @@ function ReceiverTable({ receivers }: { receivers: Receiver[] }): JSX.Element {
                 )}
                 <span className="block text-2xs text-faint">
                   cid {r.cid}
-                  {r.account && ` · ${r.account}`}
-                  {r.user && ` · ${r.user}`}
+                  {r.account && `, account ${r.account}`}
+                  {r.user && `, user ${r.user}`}
                 </span>
               </td>
               <td className="px-3 py-2 font-mono text-content">
@@ -307,8 +310,8 @@ function StreamCard({ connId, subject, stream }: { connId: string; subject: stri
         </button>
         {!stream.all && <Badge tone="warning">stores some of it</Badge>}
         <span className="text-2xs text-muted">
-          captures {stream.matched.join(", ")}
-          {count !== undefined && ` · ${stored.data?.truncated ? "at least " : ""}${count.toLocaleString()} stored now`}
+          captures <Subjects values={stream.matched} />
+          {count !== undefined && `; ${stored.data?.truncated ? "at least " : ""}${count.toLocaleString()} stored now`}
         </span>
       </div>
       {consumers.isError ? (

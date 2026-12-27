@@ -51,8 +51,7 @@ export function AppearancePanel({ open = true, onClose }: { open?: boolean; onCl
       closeLabel="Close appearance"
       title={
         <>
-          <h2 className="text-base font-semibold text-content">Appearance</h2>
-          <p className="text-xs text-muted">Changes apply at once and are kept on this computer.</p>
+          <h2 className="py-1 text-base font-semibold text-content">Appearance</h2>
         </>
       }
       footer={
@@ -246,9 +245,7 @@ function TextTab(): JSX.Element {
       <div className="rounded-xl border border-border bg-canvas p-3">
         <div className="flex items-center justify-between gap-2">
           <span className="text-sm font-semibold text-content">Orders</span>
-          <span className="rounded-full border border-positive/25 bg-positive/10 px-2 py-0.5 text-2xs font-medium text-positive">
-            Connected
-          </span>
+          <span className="text-2xs font-medium text-positive">Connected</span>
         </div>
         <p className="text-xs text-muted">130 messages in 3 subjects</p>
         <pre
@@ -355,14 +352,19 @@ function LayoutTab(): JSX.Element {
       />
 
       <Group title="Times">
-        <div className="space-y-2">
+        <div>
           {TIME_STYLES.map((t) => (
-            <Choice key={t.id} group="time" label={t.name} checked={appearance.time === t.id} onSelect={() => setAppearance({ time: t.id })}>
-              <span className="flex items-baseline justify-between gap-3 px-1.5 py-1">
-                <span className="text-sm">{t.name}</span>
-                <span className="text-xs tabular-nums text-muted">{fmtClock(opened, t.id)}</span>
-              </span>
-            </Choice>
+            <label key={t.id} className="flex cursor-pointer items-center gap-2.5 py-1">
+              <input
+                type="radio"
+                name="time"
+                aria-label={t.name}
+                checked={appearance.time === t.id}
+                onChange={() => setAppearance({ time: t.id })}
+              />
+              <span className="flex-1 text-sm text-content">{t.name}</span>
+              <span className="text-xs tabular-nums text-muted">{fmtClock(opened, t.id)}</span>
+            </label>
           ))}
         </div>
       </Group>

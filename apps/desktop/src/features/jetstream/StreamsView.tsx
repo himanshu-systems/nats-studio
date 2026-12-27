@@ -8,7 +8,9 @@ import { useJsTarget, useUiStore } from "../../lib/uiStore";
 import { useAccess } from "../../lib/access";
 import { RequireConnection } from "../../components/RequireConnection";
 import { SplitPane } from "../../components/SplitPane";
-import { Badge, Button, EmptyState, IconButton, Panel, SearchInput, SectionLabel, cx } from "../../components/ui";
+import { Button, EmptyState, IconButton, Panel, SearchInput, SectionLabel, cx } from "../../components/ui";
+import { Subject } from "../../components/Subject";
+import { plural } from "../../lib/words";
 import { Icon } from "../../components/Icon";
 import { Select } from "../../components/Select";
 import { useConfirm } from "../../components/ConfirmDialog";
@@ -124,8 +126,8 @@ function Streams({ connId }: { connId: string }): JSX.Element {
       title: `Delete stream "${s.config.name}"?`,
       description: "This cannot be undone.",
       consequences: [
-        `All ${(s.state.messages ?? 0).toLocaleString()} stored message(s) will be permanently deleted.`,
-        `Its ${(s.state.consumerCount ?? 0).toLocaleString()} consumer(s) will be deleted along with it.`,
+        `${plural(s.state.messages ?? 0, "stored message")} will be permanently deleted.`,
+        `${plural(s.state.consumerCount ?? 0, "consumer")} will be deleted with it.`,
       ],
       confirmLabel: "Delete stream",
       confirmIcon: "x",
@@ -137,12 +139,14 @@ function Streams({ connId }: { connId: string }): JSX.Element {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex flex-wrap items-center gap-3 border-b border-border bg-surface px-4 py-2.5">
-        <SectionLabel>
-          Streams {items.length > 0 && `(${needle ? `${filtered.length} / ` : ""}${items.length})`}
-        </SectionLabel>
         <div className="w-full max-w-xs">
           <SearchInput value={q} onChange={setQ} placeholder="Filter by name, subject, description…" />
         </div>
+        {items.length > 0 && (
+          <span className="text-xs text-muted">
+            {needle ? `${filtered.length} of ${plural(items.length, "stream")}` : plural(items.length, "stream")}
+          </span>
+        )}
         <div className="ml-auto flex items-center gap-1.5">
           <IconButton
             icon="replay"
@@ -165,7 +169,6 @@ function Streams({ connId }: { connId: string }): JSX.Element {
 
       {items.length === 0 && !streams.isLoading ? (
         <EmptyState
-          icon="database"
           title="No streams"
           action={
             <Button icon="plus" onClick={() => setCreating(true)} disabled={!!writeBlocked} title={writeBlocked}>
@@ -225,7 +228,7 @@ function Streams({ connId }: { connId: string }): JSX.Element {
                         </td>
                         <td className="max-w-[220px] px-2 py-2 font-mono text-muted">
                           <span className="block truncate" title={s.config.subjects.join("\n")}>
-                            {s.config.subjects[0] ?? "—"}
+                            {s.config.subjects[0] ? <Subject value={s.config.subjects[0]} /> : "—"}
                             {s.config.subjects.length > 1 && (
                               <span className="text-faint"> +{s.config.subjects.length - 1}</span>
                             )}
@@ -233,12 +236,11 @@ function Streams({ connId }: { connId: string }): JSX.Element {
                         </td>
                         <td className="whitespace-nowrap px-2 py-2 text-muted">
                           {s.config.storage === StreamStorage.Memory ? (
-                            <span className="text-warning">mem</span>
+                            <span className="text-warning">Memory</span>
                           ) : (
-                            "file"
+                            "File"
                           )}
-                          <span className="text-faint"> · </span>
-                          {RETENTION_LABEL[s.config.retention] ?? s.config.retention}
+                          , {(RETENTION_LABEL[s.config.retention] ?? s.config.retention).toLowerCase()}
                         </td>
                         <td className="whitespace-nowrap px-2 py-2 text-right font-mono tabular-nums text-content" title={(s.state.messages ?? 0).toLocaleString()}>
                           {fmtCount(s.state.messages ?? 0)}
@@ -326,14 +328,14 @@ function StreamDetail(props: { info: StreamInfoDto; writeBlocked?: string; onEdi
               <CopyButton text={config.name} label="Copy stream name" />
             </div>
             {config.description && <p className="text-xs text-muted">{config.description}</p>}
-          </div>
-          <div className="flex shrink-0 flex-wrap justify-end gap-1">
-            <Badge tone={config.storage === StreamStorage.Memory ? "warning" : "neutral"}>
-              {config.storage === StreamStorage.Memory ? "Memory" : "File"}
-            </Badge>
-            <Badge tone="accent">{RETENTION_LABEL[config.retention] ?? config.retention}</Badge>
-            <Badge tone="neutral">R{config.numReplicas || 1}</Badge>
-            {props.info.cluster && <Badge tone="neutral">{props.info.cluster}</Badge>}
+            <p className="text-xs text-muted">
+              <span className={config.storage === StreamStorage.Memory ? "text-warning" : undefined}>
+                {config.storage === StreamStorage.Memory ? "Memory" : "File"} storage
+              </span>
+              , {(RETENTION_LABEL[config.retention] ?? config.retention).toLowerCase()} retention,{" "}
+              {plural(config.numReplicas || 1, "replica")}
+              {props.info.cluster && ` in ${props.info.cluster}`}
+            </p>
           </div>
         </div>
         <div className="flex flex-wrap gap-1.5">
@@ -383,14 +385,16 @@ function StreamDetail(props: { info: StreamInfoDto; writeBlocked?: string; onEdi
               />
             </DetailSection>
             <DetailSection title="Subjects">
-              <div className="flex flex-wrap gap-1.5">
+              <ul className="font-mono text-xs text-content">
                 {config.subjects.map((s) => (
-                  <span key={s} className="inline-flex items-center rounded-md border border-border bg-surface-2 pl-2 font-mono text-2xs text-content">
-                    {s}
+                  <li key={s} className="flex items-center gap-1">
+                    <span className="min-w-0 break-all">
+                      <Subject value={s} />
+                    </span>
                     <CopyButton text={s} label={`Copy ${s}`} />
-                  </span>
+                  </li>
                 ))}
-              </div>
+              </ul>
             </DetailSection>
           </>
         )}
@@ -620,7 +624,8 @@ function StreamForm(props: {
       </div>
 
       <div className="space-y-3 rounded-lg border border-border p-3">
-        <span className="text-2xs font-semibold uppercase tracking-wider text-faint">Limits (blank = unlimited)</span>
+        <span className="text-xs font-semibold text-content">Limits</span>
+        <span className="ml-2 text-2xs text-faint">Leave a field empty for no limit.</span>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Max messages" error={bad(nMsgs, "count")}>
             <input className="field font-mono" value={maxMessages} onChange={(e) => setMaxMessages(e.target.value)} placeholder="1_000_000" />
@@ -714,7 +719,7 @@ function PurgeModal({
               <Icon name="x" size={16} />
             </button>
           </div>
-          <p className="text-xs text-danger">Purged messages are gone permanently — this cannot be undone.</p>
+          <p className="text-xs text-danger">Purged messages are gone for good. This can't be undone.</p>
 
           <div className="space-y-1.5">
             {(

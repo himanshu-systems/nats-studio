@@ -109,14 +109,12 @@ export function UpdatesDialog({
         aria-modal="true"
         aria-label="About NATS Studio"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-xl border border-border bg-surface shadow-panel"
+        className="w-full max-w-md rounded-xl border border-border bg-surface shadow-pop"
       >
         <div className="flex items-center gap-3 border-b border-border px-5 py-4">
           <Logo size={30} />
           <div className="min-w-0 flex-1 leading-tight">
-            <div className="text-sm font-semibold tracking-tight text-content">
-              NATS <span className="text-brand-gradient">Studio</span>
-            </div>
+            <div className="text-sm font-semibold text-content">NATS Studio</div>
             <div className="text-2xs text-faint">Version {version}</div>
           </div>
           <button
@@ -132,7 +130,7 @@ export function UpdatesDialog({
 
         <div className="space-y-4 px-5 py-5">
           <p className="text-sm leading-relaxed text-muted">
-            A desktop workbench for NATS — connect, publish, subscribe, and inspect streams and
+            A desktop workbench for NATS: connect, publish, subscribe, and inspect streams and
             services across your clusters.
           </p>
 
@@ -209,7 +207,7 @@ function PhaseView({
       return (
         <div className="flex items-center gap-2 text-sm text-muted">
           <Icon name="replay" size={16} className="animate-spin" />
-          Installing — the app will restart…
+          Installing. The app will restart…
         </div>
       );
 
@@ -251,7 +249,7 @@ function UpdateCard({ update, onInstall }: { update: Update; onInstall: () => vo
     <div className="space-y-3 rounded-lg border border-accent/25 bg-accent/10 p-4">
       <div className="flex items-center justify-between gap-2">
         <div className="text-sm font-semibold text-content">
-          Update available — v{update.version}
+          Version {update.version} is available
         </div>
         <span className="shrink-0 text-2xs text-faint">{releaseDate(update.date)}</span>
       </div>

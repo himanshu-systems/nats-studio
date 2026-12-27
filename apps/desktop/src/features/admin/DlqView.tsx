@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { ipc, PayloadEncoding, type SubStreamEvent } from "@bindings";
 import { useAccess } from "../../lib/access";
 import { RequireConnection } from "../../components/RequireConnection";
-import { Badge, Button, EmptyState, SectionLabel, cx } from "../../components/ui";
+import { Badge, Button, EmptyState, cx } from "../../components/ui";
+import { plural } from "../../lib/words";
 import { isTimeout, parsePubAck } from "../messaging/publishDraft";
 import { useTimeFormat } from "../../lib/time";
 
@@ -196,9 +197,10 @@ function Dlq({ connId }: { connId: string }): JSX.Element {
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center justify-between border-b border-border px-4 py-2">
         <div className="flex items-center gap-2">
-          <SectionLabel>Dead letters</SectionLabel>
-          <Badge tone={listening ? "positive" : "neutral"}>{rows.length}</Badge>
-          {listening && <span className="text-xs text-muted">listening…</span>}
+          <span className="text-xs text-muted">
+            {plural(rows.length, "dead letter")}
+            {listening ? ", listening for more" : ", not listening"}
+          </span>
         </div>
         <div className="flex items-center gap-1">
           <Button
@@ -225,14 +227,14 @@ function Dlq({ connId }: { connId: string }): JSX.Element {
 
       <div className="min-h-0 flex-1 overflow-auto">
         {rows.length === 0 ? (
-          <EmptyState icon="alert" title="No poison messages yet">
-            Listening for poison-message advisories… none yet. These fire when a message exceeds
-            MaxDeliver or is TERM'd by a consumer.
+          <EmptyState title="No dead letters yet">
+            A message shows up here when a consumer gives up on it: it reached MaxDeliver, or a consumer
+            terminated it.
           </EmptyState>
         ) : (
           <table className="w-full border-collapse text-sm">
             <thead className="sticky top-0 bg-surface text-left">
-              <tr className="border-b border-border text-2xs uppercase tracking-wider text-muted">
+              <tr className="border-b border-border text-2xs text-muted">
                 <th className="px-4 py-2 font-semibold">Time</th>
                 <th className="px-4 py-2 font-semibold">Kind</th>
                 <th className="px-4 py-2 font-semibold">Stream</th>
