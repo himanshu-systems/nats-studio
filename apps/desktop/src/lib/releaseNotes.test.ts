@@ -12,6 +12,11 @@ describe("release notes", () => {
     ]);
   });
 
+  it("leaves out the line that only points at the changelog", () => {
+    const body = "## What's new\n\n- One thing\n\nSee the [changelog](https://github.com/o/r/blob/abc123/CHANGELOG.md).";
+    expect(releaseNotes(body)).toMatchObject([{ kind: "item", text: "One thing" }]);
+  });
+
   it("shows all of a text that has no What's new part", () => {
     expect(releaseNotes("Small fixes.")).toMatchObject([{ kind: "text", text: "Small fixes." }]);
     expect(releaseNotes("")).toEqual([]);

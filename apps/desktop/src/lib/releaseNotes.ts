@@ -6,6 +6,9 @@
 
 export type NoteBlock = { id: number; kind: "heading" | "item" | "text"; text: string };
 
+/** The release page's pointer to the changelog, which can't be followed from here. */
+const CHANGELOG_LINE = /^see the \[changelog\]\([^()\s]+\)\.?$/i;
+
 /** From the "What's new" heading on; the whole text when there is none. */
 function changes(body: string): string {
   const at = /^#{1,6}\s*what[’']s new\s*$/im.exec(body);
@@ -34,7 +37,7 @@ export function releaseNotes(body: string): NoteBlock[] {
       open = true;
     }
   }
-  return blocks;
+  return blocks.filter((block) => !CHANGELOG_LINE.test(block.text));
 }
 
 export type Span = { at: number; kind: "plain" | "code" | "strong" | "link"; text: string; url?: string };
