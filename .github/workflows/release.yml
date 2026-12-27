@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   # Publishing a draft creates its tag, and that starts this workflow again.
@@ -35,6 +35,9 @@ jobs:
   release:
     needs: check
     if: needs.check.outputs.build == 'true'
+    # Creating the draft and uploading to it.
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
