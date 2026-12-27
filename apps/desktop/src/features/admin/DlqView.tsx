@@ -63,6 +63,9 @@ function Dlq({ connId }: { connId: string }): JSX.Element {
   const [confirmId, setConfirmId] = useState<string | null>(null);
 
   const subsRef = useRef<string[]>([]);
+  // Each time it starts listening is a numbered run. Stopping or leaving ends
+  // the run, so a subscription the server confirms late is dropped, not doubled.
+  const runRef = useRef(0);
 
   const clearFrom = <T,>(id: string) => (prev: Record<string, T>): Record<string, T> => {
     const next = { ...prev };
@@ -163,19 +166,31 @@ function Dlq({ connId }: { connId: string }): JSX.Element {
     }
   };
 
-  const stop = (): void => {
+  const endRun = (): void => {
+    runRef.current += 1;
     for (const id of subsRef.current) void ipc.pubsub.unsubscribe(id);
     subsRef.current = [];
+  };
+
+  const stop = (): void => {
+    endRun();
     setListening(false);
   };
 
   const start = async (): Promise<void> => {
     if (subsRef.current.length > 0) return;
+    const run = ++runRef.current;
     setError(null);
     setListening(true);
     for (const subject of ADVISORY_SUBJECTS) {
       try {
-        const handle = await ipc.pubsub.subscribe({ connectionId: connId, subject }, onEvent);
+        const handle = await ipc.pubsub.subscribe({ connectionId: connId, subject }, (event) => {
+          if (run === runRef.current) onEvent(event);
+        });
+        if (run !== runRef.current) {
+          void ipc.pubsub.unsubscribe(handle.subscriptionId);
+          return;
+        }
         subsRef.current.push(handle.subscriptionId);
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
@@ -186,10 +201,7 @@ function Dlq({ connId }: { connId: string }): JSX.Element {
   // Auto-start on mount; tear every subscription down on unmount.
   useEffect(() => {
     void start();
-    return () => {
-      for (const id of subsRef.current) void ipc.pubsub.unsubscribe(id);
-      subsRef.current = [];
-    };
+    return endRun;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

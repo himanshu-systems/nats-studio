@@ -32,6 +32,8 @@ All notable changes to this project are documented here. Format follows
   are no longer cut off and the page title stays readable.
 - With many saved connections, the Connections page no longer scrolls into
   empty space.
+- Dead Letters can no longer end up listening twice, which listed each message
+  twice.
 
 ## [0.6.0] - 2026-12-25
 

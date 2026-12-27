@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ReactNode } from "react";
+import { StrictMode, type ReactNode } from "react";
 import type { SubStreamEvent } from "@bindings";
 
 const api = vi.hoisted(() => ({ subscribe: vi.fn(), unsubscribe: vi.fn(), request: vi.fn(), publish: vi.fn(), getMessages: vi.fn() }));
@@ -77,5 +77,39 @@ describe("Dead Letters", () => {
     api.request.mockResolvedValue(answer({ error: { description: "maximum messages exceeded", err_code: 10077 }, stream: "JOBS", seq: 0 }));
     await redeliver();
     expect(await screen.findByText("refused: maximum messages exceeded")).toBeInTheDocument();
+  });
+
+  it("lists an advisory once when React mounts the page twice", async () => {
+    // What the server would do: deliver to every subscription still open on the subject.
+    const open = new Map<string, { subject: string; onEvent: (e: SubStreamEvent) => void }>();
+    let made = 0;
+    api.subscribe.mockImplementation(async (req: { subject: string }, onEvent: (e: SubStreamEvent) => void) => {
+      const subscriptionId = `s${++made}`;
+      open.set(subscriptionId, { subject: req.subject, onEvent });
+      return { subscriptionId };
+    });
+    api.unsubscribe.mockImplementation(async (id: string) => void open.delete(id));
+    render(
+      <StrictMode>
+        <DlqView />
+      </StrictMode>,
+    );
+    await waitFor(() =>
+      expect([...open.values()].map((sub) => sub.subject).sort()).toEqual([
+        "$JS.EVENT.ADVISORY.CONSUMER.MAX_DELIVERIES.>",
+        "$JS.EVENT.ADVISORY.CONSUMER.MSG_TERMINATED.>",
+      ]),
+    );
+    const advisory = { stream: "JOBS", consumer: "picky", stream_seq: 1, deliveries: 1 };
+    act(() => {
+      for (const sub of open.values()) {
+        if (!sub.subject.includes("MSG_TERMINATED")) continue;
+        sub.onEvent({
+          kind: "message",
+          data: { subject: "$JS.EVENT.ADVISORY.CONSUMER.MSG_TERMINATED.JOBS.picky", payloadBase64: btoa(JSON.stringify(advisory)), ts: "2026-12-24T00:00:00Z" },
+        } as SubStreamEvent);
+      }
+    });
+    expect(screen.getAllByRole("button", { name: "Redeliver" })).toHaveLength(1);
   });
 });
