@@ -11,10 +11,33 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  # Publishing a draft creates its tag, and that starts this workflow again.
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.published.outputs.build }}
+    steps:
+      - name: Skip a tag whose release is already published
+        id: published
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          build=true
+          if [ "$GITHUB_EVENT_NAME" = push ] && gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "$GITHUB_REF_NAME is already published; nothing to build."
+            build=false
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
   release:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    # Creating the draft and uploading to it.
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
