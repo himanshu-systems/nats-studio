@@ -27,6 +27,10 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    ignore:
+      # Node's types follow the Node version the workflows run (22).
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       # react and react-dom must be the same version, and their types follow:
       # one of them alone still builds, and the app then opens to a blank window.
