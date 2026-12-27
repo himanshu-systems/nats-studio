@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ipc, StreamRetention } from "@bindings";
 import type { MessageView, StoredMessageDto, StreamInfoDto } from "@bindings";
-import { useListChoice } from "../../lib/useListChoice";
+import { emptyPick, useListChoice } from "../../lib/useListChoice";
 import { useInFront } from "../../lib/inFront";
 import { LIST_REFETCH_MS } from "../../lib/liveEvents";
 import { useJsTarget } from "../../lib/uiStore";
@@ -107,6 +107,11 @@ function Browser({ connId }: { connId: string }): JSX.Element {
   });
 
   const selectedMsg = messages.find((m) => m.seq === selected) ?? null;
+  // "No messages" only once a page has come back.
+  let rangeLabel = "";
+  if (messages.length > 0) rangeLabel = `seq ${messages[0]?.seq}–${lastOnPage}`;
+  else if (page.data) rangeLabel = "No messages in range";
+  else if (!streams.isError && !page.isError) rangeLabel = "Loading…";
   const isRefreshing = streams.isFetching || page.isFetching;
   const refetchAll = (): void => {
     void streams.refetch();
@@ -126,7 +131,7 @@ function Browser({ connId }: { connId: string }): JSX.Element {
           }}
           options={streamNames.map((n) => ({ value: n, label: n }))}
           disabled={streamNames.length === 0}
-          placeholder="No streams"
+          placeholder={emptyPick(streams, "No streams")}
         />
         {stream && lastSeq > 0 && (
           <span className="text-xs text-muted">
@@ -173,7 +178,7 @@ function Browser({ connId }: { connId: string }): JSX.Element {
 
       {streams.isError && <ErrorNote error={streams.error} />}
 
-      {stream === null && !streams.isLoading ? (
+      {stream === null && !streams.isLoading && !streams.isError ? (
         <EmptyState title="No streams">
           This account has no JetStream streams to browse.
         </EmptyState>
@@ -193,11 +198,7 @@ function Browser({ connId }: { connId: string }): JSX.Element {
                 <JumpToSeq disabled={stream === null} onJump={resetTo} />
               </div>
               <span className="text-2xs tabular-nums text-muted">
-                {messages.length > 0
-                  ? `seq ${messages[0]?.seq}–${lastOnPage}`
-                  : page.isLoading
-                    ? "Loading…"
-                    : "No messages in range"}
+                {rangeLabel}
               </span>
               <Button
                 size="sm"
@@ -212,7 +213,7 @@ function Browser({ connId }: { connId: string }): JSX.Element {
 
             {page.isError && <ErrorNote className="m-2" error={page.error} />}
 
-            {messages.length === 0 && !page.isLoading ? (
+            {page.data && messages.length === 0 ? (
               <p className="p-3 text-xs text-muted">{emptyReason(streamInfo, startSeq, lastSeq)}</p>
             ) : (
               <ul className="min-h-0 divide-y divide-border/50 overflow-auto">

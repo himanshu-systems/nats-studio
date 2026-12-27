@@ -167,7 +167,7 @@ function Streams({ connId }: { connId: string }): JSX.Element {
         </p>
       )}
 
-      {items.length === 0 && !streams.isLoading ? (
+      {items.length === 0 && !streams.isLoading && !streams.isError ? (
         <EmptyState
           title="No streams"
           action={

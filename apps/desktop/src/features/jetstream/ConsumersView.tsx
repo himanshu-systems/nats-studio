@@ -228,11 +228,11 @@ function Consumers({ connId }: { connId: string }): JSX.Element {
         <p className="border-b border-border px-4 py-2 text-xs text-danger">{errorMessage(firstError ?? remove.error)}</p>
       )}
 
-      {streamNames.length === 0 && !streams.isLoading ? (
+      {streamNames.length === 0 && !streams.isLoading && !streams.isError ? (
         <EmptyState title="No streams">
           Consumers read from a stream. Create a stream first.
         </EmptyState>
-      ) : allRows.length === 0 && !loading ? (
+      ) : allRows.length === 0 && !loading && !firstError ? (
         <EmptyState
           title="No consumers"
           action={

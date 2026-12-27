@@ -66,3 +66,20 @@ describe("creating an object bucket", () => {
     expect(api.objectCreateBucket).not.toHaveBeenCalled();
   });
 });
+
+describe("while the objects are not known", () => {
+  it("does not call the bucket empty while the buckets are loading", async () => {
+    api.listObjectBuckets.mockReturnValue(new Promise(() => {}));
+    show();
+    expect(await screen.findByText("Loading objects…")).toBeInTheDocument();
+    expect(screen.queryByText("No objects in this bucket.")).not.toBeInTheDocument();
+  });
+
+  it("does not say there are no buckets when they could not be listed", async () => {
+    api.listObjectBuckets.mockRejectedValue(new Error("no responders"));
+    show();
+    expect(await screen.findByText(/no responders/)).toBeInTheDocument();
+    expect(screen.queryByText("No Object-Store buckets")).not.toBeInTheDocument();
+    expect(screen.queryByText("Loading objects…")).not.toBeInTheDocument();
+  });
+});

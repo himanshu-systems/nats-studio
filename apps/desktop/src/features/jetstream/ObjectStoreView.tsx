@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { ipc } from "@bindings";
 import type { ListObjectBucketsResponse, ObjectInfoDto, ObjectProgress } from "@bindings";
-import { useListChoice } from "../../lib/useListChoice";
+import { emptyPick, useListChoice } from "../../lib/useListChoice";
 import { useInFront } from "../../lib/inFront";
 import { LIST_REFETCH_MS } from "../../lib/liveEvents";
 import { useAccess } from "../../lib/access";
@@ -151,7 +151,7 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
       title: `Delete bucket "${name}"?`,
       description: "The whole bucket, not just one object. This cannot be undone.",
       consequences: [
-        `${plural(objectList.length, "object")} will be removed.`,
+        objects.data ? `${plural(objectList.length, "object")} will be removed.` : "All its objects will be removed.",
         "Anything that reads or writes this bucket starts failing.",
       ],
       confirmLabel: "Delete bucket",
@@ -218,9 +218,9 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
             }}
             options={bucketNames.map((n) => ({ value: n, label: n }))}
             disabled={bucketNames.length === 0}
-            placeholder="No buckets"
+            placeholder={emptyPick(buckets, "No buckets")}
           />
-          {bucket && <span className="text-xs text-muted">{plural(objectList.length, "object")}</span>}
+          {bucket && objects.data && <span className="text-xs text-muted">{plural(objectList.length, "object")}</span>}
           <div className="ml-auto flex flex-wrap items-center gap-2">
             <input
               ref={fileRef}
@@ -288,7 +288,7 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
         {streamUp && <ProgressBar p={streamUp.p} label={`Uploading ${streamUp.name}`} />}
         {streamUpErr && <p className="text-xs text-danger">{streamUpErr}</p>}
 
-        {bucket === null && !buckets.isLoading ? (
+        {bucket === null && !buckets.isLoading && !buckets.isError ? (
           <EmptyState flush title="No Object-Store buckets">
             Create one with the form on the right.
           </EmptyState>
@@ -298,7 +298,10 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
             {objects.isError && (
               <p className="p-2 text-xs text-danger">{errorMessage(objects.error)}</p>
             )}
-            {objectList.length === 0 && !objects.isLoading ? (
+            {/* Only say there are none once the list has come back. */}
+            {!objects.data ? (
+              !objects.isError && !buckets.isError && <p className="p-3 text-xs text-muted">Loading objects…</p>
+            ) : objectList.length === 0 ? (
               <p className="p-3 text-xs text-muted">No objects in this bucket.</p>
             ) : (
               <>
