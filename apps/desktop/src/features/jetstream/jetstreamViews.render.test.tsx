@@ -35,6 +35,7 @@ import { ConfirmProvider } from "../../components/ConfirmDialog";
 import { StreamsView } from "./StreamsView";
 import { ConsumersView } from "./ConsumersView";
 import { ConsumerLabView } from "./ConsumerLabView";
+import { MessageBrowserView } from "./MessageBrowserView";
 
 function stream(name: string, over: Partial<StreamInfoDto["state"]> = {}, subjects = [`${name.toLowerCase()}.>`]): StreamInfoDto {
   return {
@@ -491,5 +492,30 @@ describe("A page in the background", () => {
     expect(api.listStreams).not.toHaveBeenCalled();
     rerender(page(true));
     await waitFor(() => expect(api.listConsumers).toHaveBeenCalled());
+  });
+});
+
+describe("while the streams are not known", () => {
+  it.each([
+    ["Streams", <StreamsView />],
+    ["Consumers", <ConsumersView />],
+    ["Message Browser", <MessageBrowserView />],
+    ["Consumer Lab", <ConsumerLabView />],
+  ])("%s does not say there are none when they cannot be listed", async (_name, view) => {
+    api.listStreams.mockRejectedValue(new Error("no responders"));
+    renderView(view);
+    expect(await screen.findByText(/no responders/)).toBeInTheDocument();
+    for (const claim of ["No streams", "No consumers", "No messages in range", "Loading…"]) {
+      expect(screen.queryByText(claim)).not.toBeInTheDocument();
+    }
+  });
+
+  it("Message Browser says it is loading, not that there are no messages", async () => {
+    api.listStreams.mockReturnValue(new Promise(() => {}));
+    renderView(<MessageBrowserView />);
+    // The picker and the range above the list.
+    expect(await screen.findAllByText("Loading…")).toHaveLength(2);
+    expect(screen.queryByText("No messages in range")).not.toBeInTheDocument();
+    expect(screen.queryByText("No streams")).not.toBeInTheDocument();
   });
 });

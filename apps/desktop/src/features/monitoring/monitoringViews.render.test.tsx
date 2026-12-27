@@ -354,6 +354,20 @@ describe("OverviewView", () => {
     expect(screen.getAllByText("1.2ms").length).toBeGreaterThan(0); // the server-measured round trip
   });
 
+  it("does not report zero clients before the client list has been read", async () => {
+    api.connz.mockReturnValue(new Promise(() => {}));
+    renderView(<OverviewView />);
+    expect(await screen.findByText("Reading clients…")).toBeInTheDocument();
+    expect(screen.queryByText("No client connections reported.")).not.toBeInTheDocument();
+  });
+
+  it("says when the client list could not be read", async () => {
+    api.connz.mockRejectedValue(new Error("403"));
+    renderView(<OverviewView />);
+    expect(await screen.findByText("Couldn't read the client list (/connz).")).toBeInTheDocument();
+    expect(screen.queryByText("No client connections reported.")).not.toBeInTheDocument();
+  });
+
   it("hides another server's numbers when the monitoring URL answers as a different server", async () => {
     serveVarz(varz({ serverName: "some-other-server" }));
     renderView(<OverviewView />);

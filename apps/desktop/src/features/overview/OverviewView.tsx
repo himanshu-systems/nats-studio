@@ -279,7 +279,11 @@ function Dashboard({ summary }: { summary: ConnectionSummary }): JSX.Element {
                 />
               </dl>
             </div>
-            <ClientsTable conns={conns} total={connz.data?.total ?? conns.length} myCid={info?.clientId} />
+            {connz.data ? (
+              <ClientsTable conns={conns} total={connz.data.total} myCid={info?.clientId} />
+            ) : (
+              <p className="text-sm text-faint">{connz.isError ? "Couldn't read the client list (/connz)." : "Reading clients…"}</p>
+            )}
           </>
         ) : (
           <p className="text-sm text-muted">

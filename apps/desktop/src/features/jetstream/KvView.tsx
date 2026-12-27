@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ipc } from "@bindings";
 import type { KvEntryDto, ListBucketsResponse } from "@bindings";
-import { useListChoice } from "../../lib/useListChoice";
+import { emptyPick, useListChoice } from "../../lib/useListChoice";
 import { useInFront } from "../../lib/inFront";
 import { LIST_REFETCH_MS } from "../../lib/liveEvents";
 import { useAccess } from "../../lib/access";
@@ -96,7 +96,7 @@ function Kv({ connId }: { connId: string }): JSX.Element {
       title: `Delete bucket "${name}"?`,
       description: "The whole bucket, not just one key. This cannot be undone.",
       consequences: [
-        `${plural(keyList.length, "key")} and all their history are removed.`,
+        keys.data ? `${plural(keyList.length, "key")} and all their history are removed.` : "All its keys and their history are removed.",
         "Anything that reads, writes or watches this bucket starts failing.",
       ],
       confirmLabel: "Delete bucket",
@@ -123,9 +123,9 @@ function Kv({ connId }: { connId: string }): JSX.Element {
             }}
             options={bucketNames.map((n) => ({ value: n, label: n }))}
             disabled={bucketNames.length === 0}
-            placeholder="No buckets"
+            placeholder={emptyPick(buckets, "No buckets")}
           />
-          {bucket && <span className="text-xs text-muted">{plural(keyList.length, "key")}</span>}
+          {bucket && keys.data && <span className="text-xs text-muted">{plural(keyList.length, "key")}</span>}
           <div className="ml-auto flex flex-wrap items-center gap-2">
             <Button
               size="sm"
@@ -177,7 +177,10 @@ function Kv({ connId }: { connId: string }): JSX.Element {
           <div className="grid min-h-0 flex-1 gap-3 sm:grid-cols-[210px_1fr]">
             <Panel className="flex min-h-0 flex-col overflow-hidden p-2">
               {keys.isError && <p className="p-2 text-xs text-danger">{errorMessage(keys.error)}</p>}
-              {keyList.length === 0 && !keys.isLoading ? (
+              {/* Only say there are none once the list has come back. */}
+              {!keys.data ? (
+                !keys.isError && <p className="p-3 text-xs text-muted">Loading keys…</p>
+              ) : keyList.length === 0 ? (
                 <p className="p-3 text-xs text-muted">No keys in this bucket.</p>
               ) : (
                 <>

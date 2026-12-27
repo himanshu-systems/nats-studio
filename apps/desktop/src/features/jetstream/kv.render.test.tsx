@@ -272,3 +272,24 @@ describe("adding a key", () => {
     expect(screen.queryByText(/no dot at either end/)).not.toBeInTheDocument();
   });
 });
+
+describe("while the keys are not known", () => {
+  it("does not call the bucket empty while the buckets are loading", async () => {
+    let send: (v: unknown) => void = () => {};
+    api.listBuckets.mockReturnValue(new Promise((resolve) => (send = resolve)));
+    api.listKeys.mockResolvedValue({ keys: [] });
+    show();
+    expect(await screen.findByText("Loading keys…")).toBeInTheDocument();
+    expect(screen.queryByText("No keys in this bucket.")).not.toBeInTheDocument();
+    act(() => send({ buckets: [{ bucket: "config", values: 0, history: 5, ttlSeconds: 0, bytes: 0 }] }));
+    expect(await screen.findByText("No keys in this bucket.")).toBeInTheDocument();
+  });
+
+  it("does not call it empty when the keys could not be listed", async () => {
+    api.listKeys.mockRejectedValue(new Error("no responders"));
+    show();
+    expect(await screen.findByText(/no responders/)).toBeInTheDocument();
+    expect(screen.queryByText("No keys in this bucket.")).not.toBeInTheDocument();
+    expect(screen.queryByText("0 keys")).not.toBeInTheDocument();
+  });
+});

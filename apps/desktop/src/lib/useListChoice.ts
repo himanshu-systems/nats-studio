@@ -41,3 +41,9 @@ export function useListChoice(
   };
   return { chosen: picked ?? usual ?? null, pick, gone };
 }
+
+/** The text of a picker with nothing picked: `none` only once the list has come back. */
+export function emptyPick(list: { data: unknown; isError: boolean }, none: string): string {
+  if (list.data !== undefined) return none;
+  return list.isError ? "Couldn't load" : "Loading…";
+}

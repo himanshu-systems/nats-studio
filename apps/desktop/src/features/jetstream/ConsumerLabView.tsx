@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ipc, NatsStudioError, PayloadEncoding, StreamRetention } from "@bindings";
 import type { FetchedMessageDto, MessageView } from "@bindings";
-import { useListChoice } from "../../lib/useListChoice";
+import { emptyPick, useListChoice } from "../../lib/useListChoice";
 import { useInFront } from "../../lib/inFront";
 import { LIST_REFETCH_MS } from "../../lib/liveEvents";
 import { useJsTarget, useUiStore } from "../../lib/uiStore";
@@ -258,7 +258,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
           onChange={pickStream}
           options={streamNames.map((n) => ({ value: n, label: n }))}
           disabled={streamNames.length === 0}
-          placeholder="No streams"
+          placeholder={emptyPick(streams, "No streams")}
         />
         <Select
           className="max-w-[15em]"
@@ -271,7 +271,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
             hint: c.isPull ? `pull, ${(c.numPending ?? 0).toLocaleString()} queued` : "push, watch in Live Tail",
           }))}
           disabled={consumerList.length === 0}
-          placeholder="No consumers"
+          placeholder={emptyPick(stream === null ? streams : consumers, "No consumers")}
         />
         {(streamChoice.gone ?? consumerChoice.gone) !== null && (
           <p role="status" className="text-xs text-warning">
