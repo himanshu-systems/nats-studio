@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, type JSX } from "react";
 
 /**
  * The NATS Studio brand mark: a folded "N" in blue and teal on a deep-navy

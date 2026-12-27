@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type JSX } from "react";
 import { ipc, PayloadEncoding, type MessageView } from "@bindings";
 import { useAccess } from "../../lib/access";
 import { rowWindow, useCoalesced } from "../../lib/messageBuffer";

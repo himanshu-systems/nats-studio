@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { useState, type KeyboardEvent, type ReactNode, type JSX } from "react";
 import { ThemePreference } from "@bindings";
 import {
   ACCENTS,

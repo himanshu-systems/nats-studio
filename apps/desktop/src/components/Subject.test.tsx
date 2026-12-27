@@ -1,3 +1,4 @@
+import type { JSX } from "react";
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { Subject, Subjects } from "./Subject";

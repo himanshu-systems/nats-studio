@@ -1,3 +1,4 @@
+import type { JSX } from "react";
 /** The items whose name contains `text`, whatever its case. */
 export function matching<T>(items: T[], text: string, name: (item: T) => string): T[] {
   const wanted = text.trim().toLowerCase();

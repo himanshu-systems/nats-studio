@@ -41,7 +41,7 @@ It covers the full NATS surface:
 - **Topology** — clusters, routes, gateways, leaf nodes, superclusters.
 - **Productivity** — embedded terminal (`nats` CLI), message inspector, subject explorer, dashboards, saved workspaces, plugins.
 
-**Shell:** Tauri v2 (Rust backend, WebView frontend). **Backend:** Rust + tokio. **Frontend:** React 18 + TypeScript.
+**Shell:** Tauri v2 (Rust backend, WebView frontend). **Backend:** Rust + tokio. **Frontend:** React 19 + TypeScript.
 
 ---
 
@@ -137,7 +137,7 @@ nats-studio/
 │     ├─ package.json
 │     ├─ vite.config.ts
 │     ├─ tailwind.config.ts
-│     └─ src/                     # ── React 18 + TS frontend ──
+│     └─ src/                     # ── React 19 + TS frontend ──
 │        ├─ app/                  # router, shell, dock layout
 │        ├─ features/             # one folder per subsystem view slice
 │        ├─ ipc/                  # generated bindings + typed invoke wrappers

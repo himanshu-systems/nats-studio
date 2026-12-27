@@ -24,7 +24,7 @@ It covers the full NATS surface:
 - **Topology** — clusters, routes, gateways, leaf nodes, superclusters.
 - **Productivity** — embedded `nats`-CLI terminal, message inspector, subject explorer, dashboards, saved workspaces, and a versioned plugin system.
 
-**Shell:** Tauri v2 (Rust backend + system WebView). **Backend:** Rust + tokio + `async-nats`. **Frontend:** React 18 + TypeScript + Vite/pnpm + Tailwind + Zustand + TanStack Query + Monaco + xterm.js + ECharts.
+**Shell:** Tauri v2 (Rust backend + system WebView). **Backend:** Rust + tokio + `async-nats`. **Frontend:** React 19 + TypeScript + Vite/pnpm + Tailwind + Zustand + TanStack Query + Monaco + xterm.js + ECharts.
 
 ### 1.1 Non-negotiable principles
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type JSX } from "react";
 import { cx } from "./ui";
 
 /** Clamp a percentage into the pane's allowed range. */

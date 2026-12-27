@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useState, type JSX } from "react";
 import { useEscape } from "../lib/useEscape";
 import { Icon } from "./Icon";
 import { cx } from "./ui";

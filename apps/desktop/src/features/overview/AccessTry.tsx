@@ -1,5 +1,5 @@
 import { useAccess } from "../../lib/access";
-import { useRef, useState } from "react";
+import { useRef, useState, type JSX } from "react";
 import { ipc, NatsStudioError, PayloadEncoding, type SessionIdentityDto, type SubStreamEvent } from "@bindings";
 import { Button, cx } from "../../components/ui";
 import { Icon } from "../../components/Icon";

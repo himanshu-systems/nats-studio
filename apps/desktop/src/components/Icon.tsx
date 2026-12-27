@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, JSX } from "react";
 
 /** Outline icon set (24×24, `currentColor` stroke). Names used across the app. */
 const ICONS: Record<string, ReactNode> = {

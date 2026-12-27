@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type JSX } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ConnectionStatus, ipc, type ConnectionSummary } from "@bindings";
 import { CONNECTIONS_KEY } from "./liveEvents";

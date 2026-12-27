@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type JSX } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   ipc,

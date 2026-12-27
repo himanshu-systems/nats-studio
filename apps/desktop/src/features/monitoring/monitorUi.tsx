@@ -3,7 +3,7 @@
  * a metric tile with a units-aware value and an explanatory tooltip, and a
  * rate chart with a round-number axis and a time caption.
  */
-import type { ReactNode } from "react";
+import type { ReactNode, JSX } from "react";
 import { SectionLabel, cx } from "../../components/ui";
 import { InfoTip } from "../../components/InfoTip";
 import { LineChart } from "../../components/Chart";

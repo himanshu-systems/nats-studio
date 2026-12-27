@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type JSX } from "react";
 import { useUiStore } from "@/lib/uiStore";
 import { ConnectionScope, useActiveConnection } from "@/lib/activeConnection";
 import { ErrorBoundary } from "@/components/ErrorBoundary";

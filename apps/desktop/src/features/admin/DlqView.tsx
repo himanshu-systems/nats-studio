@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type JSX } from "react";
 import { ipc, PayloadEncoding, type SubStreamEvent } from "@bindings";
 import { useAccess } from "../../lib/access";
 import { RequireConnection } from "../../components/RequireConnection";

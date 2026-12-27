@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useState, type ReactNode, type JSX } from "react";
 import { createPortal } from "react-dom";
 import { useEscape } from "../lib/useEscape";
 import { Button } from "./ui";

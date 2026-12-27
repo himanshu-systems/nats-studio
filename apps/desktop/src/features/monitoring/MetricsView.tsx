@@ -1,5 +1,5 @@
 import { accessFor } from "../../lib/access";
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode, type JSX } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ipc, type ConnInfoDto, type ConnzDto, type VarzDto } from "@bindings";
 import { Badge, Button, cx, EmptyState, Panel, SearchInput } from "../../components/ui";

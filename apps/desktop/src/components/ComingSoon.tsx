@@ -1,3 +1,4 @@
+import type { JSX } from "react";
 import { Icon } from "./Icon";
 import { Badge, Panel } from "./ui";
 import type { NavItem } from "../nav";

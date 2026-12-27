@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type JSX } from "react";
 import { onAppEvent, PermissionOperation, type PermissionViolationDto } from "@bindings";
 import { useActiveConnection } from "@/lib/activeConnection";
 import { Icon } from "./Icon";

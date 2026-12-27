@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type JSX } from "react";
 import { createPortal } from "react-dom";
 import { remember, useRecent, type RecentKind } from "../lib/recents";
 import { useEscape } from "../lib/useEscape";

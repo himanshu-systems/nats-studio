@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type JSX } from "react";
 import { explainError } from "../features/messaging/message";
 import { Icon } from "./Icon";
 import { cx } from "./ui";
