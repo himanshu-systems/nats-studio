@@ -33,8 +33,9 @@ It’s built with **Rust + Tauri v2** (small, secure, no Electron) and **React +
 - The overview shows who you are logged in as and what you may publish and subscribe to, with a live test against the server, plus server health and JetStream usage.
 
 **Appearance**
-- Eight colour themes in light and dark, your own accent colour, interface size and reduced motion.
-- Choose the interface font and the code font (shipped with the app, so it looks the same on every machine), the size of subjects and payloads, ligatures and line wrapping.
+- Eight colour themes in light and dark, your own accent colour and reduced motion.
+- Choose the interface font and the code font (shipped with the app, so it looks the same on every machine), one text size for the whole app, ligatures and line wrapping.
+- Zoom the whole window (Ctrl or ⌘ with + − 0) and shrink the sidebar to icons (Ctrl or ⌘ B).
 - Times as local, with milliseconds, or ISO 8601 (UTC). It can reopen the last page you were on.
 
 **Messages**
@@ -57,10 +58,6 @@ It’s built with **Rust + Tauri v2** (small, secure, no Electron) and **React +
 **Monitoring**
 - **Metrics**: live message and byte rates, clients and server health from the monitoring endpoint.
 - **Services**: NATS micro-service discovery via `$SRV.PING`.
-
-**Polish**
-- Light and dark themes that match the NATS brand.
-- Searchable dropdowns, tooltips, smooth charts and keyboard-friendly controls.
 
 ## Screenshots
 
@@ -119,12 +116,12 @@ This is a layered Rust workspace that inverts dependencies (18 crates): typed wi
 
 Recently shipped:
 
-- ✅ Read-only and write-only access per connection
-- ✅ Push & pull JetStream consumers, with replay from a specific sequence or timestamp
-- ✅ Manual reply panel in Live Tail — respond to requests by hand, including service-style error replies
-- ✅ Saved Requests: reusable Publish / Request-Reply templates with variables
-- ✅ Save & Replay message sessions — record live traffic, replay it back at 1×–5× speed
-- ✅ Export message history to JSON/CSV from Live Tail and Message Browser
+- Read-only and write-only access per connection
+- Push & pull JetStream consumers, with replay from a specific sequence or timestamp
+- Manual reply panel in Live Tail: respond to requests by hand, including service-style error replies
+- Saved Requests: reusable Publish / Request-Reply templates with variables
+- Save & Replay message sessions: record live traffic, replay it back at 1×–5× speed
+- Export message history to JSON/CSV from Live Tail and Message Browser
 
 Planned:
 
@@ -138,8 +135,8 @@ Issues and pull requests are welcome. If you use NATS and discover something tha
 
 ## Connect
 
-- LinkedIn — [himanshuchavda](https://www.linkedin.com/in/himanshuchavda/)
-- Email — himanshu.tech.profile@gmail.com
+- LinkedIn: [himanshuchavda](https://www.linkedin.com/in/himanshuchavda/)
+- Email: himanshu.tech.profile@gmail.com
 
 ## License
 

@@ -11,8 +11,8 @@ type Variant = "primary" | "outline" | "ghost" | "danger";
 type Size = "sm" | "md";
 
 const VARIANTS: Record<Variant, string> = {
-  primary:
-    "bg-accent text-accent-content hover:bg-accent-hover shadow-sm disabled:opacity-50",
+  // Disabled goes grey rather than fading, so it can't pass for a pale button.
+  primary: "bg-accent text-accent-content hover:bg-accent-hover disabled:bg-surface-2 disabled:text-faint",
   outline:
     "border border-border bg-surface text-content hover:bg-surface-2 disabled:opacity-50",
   ghost: "text-content hover:bg-surface-2 disabled:opacity-40",
@@ -45,7 +45,7 @@ export function Button({
     <button
       type={type}
       className={cx(
-        "inline-flex items-center justify-center rounded-lg font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:cursor-not-allowed",
+        "inline-flex items-center justify-center rounded-md font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:cursor-not-allowed",
         VARIANTS[variant],
         SIZES[size],
         className,
@@ -72,7 +72,7 @@ export function IconButton({
       aria-label={label}
       title={label}
       className={cx(
-        "inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted transition-colors hover:bg-surface-2 hover:text-content focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40",
+        "inline-flex h-8 w-8 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-content focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40",
         className,
       )}
       {...rest}
@@ -90,35 +90,29 @@ export function Panel({
   children: ReactNode;
 }): JSX.Element {
   return (
-    <div className={cx("rounded-xl border border-border bg-surface shadow-panel", className)}>
+    <div className={cx("rounded-lg border border-border bg-surface", className)}>
       {children}
     </div>
   );
 }
 
 export function SectionLabel({ children }: { children: ReactNode }): JSX.Element {
-  return (
-    <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">{children}</span>
-  );
+  return <span className="text-xs font-semibold text-content">{children}</span>;
 }
 
 type Tone = "neutral" | "accent" | "positive" | "warning" | "danger";
+// Plain words; only what wants attention gets a tinted box.
 const TONES: Record<Tone, string> = {
-  neutral: "border-border bg-surface-2 text-muted",
-  accent: "border-accent/25 bg-accent/10 text-accent",
-  positive: "border-positive/25 bg-positive/10 text-positive",
-  warning: "border-warning/25 bg-warning/10 text-warning",
-  danger: "border-danger/25 bg-danger/10 text-danger",
+  neutral: "text-muted",
+  accent: "text-accent",
+  positive: "text-positive",
+  warning: "rounded bg-warning/10 px-1.5 text-warning",
+  danger: "rounded bg-danger/10 px-1.5 text-danger",
 };
 
 export function Badge({ tone = "neutral", children }: { tone?: Tone; children: ReactNode }): JSX.Element {
   return (
-    <span
-      className={cx(
-        "inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium",
-        TONES[tone],
-      )}
-    >
+    <span className={cx("inline-flex items-center gap-1 whitespace-nowrap text-2xs font-medium", TONES[tone])}>
       {children}
     </span>
   );
@@ -175,25 +169,24 @@ export function SearchInput({
   );
 }
 
+/** What a pane says when it has nothing to show: what, why, and what to do. */
 export function EmptyState({
-  icon,
   title,
   children,
   action,
+  flush,
 }: {
-  icon: string;
   title: string;
   children?: ReactNode;
   action?: ReactNode;
+  /** Inside a pane that is already padded: line up with what is above. */
+  flush?: boolean;
 }): JSX.Element {
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-3 p-10 text-center">
-      <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-border bg-surface-2 text-muted">
-        <Icon name={icon} size={26} />
-      </div>
+    <div className={cx("flex h-full flex-col items-start gap-2", !flush && "p-6")}>
       <h3 className="text-sm font-semibold text-content">{title}</h3>
-      {children && <p className="max-w-sm text-sm text-muted">{children}</p>}
-      {action}
+      {children && <p className="max-w-[60ch] text-sm text-muted">{children}</p>}
+      {action && <div className="pt-1">{action}</div>}
     </div>
   );
 }

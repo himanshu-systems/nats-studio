@@ -13,6 +13,7 @@ import { LongList } from "../../components/LongList";
 import { RequireConnection } from "../../components/RequireConnection";
 import { SplitPane } from "../../components/SplitPane";
 import { Badge, Button, EmptyState, Panel, SectionLabel, cx } from "../../components/ui";
+import { plural } from "../../lib/words";
 import { Select } from "../../components/Select";
 import { useConfirm } from "../../components/ConfirmDialog";
 import { errorMessage } from "../messaging/message";
@@ -61,7 +62,7 @@ function ProgressBar({ p, label }: { p: ObjectProgress | null; label: string }):
   const pct = p && p.total > 0 ? Math.min(100, (p.bytes / p.total) * 100) : p?.done ? 100 : 0;
   return (
     <div className="space-y-1">
-      <div className="flex items-center justify-between text-[11px] text-muted">
+      <div className="flex items-center justify-between text-2xs text-muted">
         <span>{label}</span>
         <span className="tabular-nums">
           {p ? `${formatBytes(p.bytes)} / ${formatBytes(p.total)}` : "starting…"}
@@ -150,7 +151,7 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
       title: `Delete bucket "${name}"?`,
       description: "The whole bucket, not just one object. This cannot be undone.",
       consequences: [
-        `${objectList.length.toLocaleString()} object(s) are removed.`,
+        `${plural(objectList.length, "object")} will be removed.`,
         "Anything that reads or writes this bucket starts failing.",
       ],
       confirmLabel: "Delete bucket",
@@ -206,52 +207,30 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
     <SplitPane id="objectstore" className="h-full gap-4 p-4" initial={72} min={40} max={85} stackBelow={1024}>
       {/* Stacked in a narrow window: keep it usable, and let the page scroll. */}
       <div className="flex h-full min-h-[24rem] shrink-0 flex-col gap-3 overflow-hidden lg:min-h-0">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <SectionLabel>Object Store{bucket ? ` — ${bucket} (${objectList.length})` : ""}</SectionLabel>
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Select
+            className="w-[12em]"
+            recentKind="objectBucket"
+            value={bucket ?? ""}
+            onChange={(v) => {
+              pickBucket(v);
+              setSelected(null);
+            }}
+            options={bucketNames.map((n) => ({ value: n, label: n }))}
+            disabled={bucketNames.length === 0}
+            placeholder="No buckets"
+          />
+          {bucket && <span className="text-xs text-muted">{plural(objectList.length, "object")}</span>}
+          <div className="ml-auto flex flex-wrap items-center gap-2">
             <input
               ref={fileRef}
-            type="file"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) upload.mutate(file);
-              e.target.value = "";
-            }}
-          />
-          <Button
-            size="sm"
-            // The icon spins while busy: a longer label moved the list below.
-            icon={upload.isPending ? "replay" : "plus"}
-            iconClassName={upload.isPending ? "animate-spin" : undefined}
-            onClick={() => fileRef.current?.click()}
-            disabled={bucket === null || upload.isPending || !!writeBlocked}
-            title={writeBlocked ?? (upload.isPending ? "Uploading…" : undefined)}
-          >
-            Upload
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            icon={streamUp ? "replay" : "send"}
-            iconClassName={streamUp ? "animate-spin" : undefined}
-            onClick={() => void streamUpload()}
-            disabled={bucket === null || streamUp !== null || !!writeBlocked}
-            title={writeBlocked}
-          >
-            Stream file
-          </Button>
-            <Select
-              className="w-44"
-              recentKind="objectBucket"
-              value={bucket ?? ""}
-              onChange={(v) => {
-                pickBucket(v);
-                setSelected(null);
+              type="file"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) upload.mutate(file);
+                e.target.value = "";
               }}
-              options={bucketNames.map((n) => ({ value: n, label: n }))}
-              disabled={bucketNames.length === 0}
-              placeholder="No buckets"
             />
             <Button
               size="sm"
@@ -262,6 +241,28 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
               disabled={isRefreshing}
             >
               Refresh
+            </Button>
+            <Button
+              size="sm"
+              // The icon spins while busy: a longer label moved the list below.
+              icon={upload.isPending ? "replay" : "plus"}
+              iconClassName={upload.isPending ? "animate-spin" : undefined}
+              onClick={() => fileRef.current?.click()}
+              disabled={bucket === null || upload.isPending || !!writeBlocked}
+              title={writeBlocked ?? (upload.isPending ? "Uploading…" : undefined)}
+            >
+              Upload
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              icon={streamUp ? "replay" : "send"}
+              iconClassName={streamUp ? "animate-spin" : undefined}
+              onClick={() => void streamUpload()}
+              disabled={bucket === null || streamUp !== null || !!writeBlocked}
+              title={writeBlocked}
+            >
+              Stream file
             </Button>
             <Button
               size="sm"
@@ -288,7 +289,7 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
         {streamUpErr && <p className="text-xs text-danger">{streamUpErr}</p>}
 
         {bucket === null && !buckets.isLoading ? (
-          <EmptyState icon="cube" title="No Object-Store buckets">
+          <EmptyState flush title="No Object-Store buckets">
             Create one with the form on the right.
           </EmptyState>
         ) : (
@@ -328,7 +329,7 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
                       )}
                     >
                       <span className="block truncate font-mono text-xs">{o.name}</span>
-                      <span className="block text-[11px] leading-5 text-muted">{formatBytes(o.size)}</span>
+                      <span className="block text-2xs leading-snug text-muted">{formatBytes(o.size)}</span>
                     </button>
                   )}
                 </LongList>
@@ -345,7 +346,7 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
                 onDeleted={() => setSelected(null)}
               />
             ) : (
-              <EmptyState icon="cube" title="Select an object">
+              <EmptyState title="Select an object">
                 Pick an object to see its info and download it, or upload a new one.
               </EmptyState>
             )}
@@ -408,27 +409,27 @@ function CreateObjectBucketForm({
     <Panel className="h-fit space-y-3 p-4">
       <SectionLabel>Create bucket</SectionLabel>
       <label className="block space-y-1.5">
-        <span className="text-[11px] text-muted">Bucket name</span>
+        <span className="text-2xs text-muted">Bucket name</span>
         <input
           className="field font-mono"
           value={bucket}
           onChange={(e) => setBucket(e.target.value)}
           placeholder="assets"
         />
-        {nameError && <span className="block text-[11px] text-danger">{nameError}</span>}
+        {nameError && <span className="block text-2xs text-danger">{nameError}</span>}
       </label>
       <label className="block space-y-1.5">
-        <span className="text-[11px] text-muted">TTL</span>
+        <span className="text-2xs text-muted">TTL</span>
         <input
           className="field tabular-nums"
           value={ttl}
           onChange={(e) => setTtl(e.target.value)}
           placeholder="∞ or 1h"
         />
-        {ttlError && <span className="block text-[11px] text-danger">{ttlError}</span>}
+        {ttlError && <span className="block text-2xs text-danger">{ttlError}</span>}
       </label>
       <label className="block space-y-1.5">
-        <span className="text-[11px] text-muted">Storage</span>
+        <span className="text-2xs text-muted">Storage</span>
         <Select
           value={storage}
           onChange={setStorage}

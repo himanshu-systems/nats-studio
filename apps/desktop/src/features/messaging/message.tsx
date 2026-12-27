@@ -31,7 +31,7 @@ export interface ErrorExplanation {
 const KNOWN_ERROR_HINTS: Partial<Record<string, { summary: string; hint: string }>> = {
   STREAM_NOT_FOUND: {
     summary: "Stream not found.",
-    hint: "It may have just been deleted (in another tab, or by another tool). The list will refresh — pick another.",
+    hint: "It may have just been deleted (in another tab, or by another tool). The list will refresh, so pick another.",
   },
   CONSUMER_NOT_FOUND: {
     summary: "Consumer not found, or it can't be pulled from.",
@@ -63,11 +63,11 @@ const KNOWN_ERROR_HINTS: Partial<Record<string, { summary: string; hint: string 
   },
   REQUEST_TIMEOUT: {
     summary: "The request timed out waiting for a reply.",
-    hint: "The server didn't respond in time — it may be under load or unreachable. Safe to retry.",
+    hint: "The server didn't respond in time. It may be under load or unreachable; it's safe to retry.",
   },
   NO_RESPONDERS: {
     summary: "Nobody answered this request.",
-    hint: "The JetStream API subject had no responder — check the server is running and JetStream is enabled.",
+    hint: "The JetStream API subject had no responder. Check that the server is running with JetStream enabled.",
   },
   PERMISSION_DENIED: {
     summary: "Permission denied.",
@@ -122,13 +122,13 @@ export function explainError(e: unknown): ErrorExplanation {
     return {
       code: e.code,
       summary: known?.summary ?? e.message,
-      hint: known?.hint ?? (e.retriable ? "This looks transient — safe to retry." : "See details below."),
+      hint: known?.hint ?? (e.retriable ? "This looks temporary, so it's safe to retry." : "See details below."),
       detail,
       retriable: e.retriable,
     };
   }
   const message = e instanceof Error ? e.message : String(e);
-  return { code: null, summary: message, hint: "Unexpected error — see details below.", detail: message, retriable: false };
+  return { code: null, summary: message, hint: "Unexpected error. The details are below.", detail: message, retriable: false };
 }
 
 /** Format a byte count with binary units (B / KiB / MiB / …). */
@@ -737,7 +737,7 @@ export function PayloadView({ view, className }: { view: MessageView; className?
               type="button"
               onClick={() => setPicked(m)}
               className={cx(
-                "rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors",
+                "rounded-md px-2.5 py-1 text-2xs font-medium transition-colors",
                 mode === m ? "bg-accent text-accent-content shadow-sm" : "text-muted hover:text-content",
               )}
             >
@@ -747,15 +747,15 @@ export function PayloadView({ view, className }: { view: MessageView; className?
         </div>
         <div className="flex items-center gap-2">
           {unpacked && (
-            <span className="text-[11px] text-faint">
-              {packing === "gzip" ? "gzip" : "zlib"} · {unpacked.cut ? "first " : ""}
+            <span className="text-2xs text-faint">
+              {packing === "gzip" ? "gzip" : "zlib"}, {unpacked.cut ? "first " : ""}
               {fmtBytes(unpacked.bytes.length)} unpacked
             </span>
           )}
           <button
             type="button"
             onClick={copy}
-            className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-1.5 py-1 text-[11px] text-muted transition-colors hover:text-content"
+            className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-1.5 py-1 text-2xs text-muted transition-colors hover:text-content"
           >
             <Icon name={copied ? "check" : "copy"} size={13} />
             {copied ? "Copied" : "Copy"}

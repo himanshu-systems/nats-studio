@@ -4,7 +4,7 @@
  * rate chart with a round-number axis and a time caption.
  */
 import type { ReactNode } from "react";
-import { Panel, SectionLabel, cx } from "../../components/ui";
+import { SectionLabel, cx } from "../../components/ui";
 import { InfoTip } from "../../components/InfoTip";
 import { LineChart } from "../../components/Chart";
 import { HISTORY_WINDOW_MS } from "../../lib/useTrafficRates";
@@ -54,14 +54,14 @@ export function MetricTile({
   testId?: string;
 }): JSX.Element {
   return (
-    <Panel className="min-w-0 p-4">
+    <div className="min-w-0">
       <MetricLabel tip={tip}>{label}</MetricLabel>
       <div className="mt-1.5 flex items-baseline gap-1 truncate" data-testid={testId}>
         <span className={cx("text-2xl font-semibold tabular-nums", TONE_TEXT[tone])}>{value}</span>
         {unit && <span className="text-xs font-medium text-muted">{unit}</span>}
       </div>
-      <div className="mt-0.5 min-h-4 truncate text-[11px] tabular-nums text-muted">{sub ?? ""}</div>
-    </Panel>
+      <div className="mt-0.5 min-h-4 truncate text-2xs tabular-nums text-muted">{sub ?? ""}</div>
+    </div>
   );
 }
 
@@ -104,7 +104,7 @@ export function RateChart({
   const enough = lines.some((l) => l.values.length > 1);
   const timed = lines[0]?.times != null;
   return (
-    <Panel className="p-4">
+    <div className="min-w-0 border-t border-border pt-3">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <MetricLabel tip={tip}>{title}</MetricLabel>
         <div className="flex items-center gap-3">
@@ -136,12 +136,12 @@ export function RateChart({
         </div>
       )}
       {!timed && (
-      <div className="mt-1 flex justify-between text-[10px] text-faint">
+      <div className="mt-1 flex justify-between text-2xs text-faint">
         <span>{enough && spanSec != null ? `${Math.round(spanSec)} s ago` : `last ${Math.round(HISTORY_WINDOW_MS / 1000)} s`}</span>
         <span>now</span>
       </div>
       )}
-    </Panel>
+    </div>
   );
 }
 

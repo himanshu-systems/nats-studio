@@ -133,7 +133,7 @@ export function KvWatchFeed({
         <SectionLabel>Live changes</SectionLabel>
         <span className="flex items-center gap-2">
           {skipped > 0 && (
-            <span className="text-[11px] text-warning" title="They arrived faster than the window could take them.">
+            <span className="text-2xs text-warning" title="They arrived faster than the window could take them.">
               {skipped.toLocaleString()} not shown
             </span>
           )}
@@ -154,7 +154,7 @@ export function KvWatchFeed({
                 className="flex w-full items-center gap-2 rounded px-1.5 py-1 text-left text-xs hover:bg-surface-2"
                 onClick={() => onSelect(c.key)}
               >
-                <span className="w-20 shrink-0 font-mono text-faint" title={c.created}>
+                <span className="w-[7em] shrink-0 font-mono text-faint" title={c.created}>
                   {times.clock(c.created)}
                 </span>
                 <Badge tone={c.operation === KvOperation.Put ? "positive" : "danger"}>{c.operation}</Badge>

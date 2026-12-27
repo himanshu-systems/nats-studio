@@ -184,7 +184,7 @@ describe("a bucket deleted elsewhere", () => {
     await user.click(screen.getByRole("button", { name: "Refresh" }));
 
     expect(await screen.findByRole("status")).toHaveTextContent("Bucket “config” no longer exists.");
-    expect(screen.getByText(/Key-Value — other/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /other/ })).toBeInTheDocument();
   });
 });
 

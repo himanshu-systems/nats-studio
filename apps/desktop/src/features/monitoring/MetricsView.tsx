@@ -80,7 +80,7 @@ export function MetricsView(): JSX.Element {
 
   if (readBlocked) {
     return (
-      <EmptyState icon="alert" title="Write-only connection">
+      <EmptyState title="Write-only connection">
         This view shows the server's figures, which this connection's access level doesn't allow. {readBlocked}
       </EmptyState>
     );
@@ -195,7 +195,7 @@ function TargetNotice(props: {
   switch (props.target.kind) {
     case "checking":
       return (
-        <EmptyState icon="bolt" title="Reading the monitoring endpoint…">
+        <EmptyState title="Reading the monitoring endpoint…">
           Asking {lit(`${props.url}/varz`)} for the server's numbers.
         </EmptyState>
       );
@@ -265,7 +265,7 @@ function TrafficSection({ traffic }: { traffic: TrafficRates }): JSX.Element {
         <MetricLabel tip="Rates are the change in the server's cumulative counters between two polls, divided by the time between them on the server's own clock. Route, gateway and leaf node traffic between servers is excluded.">
           Client traffic
         </MetricLabel>
-        <span className="text-[11px] text-faint">
+        <span className="text-2xs text-faint">
           {lastReset === "restart" ? "Server restarted: counters reset, chart started over." : `Per second, last ${HISTORY_WINDOW_MS / 1000} s`}
         </span>
       </div>
@@ -365,7 +365,7 @@ function TrafficCard(props: {
         <div className="flex h-[140px] items-center justify-center text-xs text-faint">Collecting samples…</div>
       )}
       {props.totals && (
-        <div className="mt-2 grid grid-cols-2 gap-4 text-[11px] tabular-nums text-muted">
+        <div className="mt-2 grid grid-cols-2 gap-4 text-2xs tabular-nums text-muted">
           <span>{props.totals[0]}</span>
           <span>{props.totals[1]}</span>
         </div>
@@ -433,7 +433,7 @@ function ClientsSection(props: { connz?: ConnzDto; rates: Map<number, ClientRate
                     Client
                   </SortButton>
                 </th>
-                <th className="px-3 py-2 font-medium">Account · user</th>
+                <th className="whitespace-nowrap px-3 py-2 font-medium">Account / user</th>
                 {COLUMNS.map((c) => (
                   <th key={c.key} className="whitespace-nowrap px-3 py-2 text-right font-medium" aria-sort={sort === c.key ? "descending" : undefined}>
                     <span className="inline-flex items-center gap-1">
@@ -475,7 +475,7 @@ function ClientsSection(props: { connz?: ConnzDto; rates: Map<number, ClientRate
                         </button>
                       </td>
                       <td className="px-3 py-1.5 font-mono text-muted">
-                        {[c.account, c.authorizedUser].filter(Boolean).join(" · ") || <span className="text-faint">—</span>}
+                        {[c.account, c.authorizedUser].filter(Boolean).join(" / ") || <span className="text-faint">—</span>}
                       </td>
                       <Num>{rate(r?.inMsgs, fmtPerSec)}</Num>
                       <Num>{rate(r?.outMsgs, fmtPerSec)}</Num>
@@ -543,7 +543,7 @@ function ClientDetail({ c }: { c: ConnInfoDto }): JSX.Element {
         ) : (
           <ul className="flex max-h-40 flex-wrap gap-1.5 overflow-auto">
             {[...c.subscriptionsList].sort((a, b) => a.localeCompare(b)).map((s, i) => (
-              <li key={`${s}-${i}`} className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] text-content">
+              <li key={`${s}-${i}`} className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-2xs text-content">
                 {s}
               </li>
             ))}
@@ -559,11 +559,11 @@ function ClientDetail({ c }: { c: ConnInfoDto }): JSX.Element {
 function ServerSection({ v, clientSubs, listed }: { v: VarzDto; clientSubs?: number; listed?: number }): JSX.Element {
   const cpu = fmtCpu(v.cpu, v.cores);
   const [memNum, memUnit] = splitUnit(fmtBytes(v.mem));
-  const links = [v.routes > 0 && `${v.routes} routes`, v.leafnodes > 0 && `${v.leafnodes} leaf nodes`].filter(Boolean).join(" · ");
+  const links = [v.routes > 0 && `${v.routes} routes`, v.leafnodes > 0 && `${v.leafnodes} leaf nodes`].filter(Boolean).join(", ");
   return (
     <section className="space-y-3">
       <MetricLabel>Server</MetricLabel>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+      <div className="grid grid-cols-2 gap-x-8 gap-y-4 border-t border-border pt-3 sm:grid-cols-3 xl:grid-cols-5">
         <MetricTile
           label="Connections"
           tip="Client connections open now (/varz connections). Cluster routes and leaf nodes are not clients and are listed separately."

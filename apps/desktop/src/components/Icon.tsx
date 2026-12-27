@@ -158,6 +158,12 @@ const ICONS: Record<string, ReactNode> = {
     </>
   ),
   moon: <path d="M20 14.5 A8 8 0 1 1 9.5 4 a6.5 6.5 0 0 0 10.5 10.5 Z" />,
+  display: (
+    <>
+      <rect x="3" y="4" width="18" height="12" rx="2" />
+      <path d="M8 20 h8 M12 16 v4" />
+    </>
+  ),
   monitor: (
     <>
       <circle cx="12" cy="12" r="3.2" />
@@ -183,6 +189,7 @@ const ICONS: Record<string, ReactNode> = {
       <path d="M20 20 l-3.5-3.5" />
     </>
   ),
+  minus: <path d="M5 12h14" />,
   plus: <path d="M12 5 v14 M5 12 h14" />,
   x: <path d="M6 6 L18 18 M18 6 L6 18" />,
   // Window controls (frameless Linux title bar).
@@ -224,6 +231,13 @@ const ICONS: Record<string, ReactNode> = {
   "chevron-down": <path d="M6 9 L12 15 L18 9" />,
   "chevron-right": <path d="M9 6 L15 12 L9 18" />,
   dot: <circle cx="12" cy="12" r="3" fill="currentColor" stroke="none" />,
+  help: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M9.6 9.4 a2.5 2.5 0 1 1 3.6 2.3 c-.8.4-1.2.9-1.2 1.8" />
+      <path d="M12 16.8 h.01" />
+    </>
+  ),
   info: (
     <>
       <circle cx="12" cy="12" r="9" />

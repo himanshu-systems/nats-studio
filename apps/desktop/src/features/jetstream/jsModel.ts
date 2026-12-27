@@ -6,6 +6,7 @@ import {
   type StreamInfoDto,
 } from "@bindings";
 import { fmtDuration } from "./jsFormat";
+import { plural } from "../../lib/words";
 
 /**
  * Developer tooling for Streams / Consumers: the configs in the JetStream API's
@@ -136,27 +137,27 @@ export function consumerHealth(c: ConsumerInfoDto): ConsumerHealth {
   // Paused first: nobody being served is then expected, not a fault.
   if (c.paused) {
     const left = c.pauseRemainingSeconds ? ` for another ${fmtDuration(c.pauseRemainingSeconds * 1000)}` : "";
-    const queued = pending > 0 ? ` ${n(pending)} message(s) waiting.` : "";
+    const queued = pending > 0 ? ` ${plural(pending, "message")} waiting.` : "";
     return { level: "info", label: "Paused", reason: `Delivery is paused${left}.${queued}` };
   }
   if (c.isPull && pending > 0 && ackPending === 0 && waiting === 0) {
     return {
       level: "warn",
       label: "No puller",
-      reason: `${n(pending)} message(s) waiting and no client is pulling from this consumer.`,
+      reason: `${plural(pending, "message")} waiting and no client is pulling from this consumer.`,
     };
   }
   if (redelivered > 0) {
     return {
       level: "warn",
       label: "Redelivering",
-      reason: `${n(redelivered)} message(s) redelivered: handlers are failing (nak) or acking after the ack wait.`,
+      reason: `${plural(redelivered, "message")} redelivered: handlers are failing (nak) or acking after the ack wait.`,
     };
   }
   if (pending > 0 && ackPending > 0) {
     return { level: "info", label: "Processing", reason: `${n(ackPending)} in flight, ${n(pending)} still queued.` };
   }
-  if (pending > 0) return { level: "info", label: "Backlog", reason: `${n(pending)} message(s) not yet delivered.` };
+  if (pending > 0) return { level: "info", label: "Backlog", reason: `${plural(pending, "message")} not yet delivered.` };
   if (ackPending > 0) return { level: "info", label: "In flight", reason: `${n(ackPending)} delivered, awaiting ack.` };
   return { level: "ok", label: "Caught up", reason: "Nothing pending or awaiting ack." };
 }
@@ -320,7 +321,7 @@ export function explainFetch(
   if (pending === 0 && ackPending > 0) {
     return {
       tone: "info",
-      title: `Nothing new: ${n(ackPending)} message(s) delivered and waiting for an ack`,
+      title: `Nothing new: ${plural(ackPending, "message")} delivered and waiting for an ack`,
       detail: once
         ? "Every message has been handed out. This consumer delivers each one only once, so unacked ones don't come back."
         : `Every message has been handed out. Unacked ones are redelivered after ${wait}, or right away if you nak them.`,

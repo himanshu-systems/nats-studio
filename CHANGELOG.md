@@ -6,6 +6,35 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **A quieter look.** Flat panels, tighter corners, no all-capitals labels, icon
+  tiles or pill badges. Counts and results read as sentences, and wildcards are
+  picked out in subjects. IBM Plex Sans and Plex Mono are now the default fonts;
+  Inter and JetBrains Mono are still in Appearance.
+- **Appearance is reorganised** into Theme, Text and Layout tabs.
+- **One text size for the whole app** (90% to 130%) replaces the size for code
+  only: menus, tables, subjects, payloads, charts and tooltips scale together.
+- **Zoom** (80% to 150%) replaces the interface size presets, and works from
+  the keyboard too: Ctrl or ⌘ with +, - and 0.
+- **The sidebar** shrinks to icons with Ctrl or ⌘ B, or by dragging its edge.
+  It no longer jumps while it narrows, and keeps the version button.
+- **Side panels** (Appearance, the page guide and the create and edit forms)
+  slide in below the title bar, so the window can still be moved and closed.
+  Escape closes only the one on top.
+- On macOS and Windows the title bar follows light or dark mode.
+- **Updates** show only what changed, laid out, and a failed install says so
+  and what to do about it.
+
+### Fixed
+
+- At large text sizes and in small windows, numbers no longer wrap, drop-downs
+  are no longer cut off and the page title stays readable.
+- With many saved connections, the Connections page no longer scrolls into
+  empty space.
+- Dead Letters can no longer end up listening twice, which listed each message
+  twice.
+
 ## [0.6.0] - 2026-12-25
 
 ### Added

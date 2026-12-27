@@ -12,6 +12,7 @@ import { SubjectInput } from "../../components/SubjectInput";
 import { subjectError } from "../../lib/subjectMatch";
 import { rememberSubject } from "../../lib/subjectSuggest";
 import { errorMessage, fmtBytes, FlashBadge, MessageMeta, PayloadView, useFlash } from "./message";
+import { plural } from "../../lib/words";
 
 /** One recorded message: the decoded view plus its arrival offset (ms) from
  *  the moment recording started. Exactly what gets written to / read from disk. */
@@ -121,7 +122,7 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
       if (dirty) {
         const ok = await confirm({
           title: "Start a new recording?",
-          description: `The current session isn't saved yet — ${session?.messages.length ?? 0} message(s) will be lost.`,
+          description: `The current session isn't saved yet. ${plural(session?.messages.length ?? 0, "message")} will be lost.`,
           consequences: ["The unsaved session will be discarded."],
           confirmLabel: "Start recording",
           confirmIcon: "signal",
@@ -194,7 +195,7 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
     if (dirty) {
       const ok = await confirm({
         title: "Load a different session?",
-        description: `The current session isn't saved yet — ${session?.messages.length ?? 0} message(s) will be lost.`,
+        description: `The current session isn't saved yet. ${plural(session?.messages.length ?? 0, "message")} will be lost.`,
         consequences: ["The unsaved session will be discarded."],
         confirmLabel: "Load session",
         confirmIcon: "inbox",
@@ -207,7 +208,7 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
       try {
         const parsed = JSON.parse(String(reader.result)) as Partial<RecordedSession>;
         if (!Array.isArray(parsed.messages) || !parsed.messages.every(isRecorded)) {
-          throw new Error('Not a session file — it needs a "messages" list of recorded messages.');
+          throw new Error('Not a session file: it needs a "messages" list of recorded messages.');
         }
         setSession({
           subject: typeof parsed.subject === "string" ? parsed.subject : "",
@@ -355,7 +356,7 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
     if (filtered.length === 0 || playing) return;
     // From the chosen message, or the one after the last sent; then start over.
     const start = sentRef.current !== idx ? Math.min(idx, filtered.length - 1) : idx + 1 < filtered.length ? idx + 1 : 0;
-    const count = start === 0 ? `${filtered.length} message(s)` : `${filtered.length - start} of ${filtered.length} message(s), from number ${start + 1},`;
+    const count = start === 0 ? plural(filtered.length, "message") : `${filtered.length - start} of ${plural(filtered.length, "message")}, from number ${start + 1},`;
     const ok = await confirm({
       title: "Replay this session?",
       description: `${count} will be republished to the connected server${speed === "instant" ? ", instantly" : ` at ${speed}x speed`}.`,
@@ -384,7 +385,7 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
         <div className="flex flex-wrap items-center gap-2">
           <SubjectInput
             connId={connId}
-            className="max-w-[260px]"
+            className="max-w-[16em]"
             value={subject}
             onChange={setSubject}
             placeholder="events.>"
@@ -405,7 +406,7 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
           {session && !recording && (
             <>
               <Badge tone={dirty ? "warning" : "neutral"}>
-                {session.messages.length} message(s){dirty ? " — unsaved" : ""}
+                {plural(session.messages.length, "message")}{dirty ? ", unsaved" : ""}
               </Badge>
               <Button type="button" size="sm" variant="outline" icon="archive" onClick={saveSession}>
                 Save session
@@ -440,7 +441,7 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
       </form>
 
       {session === null && !recording ? (
-        <EmptyState icon="replay" title="No session loaded">
+        <EmptyState title="No session loaded">
           Record live messages above, or load a previously saved session to replay it.
         </EmptyState>
       ) : (
@@ -448,7 +449,7 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
           <div className="space-y-2 border-b border-border px-4 py-2">
             <div className="flex flex-wrap items-center gap-2">
               <input
-                className="field max-w-[220px]"
+                className="field max-w-[14em]"
                 value={filterText}
                 onChange={(e) => setFilterText(e.target.value)}
                 placeholder="Filter by subject…"
@@ -458,7 +459,7 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
                 Exact match
               </label>
               <Select
-                className="w-28"
+                className="w-[7em]"
                 searchable={false}
                 value={String(speed)}
                 onChange={(v) => setSpeed(v === "instant" ? "instant" : (Number(v) as Speed))}
@@ -502,12 +503,12 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
                   {recording
                     ? "Waiting for messages on this subject…"
                     : session && session.messages.length === 0
-                      ? "No messages were captured during this recording — nothing was published to this subject while it ran."
+                      ? "No messages were captured: nothing was published to this subject during the recording."
                       : "No messages match this filter."}
                 </li>
               )}
               {rows.from > 0 && (
-                <li className="px-4 py-1.5 text-[11px] text-muted">
+                <li className="px-4 py-1.5 text-2xs text-muted">
                   {rows.from.toLocaleString()} earlier. Move the slider or filter to reach them.
                 </li>
               )}
@@ -525,7 +526,7 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="truncate text-sm font-medium text-content">{m.message.subject}</span>
-                        <span className="flex shrink-0 items-center gap-2 text-[10px] text-faint">
+                        <span className="flex shrink-0 items-center gap-2 text-2xs text-faint">
                           <span className="tabular-nums">+{(m.receivedAtMs / 1000).toFixed(2)}s</span>
                           <span className="tabular-nums">{fmtBytes(m.message.size)}</span>
                         </span>
@@ -536,7 +537,7 @@ function SessionRecorder({ connId }: { connId: string }): JSX.Element {
                 );
               })}
               {rows.to < filtered.length && (
-                <li className="px-4 py-1.5 text-[11px] text-muted">{(filtered.length - rows.to).toLocaleString()} later.</li>
+                <li className="px-4 py-1.5 text-2xs text-muted">{(filtered.length - rows.to).toLocaleString()} later.</li>
               )}
             </ul>
 

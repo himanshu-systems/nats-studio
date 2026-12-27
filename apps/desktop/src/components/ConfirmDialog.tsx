@@ -1,6 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Icon } from "./Icon";
+import { useEscape } from "../lib/useEscape";
 import { Button } from "./ui";
 
 export interface ConfirmOptions {
@@ -46,15 +46,8 @@ export function ConfirmProvider({ children }: { children: ReactNode }): JSX.Elem
     setPending(null);
   };
 
-  useEffect(() => {
-    if (!pending) return;
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === "Escape") settle(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pending]);
+  // Cancels the dialog only, not the panel it was opened from.
+  useEscape(pending !== null, () => settle(false));
 
   return (
     <Ctx.Provider value={confirm}>
@@ -70,31 +63,19 @@ export function ConfirmProvider({ children }: { children: ReactNode }): JSX.Elem
               aria-modal="true"
               aria-label={pending.opts.title}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-sm rounded-xl border border-border bg-surface shadow-panel"
+              className="w-full max-w-sm rounded-xl border border-border bg-surface shadow-pop"
             >
-              <div className="flex items-start gap-3 px-5 pt-5">
-                <span className={pending.opts.danger === false
-                  ? "mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent/15 text-accent"
-                  : "mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-danger/15 text-danger"}>
-                  <Icon name={pending.opts.danger === false ? "info" : "alert"} size={16} />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-semibold text-content">{pending.opts.title}</div>
-                  {pending.opts.description && (
-                    <p className="mt-1 text-xs leading-relaxed text-muted">{pending.opts.description}</p>
-                  )}
-                </div>
+              <div className="px-5 pt-5">
+                <div className="text-sm font-semibold text-content">{pending.opts.title}</div>
+                {pending.opts.description && (
+                  <p className="mt-1 text-xs leading-relaxed text-muted">{pending.opts.description}</p>
+                )}
               </div>
 
               {pending.opts.consequences && pending.opts.consequences.length > 0 && (
-                <ul className={pending.opts.danger === false
-                  ? "mx-5 mt-3 space-y-1 rounded-lg border border-accent/20 bg-accent/5 p-3 text-xs text-accent"
-                  : "mx-5 mt-3 space-y-1 rounded-lg border border-danger/20 bg-danger/5 p-3 text-xs text-danger"}>
-                  {pending.opts.consequences.map((c, i) => (
-                    <li key={i} className="flex gap-1.5">
-                      <span aria-hidden>•</span>
-                      <span>{c}</span>
-                    </li>
+                <ul className="mx-5 mt-3 list-disc space-y-1 pl-4 text-xs text-content marker:text-faint">
+                  {pending.opts.consequences.map((c) => (
+                    <li key={c}>{c}</li>
                   ))}
                 </ul>
               )}

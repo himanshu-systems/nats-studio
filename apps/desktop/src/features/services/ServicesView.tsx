@@ -7,7 +7,8 @@ import {
   type SubStreamEvent,
 } from "@bindings";
 import { RequireConnection } from "@/components/RequireConnection";
-import { Panel, Badge, Button, EmptyState, SectionLabel, cx } from "@/components/ui";
+import { Panel, Button, EmptyState, cx } from "@/components/ui";
+import { plural } from "@/lib/words";
 import { Icon } from "@/components/Icon";
 import { useMonitorUrl } from "@/lib/monitorUrl";
 import { address, connectionsByInstance, instanceKey, subscribersOf } from "./serviceTopology";
@@ -382,13 +383,9 @@ function Services({ connId }: { connId: string }): JSX.Element {
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center justify-between border-b border-border bg-surface px-4 py-3">
         <div className="flex items-center gap-2">
-          <SectionLabel>Micro-services</SectionLabel>
-          {services.length > 0 && (
-            <Badge tone="accent">
-              {services.length} {services.length === 1 ? "service" : "services"} · {instanceCount}{" "}
-              {instanceCount === 1 ? "instance" : "instances"}
-            </Badge>
-          )}
+          <span className="text-xs text-muted">
+            {services.length > 0 && `${plural(services.length, "service")}, ${plural(instanceCount, "instance")}`}
+          </span>
         </div>
         <Button icon="grid" iconClassName={scanning ? "animate-spin" : undefined} onClick={() => void discover()} disabled={scanning}>
           {scanning ? "Scanning…" : "Discover"}
@@ -414,7 +411,6 @@ function Services({ connId }: { connId: string }): JSX.Element {
           </div>
         ) : services.length === 0 ? (
           <EmptyState
-            icon="grid"
             title={scanned ? "No services responded" : "Discover NATS micro-services"}
             action={
               <Button icon="grid" onClick={() => void discover()}>
@@ -426,7 +422,7 @@ function Services({ connId }: { connId: string }): JSX.Element {
               <>
                 Nothing answered <span className="font-mono">$SRV.PING</span> within{" "}
                 {SCAN_WINDOW_MS / 1000}s. This page only finds services built with the NATS{" "}
-                <span className="font-medium">micro</span> framework — those register themselves and
+                <span className="font-medium">micro</span> framework: those register themselves and
                 reply to <span className="font-mono">$SRV.*</span>. A plain subscriber, even one doing
                 request–reply, won&apos;t appear here. To try it against a real one, run{" "}
                 <span className="font-mono">nats micro serve demo</span>, then scan again.
@@ -452,17 +448,10 @@ function Services({ connId }: { connId: string }): JSX.Element {
                       <span className="flex-1 truncate text-sm font-semibold text-content">
                         {s.name}
                       </span>
-                      {s.endpoints.length > 0 && (
-                        <Badge tone="neutral">
-                          {s.endpoints.length}{" "}
-                          {s.endpoints.length === 1 ? "endpoint" : "endpoints"}
-                        </Badge>
-                      )}
-                      <Badge tone="neutral">v{s.versions.join(", v")}</Badge>
-                      <Badge tone="accent">
-                        <Icon name="check" size={12} />
-                        {s.instances.length}
-                      </Badge>
+                      <span className="shrink-0 text-xs text-muted">
+                        {s.endpoints.length > 0 && `${plural(s.endpoints.length, "endpoint")}, `}
+                        v{s.versions.join(", v")}, {plural(s.instances.length, "instance")}
+                      </span>
                     </button>
 
                     {open && (
@@ -541,7 +530,7 @@ function Services({ connId }: { connId: string }): JSX.Element {
                                           <td colSpan={6} className="bg-surface-2/40 px-4 py-3">
                                             <div className="space-y-3">
                                               {epRow.queueGroup && (
-                                                <div className="text-[11px] text-muted">
+                                                <div className="text-2xs text-muted">
                                                   <span className="text-faint">queue group: </span>
                                                   <span className="font-mono">{epRow.queueGroup}</span>
                                                 </div>
@@ -552,7 +541,7 @@ function Services({ connId }: { connId: string }): JSX.Element {
                                                     {Object.entries(epRow.metadata).map(([k, v]) => (
                                                       <span
                                                         key={k}
-                                                        className="rounded-md border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] text-muted"
+                                                        className="rounded-md border border-border bg-surface px-1.5 py-0.5 font-mono text-2xs text-muted"
                                                       >
                                                         {k}={String(v)}
                                                       </span>
@@ -563,7 +552,7 @@ function Services({ connId }: { connId: string }): JSX.Element {
                                                 <Subscribers conns={subscribersOf(conns, epRow.subject)} />
                                               )}
                                               {epRow.lastError && (
-                                                <div className="text-[11px] text-danger">
+                                                <div className="text-2xs text-danger">
                                                   <span className="text-faint">last error: </span>
                                                   {epRow.lastError}
                                                 </div>
@@ -607,11 +596,11 @@ function SchemaPane({ label, schema }: { label: string; schema: unknown }): JSX.
     (typeof schema === "object" && Object.keys(schema as object).length === 0);
   return (
     <div>
-      <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-faint">{label}</div>
+      <div className="mb-1 text-xs font-semibold text-content">{label}</div>
       {empty ? (
-        <p className="text-[11px] text-faint">no schema published</p>
+        <p className="text-2xs text-faint">no schema published</p>
       ) : (
-        <pre className="max-h-64 overflow-auto rounded-lg border border-border bg-surface p-2 font-mono text-[11px] leading-relaxed text-muted">
+        <pre className="max-h-64 overflow-auto rounded-lg border border-border bg-surface p-2 font-mono text-2xs leading-relaxed text-muted">
           {typeof schema === "string" ? schema : JSON.stringify(schema, null, 2)}
         </pre>
       )}
@@ -677,7 +666,7 @@ function InstanceTable(props: {
             const c = props.hostOf(inst.id);
             return (
               <tr key={inst.id} className="border-t border-border/40 align-top">
-                <td className="py-1.5 pr-3 font-mono text-[11px] text-muted">
+                <td className="py-1.5 pr-3 font-mono text-2xs text-muted">
                   <span className="inline-flex items-center gap-1">
                     <Icon name="dot" size={10} className="text-accent" />
                     {inst.id}
@@ -728,7 +717,7 @@ function InstanceTable(props: {
 /** Every connection that receives requests sent to an endpoint's subject. */
 function Subscribers({ conns }: { conns: ConnInfoDto[] }): JSX.Element {
   return (
-    <div className="text-[11px] text-muted">
+    <div className="text-2xs text-muted">
       <span className="text-faint">subscribed by: </span>
       {conns.length === 0 ? (
         <span className="text-faint">no connection on this server</span>
@@ -737,7 +726,7 @@ function Subscribers({ conns }: { conns: ConnInfoDto[] }): JSX.Element {
           {conns.map((c) => (
             <span key={c.cid} className="rounded-md border border-border bg-surface px-1.5 py-0.5 font-mono">
               {c.name || `cid ${c.cid}`} @ {address(c)}
-              {c.account && <span className="text-faint"> · {c.account}</span>}
+              {c.account && <span className="text-faint"> in {c.account}</span>}
             </span>
           ))}
         </span>

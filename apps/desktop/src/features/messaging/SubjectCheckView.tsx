@@ -11,6 +11,7 @@ import { useUiStore } from "../../lib/uiStore";
 import { RequireConnection } from "../../components/RequireConnection";
 import { SubjectInput } from "../../components/SubjectInput";
 import { Badge, Button, EmptyState, Panel, SectionLabel, cx } from "../../components/ui";
+import { Subject, Subjects } from "../../components/Subject";
 import { rememberSubject } from "../../lib/subjectSuggest";
 import { consumerFilters } from "../jetstream/jsModel";
 import { errorMessage } from "./message";
@@ -53,7 +54,7 @@ function SubjectCheck({ connId }: { connId: string }): JSX.Element {
           for (const queryKey of CHECKED) void qc.invalidateQueries({ queryKey });
         }}
       >
-        <SectionLabel>Who receives a subject?</SectionLabel>
+        <span className="text-xs font-semibold text-content">Subject to check</span>
         <div className="flex items-start gap-2">
           <SubjectInput connId={connId} value={input} onChange={setInput} placeholder="orders.new" />
           <Button type="submit" icon="search" disabled={input.trim() === "" || problem !== null}>
@@ -64,7 +65,7 @@ function SubjectCheck({ connId }: { connId: string }): JSX.Element {
       </form>
 
       {subject === null || !active ? (
-        <EmptyState icon="search" title="Enter a subject">
+        <EmptyState flush title="Enter a subject">
           See which connected clients are subscribed to it, which streams store it and which consumers would deliver it.
         </EmptyState>
       ) : (
@@ -178,7 +179,9 @@ function Verdict(props: {
       role="status"
       className={cx("rounded-lg border px-4 py-3", unheard ? "border-warning/30 bg-warning/10" : "border-accent/25 bg-accent/10")}
     >
-      <p className="font-mono text-sm font-semibold text-content">{props.subject}</p>
+      <p className="font-mono text-sm font-semibold text-content">
+        <Subject value={props.subject} />
+      </p>
       <p className="mt-1 text-xs text-content">
         {nobody
           ? "Nothing would receive a message on this right now: no subscriber and no stream."
@@ -230,7 +233,7 @@ function SubscriberList({ state, profileId }: { state: Subscribers; profileId: s
           Only {state.listed.toLocaleString()} of {state.total.toLocaleString()} connections were checked.
         </p>
       )}
-      <p className="text-[11px] text-faint">
+      <p className="text-2xs text-faint">
         From this server's monitoring endpoint: clients on other cluster members or leaf nodes aren't listed, and subject
         mappings aren't followed.
       </p>
@@ -242,7 +245,7 @@ function ReceiverTable({ receivers }: { receivers: Receiver[] }): JSX.Element {
   return (
     <Panel className="overflow-x-auto">
       <table className="w-full text-left text-xs">
-        <thead className="text-[11px] text-muted">
+        <thead className="text-2xs text-muted">
           <tr className="border-b border-border">
             <th className="px-3 py-2 font-medium">Client</th>
             <th className="px-3 py-2 font-medium">Subscribed to</th>
@@ -259,15 +262,15 @@ function ReceiverTable({ receivers }: { receivers: Receiver[] }): JSX.Element {
                     <Badge tone="accent">this app</Badge>
                   </span>
                 )}
-                <span className="block text-[11px] text-faint">
+                <span className="block text-2xs text-faint">
                   cid {r.cid}
-                  {r.account && ` · ${r.account}`}
-                  {r.user && ` · ${r.user}`}
+                  {r.account && `, account ${r.account}`}
+                  {r.user && `, user ${r.user}`}
                 </span>
               </td>
               <td className="px-3 py-2 font-mono text-content">
                 {r.subscription}
-                {!r.all && <span className="ml-1.5 font-sans text-[11px] text-warning">gets some of it</span>}
+                {!r.all && <span className="ml-1.5 font-sans text-2xs text-warning">gets some of it</span>}
               </td>
               <td className="px-3 py-2 font-mono text-muted">{r.queue ?? "—"}</td>
             </tr>
@@ -306,9 +309,9 @@ function StreamCard({ connId, subject, stream }: { connId: string; subject: stri
           {stream.name}
         </button>
         {!stream.all && <Badge tone="warning">stores some of it</Badge>}
-        <span className="text-[11px] text-muted">
-          captures {stream.matched.join(", ")}
-          {count !== undefined && ` · ${stored.data?.truncated ? "at least " : ""}${count.toLocaleString()} stored now`}
+        <span className="text-2xs text-muted">
+          captures <Subjects values={stream.matched} />
+          {count !== undefined && `; ${stored.data?.truncated ? "at least " : ""}${count.toLocaleString()} stored now`}
         </span>
       </div>
       {consumers.isError ? (
@@ -336,7 +339,7 @@ function ConsumerLine({ consumer, onOpen }: { consumer: ConsumerInfoDto; onOpen:
       </button>
       <Badge tone="neutral">{consumer.isPull ? "pull" : "push"}</Badge>
       {consumer.paused && <Badge tone="warning">paused</Badge>}
-      <span className="text-[11px] text-muted">{consumerFilters(consumer).join(", ") || "all subjects"}</span>
+      <span className="text-2xs text-muted">{consumerFilters(consumer).join(", ") || "all subjects"}</span>
     </li>
   );
 }

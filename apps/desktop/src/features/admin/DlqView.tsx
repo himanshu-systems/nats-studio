@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { ipc, PayloadEncoding, type SubStreamEvent } from "@bindings";
 import { useAccess } from "../../lib/access";
 import { RequireConnection } from "../../components/RequireConnection";
-import { Badge, Button, EmptyState, SectionLabel, cx } from "../../components/ui";
+import { Badge, Button, EmptyState, cx } from "../../components/ui";
+import { plural } from "../../lib/words";
 import { isTimeout, parsePubAck } from "../messaging/publishDraft";
 import { useTimeFormat } from "../../lib/time";
 
@@ -62,6 +63,9 @@ function Dlq({ connId }: { connId: string }): JSX.Element {
   const [confirmId, setConfirmId] = useState<string | null>(null);
 
   const subsRef = useRef<string[]>([]);
+  // Each time it starts listening is a numbered run. Stopping or leaving ends
+  // the run, so a subscription the server confirms late is dropped, not doubled.
+  const runRef = useRef(0);
 
   const clearFrom = <T,>(id: string) => (prev: Record<string, T>): Record<string, T> => {
     const next = { ...prev };
@@ -162,19 +166,31 @@ function Dlq({ connId }: { connId: string }): JSX.Element {
     }
   };
 
-  const stop = (): void => {
+  const endRun = (): void => {
+    runRef.current += 1;
     for (const id of subsRef.current) void ipc.pubsub.unsubscribe(id);
     subsRef.current = [];
+  };
+
+  const stop = (): void => {
+    endRun();
     setListening(false);
   };
 
   const start = async (): Promise<void> => {
     if (subsRef.current.length > 0) return;
+    const run = ++runRef.current;
     setError(null);
     setListening(true);
     for (const subject of ADVISORY_SUBJECTS) {
       try {
-        const handle = await ipc.pubsub.subscribe({ connectionId: connId, subject }, onEvent);
+        const handle = await ipc.pubsub.subscribe({ connectionId: connId, subject }, (event) => {
+          if (run === runRef.current) onEvent(event);
+        });
+        if (run !== runRef.current) {
+          void ipc.pubsub.unsubscribe(handle.subscriptionId);
+          return;
+        }
         subsRef.current.push(handle.subscriptionId);
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
@@ -185,10 +201,7 @@ function Dlq({ connId }: { connId: string }): JSX.Element {
   // Auto-start on mount; tear every subscription down on unmount.
   useEffect(() => {
     void start();
-    return () => {
-      for (const id of subsRef.current) void ipc.pubsub.unsubscribe(id);
-      subsRef.current = [];
-    };
+    return endRun;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -196,9 +209,10 @@ function Dlq({ connId }: { connId: string }): JSX.Element {
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center justify-between border-b border-border px-4 py-2">
         <div className="flex items-center gap-2">
-          <SectionLabel>Dead letters</SectionLabel>
-          <Badge tone={listening ? "positive" : "neutral"}>{rows.length}</Badge>
-          {listening && <span className="text-xs text-muted">listening…</span>}
+          <span className="text-xs text-muted">
+            {plural(rows.length, "dead letter")}
+            {listening ? ", listening for more" : ", not listening"}
+          </span>
         </div>
         <div className="flex items-center gap-1">
           <Button
@@ -225,14 +239,14 @@ function Dlq({ connId }: { connId: string }): JSX.Element {
 
       <div className="min-h-0 flex-1 overflow-auto">
         {rows.length === 0 ? (
-          <EmptyState icon="alert" title="No poison messages yet">
-            Listening for poison-message advisories… none yet. These fire when a message exceeds
-            MaxDeliver or is TERM'd by a consumer.
+          <EmptyState title="No dead letters yet">
+            A message shows up here when a consumer gives up on it: it reached MaxDeliver, or a consumer
+            terminated it.
           </EmptyState>
         ) : (
           <table className="w-full border-collapse text-sm">
             <thead className="sticky top-0 bg-surface text-left">
-              <tr className="border-b border-border text-[11px] uppercase tracking-wider text-muted">
+              <tr className="border-b border-border text-2xs text-muted">
                 <th className="px-4 py-2 font-semibold">Time</th>
                 <th className="px-4 py-2 font-semibold">Kind</th>
                 <th className="px-4 py-2 font-semibold">Stream</th>
@@ -266,7 +280,7 @@ function Dlq({ connId }: { connId: string }): JSX.Element {
                       {note && (
                         <span
                           className={cx(
-                            "text-[11px]",
+                            "text-2xs",
                             note.tone === "positive"
                               ? "text-positive"
                               : note.tone === "warning"

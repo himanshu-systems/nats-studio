@@ -11,6 +11,7 @@ import { LongList } from "../../components/LongList";
 import { RequireConnection } from "../../components/RequireConnection";
 import { SplitPane } from "../../components/SplitPane";
 import { Badge, Button, EmptyState, Panel, SectionLabel, cx } from "../../components/ui";
+import { plural } from "../../lib/words";
 import { Select } from "../../components/Select";
 import { useConfirm } from "../../components/ConfirmDialog";
 import { errorMessage } from "../messaging/message";
@@ -95,7 +96,7 @@ function Kv({ connId }: { connId: string }): JSX.Element {
       title: `Delete bucket "${name}"?`,
       description: "The whole bucket, not just one key. This cannot be undone.",
       consequences: [
-        `${keyList.length.toLocaleString()} key(s) and all their history are removed.`,
+        `${plural(keyList.length, "key")} and all their history are removed.`,
         "Anything that reads, writes or watches this bucket starts failing.",
       ],
       confirmLabel: "Delete bucket",
@@ -111,21 +112,21 @@ function Kv({ connId }: { connId: string }): JSX.Element {
     <SplitPane id="kv" className="h-full gap-4 p-4" initial={72} min={40} max={85} stackBelow={1024}>
       {/* Stacked in a narrow window: keep it usable, and let the page scroll. */}
       <div className="flex h-full min-h-[24rem] shrink-0 flex-col gap-3 overflow-hidden lg:min-h-0">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <SectionLabel>Key-Value{bucket ? ` — ${bucket} (${keyList.length})` : ""}</SectionLabel>
-          <div className="flex flex-wrap items-center gap-2">
-            <Select
-              className="w-48"
-              recentKind="kvBucket"
-              value={bucket ?? ""}
-              onChange={(v) => {
-                pickBucket(v);
-                setSelectedKey(null);
-              }}
-              options={bucketNames.map((n) => ({ value: n, label: n }))}
-              disabled={bucketNames.length === 0}
-              placeholder="No buckets"
-            />
+        <div className="flex flex-wrap items-center gap-2">
+          <Select
+            className="w-[12em]"
+            recentKind="kvBucket"
+            value={bucket ?? ""}
+            onChange={(v) => {
+              pickBucket(v);
+              setSelectedKey(null);
+            }}
+            options={bucketNames.map((n) => ({ value: n, label: n }))}
+            disabled={bucketNames.length === 0}
+            placeholder="No buckets"
+          />
+          {bucket && <span className="text-xs text-muted">{plural(keyList.length, "key")}</span>}
+          <div className="ml-auto flex flex-wrap items-center gap-2">
             <Button
               size="sm"
               variant="outline"
@@ -169,7 +170,7 @@ function Kv({ connId }: { connId: string }): JSX.Element {
         {buckets.isError ? (
           <p className="text-xs text-danger">{errorMessage(buckets.error)}</p>
         ) : bucket === null && !buckets.isLoading ? (
-          <EmptyState icon="key" title="No KV buckets">
+          <EmptyState flush title="No KV buckets">
             Create one with the form on the right.
           </EmptyState>
         ) : (
@@ -224,7 +225,7 @@ function Kv({ connId }: { connId: string }): JSX.Element {
                   onDeleted={() => setSelectedKey(null)}
                 />
               ) : (
-                <EmptyState icon="key" title="Select a key">
+                <EmptyState title="Select a key">
                   Pick a key on the left to view and edit its value, or add one on the right.
                 </EmptyState>
               )}
@@ -297,18 +298,18 @@ function CreateKvBucketForm({
     <Panel className="h-fit space-y-3 p-4">
       <SectionLabel>Create bucket</SectionLabel>
       <label className="block space-y-1.5">
-        <span className="text-[11px] text-muted">Bucket name</span>
+        <span className="text-2xs text-muted">Bucket name</span>
         <input
           className="field font-mono"
           value={bucket}
           onChange={(e) => setBucket(e.target.value)}
           placeholder="config"
         />
-        {nameError && <span className="block text-[11px] text-danger">{nameError}</span>}
+        {nameError && <span className="block text-2xs text-danger">{nameError}</span>}
       </label>
       <div className="grid grid-cols-2 gap-3">
         <label className="block space-y-1.5">
-          <span className="text-[11px] text-muted">History</span>
+          <span className="text-2xs text-muted">History</span>
           <input
             className="field tabular-nums"
             value={history}
@@ -316,21 +317,21 @@ function CreateKvBucketForm({
             placeholder="1"
             inputMode="numeric"
           />
-          {historyError && <span className="block text-[11px] text-danger">{historyError}</span>}
+          {historyError && <span className="block text-2xs text-danger">{historyError}</span>}
         </label>
         <label className="block space-y-1.5">
-          <span className="text-[11px] text-muted">TTL</span>
+          <span className="text-2xs text-muted">TTL</span>
           <input
             className="field tabular-nums"
             value={ttl}
             onChange={(e) => setTtl(e.target.value)}
             placeholder="∞ or 1h"
           />
-          {ttlError && <span className="block text-[11px] text-danger">{ttlError}</span>}
+          {ttlError && <span className="block text-2xs text-danger">{ttlError}</span>}
         </label>
       </div>
       <label className="block space-y-1.5">
-        <span className="text-[11px] text-muted">Storage</span>
+        <span className="text-2xs text-muted">Storage</span>
         <Select
           value={storage}
           onChange={setStorage}
@@ -458,7 +459,7 @@ function KeyDetail({
               title: `Delete key "${keyName}"?`,
               description: `In bucket "${bucket}".`,
               consequences: [
-                "Writes a delete marker — reads for this key return not-found from then on.",
+                "Writes a delete marker: reads for this key return not-found from then on.",
                 "Older revisions stay until the bucket's history limit rolls them off.",
               ],
               confirmLabel: "Delete key",
@@ -474,7 +475,7 @@ function KeyDetail({
 
       {entry.isError && <p className="text-xs text-danger">{errorMessage(entry.error)}</p>}
       {newer !== null && (
-        <p role="status" className="rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-[11px] text-content">
+        <p role="status" className="rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-2xs text-content">
           <span className="font-medium">This key changed (now rev {newer}).</span> Your edit is kept: Save overwrites the newer
           value, Reload discards your edit.
         </p>
@@ -488,9 +489,9 @@ function KeyDetail({
         placeholder={readBlocked ? "Value hidden: this connection is write-only. Use “Put key” to write one." : "(empty)"}
         readOnly={!!writeBlocked || !!readBlocked}
       />
-      <p className="text-[11px] text-muted">
+      <p className="text-2xs text-muted">
         {binary
-          ? "Value isn't valid UTF-8 — editing base64 verbatim."
+          ? "The value isn't valid UTF-8, so you're editing its base64."
           : "Plain-text (UTF-8) value. Stored as base64 on the wire."}
       </p>
 
@@ -588,17 +589,17 @@ function NewKeyForm({
     <Panel className="h-fit space-y-3 p-4">
       <SectionLabel>New key</SectionLabel>
       <label className="block space-y-1.5">
-        <span className="text-[11px] text-muted">Key</span>
+        <span className="text-2xs text-muted">Key</span>
         <input
           className="field font-mono"
           value={key}
           onChange={(e) => setKey(e.target.value)}
           placeholder="config.timeout"
         />
-        {keyError && <span className="block text-[11px] text-danger">{keyError}</span>}
+        {keyError && <span className="block text-2xs text-danger">{keyError}</span>}
       </label>
       <label className="block space-y-1.5">
-        <span className="text-[11px] text-muted">Value (UTF-8)</span>
+        <span className="text-2xs text-muted">Value (UTF-8)</span>
         <textarea
           className="field-mono min-h-[80px]"
           value={value}

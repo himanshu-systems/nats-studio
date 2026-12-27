@@ -48,7 +48,7 @@ describe("PayloadView", () => {
 
     render(<PayloadView view={view(new Uint8Array(parts), { format: "binary", compression: "gzip" })} />);
     await waitFor(() => expect(shown()).toBe('{\n  "order": "A-1001"\n}'));
-    expect(screen.getByText(/gzip · 18 B unpacked/)).toBeTruthy();
+    expect(screen.getByText(/gzip, 18 B unpacked/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "hex" }));
     expect(shown()).toContain("1f 8b 08");
   });

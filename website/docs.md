@@ -1,14 +1,14 @@
 # NATS Studio documentation
 
-NATS Studio is a desktop GUI application, not a hosted service — there is no REST API, no API key, and no webhook system. This page is the index of what documentation does exist.
+NATS Studio is a desktop GUI application, not a hosted service. There is no REST API, no API key, and no webhook system. This page is the index of what documentation does exist.
 
 ## Install NATS Studio
 
 Download the installer for your platform from the [latest release](https://github.com/himanshu-systems/nats-studio/releases/latest):
 
-- **Windows 10/11** — `.msi` or the NSIS `.exe` setup
-- **macOS** — `.dmg`, with separate Apple Silicon (aarch64) and Intel (x64) builds
-- **Linux** — `.AppImage` (portable), `.deb`, or `.rpm`
+- **Windows 10/11**: `.msi` or the NSIS `.exe` setup
+- **macOS**: `.dmg`, with separate Apple Silicon (aarch64) and Intel (x64) builds
+- **Linux**: `.AppImage` (portable), `.deb`, or `.rpm`
 
 Builds are not yet code-signed, so Windows SmartScreen or macOS Gatekeeper may warn on first launch. On Windows choose "More info → Run anyway"; on macOS open the app once, then go to System Settings → Privacy & Security and choose "Open Anyway". If macOS says the app is damaged, run `xattr -cr "/Applications/NATS Studio.app"`.
 
@@ -25,7 +25,7 @@ cd apps/desktop && pnpm tauri build   # or `pnpm tauri dev`
 
 ## Need a NATS server to connect to?
 
-NATS Studio is a client — it needs a NATS server to talk to. The repository includes a ready-to-use broker with JetStream and monitoring already enabled:
+NATS Studio is a client, so it needs a NATS server to talk to. The repository includes a ready-to-use broker with JetStream and monitoring already enabled:
 
 ```bash
 docker compose -f deploy/nats/docker-compose.yml up -d   # nats://127.0.0.1:4222
@@ -35,13 +35,13 @@ Alternatively, `nats-server -js` runs one locally if you already have the binary
 
 ## Feature reference
 
-- **Connections** — saved profiles, TLS and mTLS, credentials held in the OS keychain.
-- **Live Tail** — subscribe to subjects and wildcards, filter per subscription, decode JSON / Protobuf / MessagePack / text / hex / base64, and reply to request messages by hand.
-- **Publisher and Request–Reply** — compose in any supported format with templates, `{{variables}}`, and burst sending.
-- **JetStream** — manage streams and consumers (pull and push), browse stored messages by sequence, and replay history from a specific sequence or timestamp.
-- **Key-Value and Object Store** — bucket browsing and editing, plus streaming upload and download of large objects.
-- **Consumer Lab** — pull batches and exercise ack, nak, and term interactively.
-- **Sessions** — record live traffic to a JSON file and replay it back at 1×–5× speed.
+- **Connections**: saved profiles, TLS and mTLS, credentials held in the OS keychain.
+- **Live Tail**: subscribe to subjects and wildcards, filter per subscription, decode JSON / Protobuf / MessagePack / text / hex / base64, and reply to request messages by hand.
+- **Publisher and Request–Reply**: compose in any supported format with templates, `{{variables}}`, and burst sending.
+- **JetStream**: manage streams and consumers (pull and push), browse stored messages by sequence, and replay history from a specific sequence or timestamp.
+- **Key-Value and Object Store**: bucket browsing and editing, plus streaming upload and download of large objects.
+- **Consumer Lab**: pull batches and exercise ack, nak, and term interactively.
+- **Sessions**: record live traffic to a JSON file and replay it back at 1×–5× speed.
 
 The [project README](https://github.com/himanshu-systems/nats-studio/blob/main/README.md) carries the current feature list and the roadmap.
 

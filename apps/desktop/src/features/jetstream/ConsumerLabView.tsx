@@ -8,7 +8,8 @@ import { LIST_REFETCH_MS } from "../../lib/liveEvents";
 import { useJsTarget, useUiStore } from "../../lib/uiStore";
 import { useAccess } from "../../lib/access";
 import { RequireConnection } from "../../components/RequireConnection";
-import { Badge, Button, EmptyState, Panel, SectionLabel, cx } from "../../components/ui";
+import { Badge, Button, EmptyState, Panel, cx } from "../../components/ui";
+import { Subject } from "../../components/Subject";
 import { NumberInput } from "../../components/NumberInput";
 import { Select } from "../../components/Select";
 import { ErrorNote } from "../../components/ErrorNote";
@@ -250,9 +251,8 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
   return (
     <div className="flex h-full flex-col gap-3 overflow-auto p-4 [&>*]:shrink-0">
       <div className="flex flex-wrap items-center gap-2">
-        <SectionLabel>Consumer Lab</SectionLabel>
         <Select
-          className="max-w-[200px]"
+          className="max-w-[12.5em]"
           recentKind="stream"
           value={stream ?? ""}
           onChange={pickStream}
@@ -261,14 +261,14 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
           placeholder="No streams"
         />
         <Select
-          className="max-w-[240px]"
+          className="max-w-[15em]"
           recentKind="consumer"
           value={consumer ?? ""}
           onChange={pickConsumer}
           options={consumerList.map((c) => ({
             value: c.name,
             label: c.name,
-            hint: c.isPull ? `pull · ${(c.numPending ?? 0).toLocaleString()} queued` : "push · watch in Live Tail",
+            hint: c.isPull ? `pull, ${(c.numPending ?? 0).toLocaleString()} queued` : "push, watch in Live Tail",
           }))}
           disabled={consumerList.length === 0}
           placeholder="No consumers"
@@ -296,19 +296,22 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
       {consumers.isError && <ErrorNote error={consumers.error} />}
 
       {consumerInfo && (
-        <Panel className="space-y-3 p-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-sm font-semibold text-content">{consumerInfo.name}</span>
-            <Badge tone={consumerInfo.isPull ? "neutral" : "accent"}>{consumerInfo.isPull ? "Pull" : "Push"}</Badge>
-            <Badge tone="neutral">deliver {consumerInfo.deliverPolicy}</Badge>
-            <Badge tone="neutral">ack {consumerInfo.ackPolicy}</Badge>
-            <span className="font-mono text-xs text-muted">
-              {consumerInfo.filterSubject ? `filter ${consumerInfo.filterSubject}` : "all subjects"}
-            </span>
-          </div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <section className="space-y-3 border-b border-border pb-3">
+          <p className="text-xs text-muted">
+            <span className="mr-2 font-mono text-sm font-semibold text-content">{consumerInfo.name}</span>
+            {consumerInfo.isPull ? "Pull" : "Push"} consumer. Delivers {consumerInfo.deliverPolicy}, ack{" "}
+            {consumerInfo.ackPolicy},{" "}
+            {consumerInfo.filterSubject ? (
+              <span className="font-mono">
+                filter <Subject value={consumerInfo.filterSubject} />
+              </span>
+            ) : (
+              "all subjects"
+            )}
+          </p>
+          <div className="grid grid-cols-2 gap-x-8 gap-y-3 sm:grid-cols-4">
             <LabStat label="Queued" value={consumerInfo.numPending} hint="In the stream, not yet delivered to this consumer." />
-            <div className="rounded-lg border border-border px-3 py-2" title="Delivered, not yet acked. Delivery pauses when this reaches max ack pending.">
+            <div title="Delivered, not yet acked. Delivery pauses when this reaches max ack pending.">
               <UsageBar
                 label="Awaiting ack"
                 used={consumerInfo.numAckPending ?? 0}
@@ -323,11 +326,11 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
               hint="How long a delivered message may stay unacked before redelivery, and how many attempts it gets."
             />
           </div>
-          <p className="text-[11px] text-faint">
-            Acked up to #{(consumerInfo.ackFloorStreamSeq ?? 0).toLocaleString()} · last delivered #
+          <p className="text-2xs text-faint">
+            Acked up to #{(consumerInfo.ackFloorStreamSeq ?? 0).toLocaleString()}, last delivered #
             {(consumerInfo.deliveredStreamSeq ?? 0).toLocaleString()}
           </p>
-        </Panel>
+        </section>
       )}
 
       {consumerInfo && !isPushConsumer && (
@@ -358,7 +361,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
               {ackingAll ? "Acking…" : `Ack all (${unacted.length})`}
             </Button>
           )}
-          <span className={cx("text-[11px]", takes ? "text-warning" : "text-faint")}>{fetchNote(consumerInfo)}</span>
+          <span className={cx("text-2xs", takes ? "text-warning" : "text-faint")}>{fetchNote(consumerInfo)}</span>
         </div>
       )}
 
@@ -379,7 +382,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
       {messages.length === 0 ? (
         isPushConsumer ? (
           <EmptyState
-            icon="signal"
+            flush
             title="Push consumer: the server delivers to a subject"
             action={
               consumerInfo?.deliverSubject ? (
@@ -402,7 +405,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
             {consumerInfo?.ackPolicy === "none" && " It asks for no acks, so what you receive isn't sent again."}
           </EmptyState>
         ) : lastFetch === null ? (
-          <EmptyState icon="beaker" title={consumer ? "Fetch a batch to inspect messages" : "Pick a consumer"}>
+          <EmptyState flush title={consumer ? "Fetch a batch to inspect messages" : "Pick a consumer"}>
             {!consumer
               ? "Choose a stream and one of its consumers above."
               : takes
@@ -445,7 +448,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
 function LabStat(props: { label: string; value?: number; text?: string; warn?: boolean; hint: string }): JSX.Element {
   const v = props.value;
   return (
-    <div className="rounded-lg border border-border px-3 py-2" title={props.hint}>
+    <div title={props.hint}>
       <div className="text-xs text-muted">{props.label}</div>
       <div
         className={cx(
@@ -499,12 +502,12 @@ function MessageList({
 
   return (
     <Panel className="flex min-h-0 flex-col overflow-hidden">
-      <div className="flex items-center justify-between border-b border-border px-3 py-2 text-[11px] text-muted">
+      <div className="flex items-center justify-between border-b border-border px-3 py-2 text-2xs text-muted">
         <span>
-          {messages.length} fetched · {decided} decided
+          {messages.length} fetched, {decided} decided
         </span>
         <span className="text-faint" title="Keyboard: ↑/↓ to move, A to ack, N to nak">
-          ↑↓ · A ack · N nak
+          Keys: ↑ ↓ to move, A ack, N nak
         </span>
       </div>
       <ul
@@ -536,17 +539,17 @@ function MessageList({
                 <span className="shrink-0 font-mono tabular-nums text-muted">#{m.streamSeq > 0 ? m.streamSeq : "—"}</span>
                 <span className="min-w-0 flex-1 truncate font-mono text-content">{m.subject}</span>
                 {m.numDelivered > 1 && (
-                  <span className="shrink-0 font-mono text-[10px] text-warning" title={`Delivered ${m.numDelivered} times`}>
+                  <span className="shrink-0 font-mono text-2xs text-warning" title={`Delivered ${m.numDelivered} times`}>
                     ×{m.numDelivered}
                   </span>
                 )}
                 {failed ? (
-                  <span className="shrink-0 text-[10px] font-medium text-danger">failed</span>
+                  <span className="shrink-0 text-2xs font-medium text-danger">failed</span>
                 ) : state ? (
                   <Badge tone={ACTED_TONE[state]}>{ACTED_LABEL[state]}</Badge>
                 ) : null}
               </div>
-              <div className="truncate font-mono text-[11px] text-faint">{preview || "(empty payload)"}</div>
+              <div className="truncate font-mono text-2xs text-faint">{preview || "(empty payload)"}</div>
             </li>
           );
         })}
@@ -582,7 +585,9 @@ function MessageDetail({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
         <div className="flex min-w-0 items-center gap-2">
           <Badge tone="neutral">{msg.streamSeq > 0 ? `#${msg.streamSeq}` : "#—"}</Badge>
-          <span className="truncate font-mono text-sm font-medium text-content">{msg.subject}</span>
+          <span className="truncate font-mono text-sm font-medium text-content">
+            <Subject value={msg.subject} />
+          </span>
           <Badge tone={msg.numDelivered > 1 ? "warning" : "neutral"}>delivered ×{msg.numDelivered}</Badge>
           <span className="shrink-0 text-xs tabular-nums text-faint">{msg.size.toLocaleString()} B</span>
         </div>

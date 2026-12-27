@@ -21,14 +21,14 @@ export function ErrorNote({ error, className }: { error: unknown; className?: st
         <button
           type="button"
           onClick={() => setOpen((o) => !o)}
-          className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[11px] text-muted transition-colors hover:text-content"
+          className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-2xs text-muted transition-colors hover:text-content"
         >
           Details
           <Icon name="chevron-down" size={12} className={cx("transition-transform", open && "rotate-180")} />
         </button>
       </div>
       {open && (
-        <pre className="mt-2 overflow-x-auto whitespace-pre-wrap rounded-md border border-border bg-surface-2 p-2 font-mono text-[11px] text-content">
+        <pre className="mt-2 overflow-x-auto whitespace-pre-wrap rounded-md border border-border bg-surface-2 p-2 font-mono text-2xs text-content">
           {detail}
         </pre>
       )}

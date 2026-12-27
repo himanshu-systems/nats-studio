@@ -177,7 +177,7 @@ export function SplitPane({
         aria-valuemin={min}
         aria-valuemax={max}
         aria-label="Resize panes"
-        title="Drag to resize · double-click to reset · arrow keys to nudge"
+        title="Drag to resize. Double-click to reset. Arrow keys work too."
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}

@@ -1,5 +1,5 @@
 /**
- * Appearance: colour themes, accent colour, interface size, fonts and how text
+ * Appearance: colour themes, accent colour, zoom, fonts and text size, how text
  * and times are shown, and motion.
  *
  * Light/dark itself is the `theme` setting (see `theme.tsx`); this is what sits
@@ -57,36 +57,33 @@ export const ACCENTS = [
   { id: "amber", name: "Amber", color: "#d97706" },
 ];
 
-export const SCALES = [
-  { percent: 90, name: "Compact" },
-  { percent: 100, name: "Default" },
-  { percent: 110, name: "Large" },
-  { percent: 125, name: "Larger" },
-];
+/** Zoom levels of the whole interface, in percent. */
+export const ZOOM_STEPS = [80, 90, 100, 110, 125, 150];
+
+/** The next zoom level up or down, staying within the list. */
+export function stepZoom(percent: number, by: 1 | -1): number {
+  const next = ZOOM_STEPS.indexOf(percent) + by;
+  return ZOOM_STEPS[Math.min(ZOOM_STEPS.length - 1, Math.max(0, next))]!;
+}
+
+/** Size of all text, in percent of the designed size; the layout stays put. */
+export const TEXT_SIZE = { min: 90, max: 130, step: 5 };
 
 /** Fonts shipped with the app (see `fonts.ts`), and the machine's own. */
 export const UI_FONTS = [
-  { id: "inter", name: "Inter", stack: '"Inter Variable"' },
-  { id: "system", name: "System font", stack: "system-ui" },
   { id: "plex", name: "IBM Plex Sans", stack: '"IBM Plex Sans"' },
+  { id: "system", name: "System font", stack: "system-ui" },
+  { id: "inter", name: "Inter", stack: '"Inter Variable"' },
   { id: "atkinson", name: "Atkinson Hyperlegible", stack: '"Atkinson Hyperlegible"' },
 ];
 
 export const CODE_FONTS = [
-  { id: "jetbrains", name: "JetBrains Mono", stack: '"JetBrains Mono Variable"' },
+  { id: "plex", name: "IBM Plex Mono", stack: '"IBM Plex Mono"' },
   // Not every webview knows `ui-monospace`, so name what to fall back to.
   { id: "system", name: "System monospace", stack: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" },
+  { id: "jetbrains", name: "JetBrains Mono", stack: '"JetBrains Mono Variable"' },
   { id: "fira", name: "Fira Code", stack: '"Fira Code Variable"' },
-  { id: "plex", name: "IBM Plex Mono", stack: '"IBM Plex Mono"' },
   { id: "source", name: "Source Code Pro", stack: '"Source Code Pro Variable"' },
-];
-
-/** Size of subjects, keys and payloads, in pixels; 0 leaves it as designed. */
-export const CODE_SIZES = [
-  { px: 0, name: "As designed" },
-  { px: 13, name: "13 px" },
-  { px: 14, name: "14 px" },
-  { px: 16, name: "16 px" },
 ];
 
 export const TIME_STYLES = [
@@ -100,11 +97,13 @@ export interface Appearance {
   theme: string;
   /** "theme" (the theme's own), an `ACCENTS` id, or a custom "#rrggbb". */
   accent: string;
+  /** Zoom of the whole interface, percent (a `ZOOM_STEPS` value). */
   scale: number;
+  /** Size of text only, percent (see `TEXT_SIZE`). */
+  textSize: number;
   reduceMotion: boolean;
   uiFont: string;
   codeFont: string;
-  codeSize: number;
   /** Draw `->`, `!=` and the like as one glyph, where the code font can. */
   ligatures: boolean;
   /** Wrap long payload lines instead of scrolling sideways. */
@@ -117,10 +116,10 @@ export const DEFAULT_APPEARANCE: Appearance = {
   theme: "studio",
   accent: "theme",
   scale: 100,
+  textSize: 100,
   reduceMotion: false,
-  uiFont: "inter",
-  codeFont: "jetbrains",
-  codeSize: 0,
+  uiFont: "plex",
+  codeFont: "plex",
   ligatures: false,
   wrap: false,
   time: "local",
@@ -130,26 +129,38 @@ export const DEFAULT_APPEARANCE: Appearance = {
 const STORAGE_KEY = "appearance";
 /** What `index.html` applies before the first paint. */
 const BOOT_KEY = "appearance.boot";
+/** Raised when a default changes, so the old one, saved unasked, doesn't stick. */
+const SAVED_VERSION = 2;
 
 const HEX = /^#[0-9a-f]{6}$/i;
 
 /** Read the stored choice, dropping anything this version doesn't know. */
 export function loadAppearance(): Appearance {
-  let raw: Partial<Appearance> = {};
+  let raw: Partial<Appearance> & { version?: number } = {};
   try {
-    raw = (JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as Partial<Appearance>) ?? {};
+    raw = (JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as typeof raw) ?? {};
   } catch {
     /* unreadable: use the defaults */
   }
+  // Before version 2 the default fonts were Inter and JetBrains Mono, and every
+  // start saved them, chosen or not. Read those two as "no choice".
+  if (raw.version !== SAVED_VERSION) {
+    if (raw.uiFont === "inter") delete raw.uiFont;
+    if (raw.codeFont === "jetbrains") delete raw.codeFont;
+  }
   const accent = String(raw.accent);
+  const textSize = Number(raw.textSize);
   return {
     theme: THEMES.some((t) => t.id === raw.theme) ? raw.theme! : DEFAULT_APPEARANCE.theme,
     accent: HEX.test(accent) || ACCENTS.some((a) => a.id === accent) ? accent : "theme",
-    scale: SCALES.some((s) => s.percent === raw.scale) ? raw.scale! : DEFAULT_APPEARANCE.scale,
+    scale: ZOOM_STEPS.includes(raw.scale!) ? raw.scale! : DEFAULT_APPEARANCE.scale,
+    textSize:
+      textSize >= TEXT_SIZE.min && textSize <= TEXT_SIZE.max && textSize % TEXT_SIZE.step === 0
+        ? textSize
+        : DEFAULT_APPEARANCE.textSize,
     reduceMotion: raw.reduceMotion === true,
     uiFont: UI_FONTS.some((f) => f.id === raw.uiFont) ? raw.uiFont! : DEFAULT_APPEARANCE.uiFont,
     codeFont: CODE_FONTS.some((f) => f.id === raw.codeFont) ? raw.codeFont! : DEFAULT_APPEARANCE.codeFont,
-    codeSize: CODE_SIZES.some((s) => s.px === raw.codeSize) ? raw.codeSize! : DEFAULT_APPEARANCE.codeSize,
     ligatures: raw.ligatures === true,
     wrap: raw.wrap === true,
     time: TIME_STYLES.some((t) => t.id === raw.time) ? raw.time! : DEFAULT_APPEARANCE.time,
@@ -228,18 +239,16 @@ export function paletteFor(appearance: Appearance, mode: Mode): Palette {
 
 const triplet = (hex: string): string => rgb(hex).join(" ");
 
-/** Fonts and code size, where they differ from what the stylesheet sets. */
+/** Fonts and text size, where they differ from what the stylesheet sets. */
 function textVars(appearance: Appearance): Record<string, string> {
   const vars: Record<string, string> = {};
   const ui = UI_FONTS.find((f) => f.id === appearance.uiFont);
-  if (ui && ui.id !== DEFAULT_APPEARANCE.uiFont) {
-    vars["--font-ui"] = ui.stack;
-    // The stylesheet's letter variants are Inter's; other fonts read them differently.
-    vars["--font-features"] = "normal";
-  }
+  if (ui && ui.id !== DEFAULT_APPEARANCE.uiFont) vars["--font-ui"] = ui.stack;
+  // Inter needs these to tell l, I and 1 apart. Other fonts read the codes differently.
+  if (ui?.id === "inter") vars["--font-features"] = '"cv02", "cv03", "cv04", "ss01"';
   const code = CODE_FONTS.find((f) => f.id === appearance.codeFont);
   if (code && code.id !== DEFAULT_APPEARANCE.codeFont) vars["--font-code"] = code.stack;
-  if (appearance.codeSize > 0) vars["--code-size"] = `${appearance.codeSize}px`;
+  if (appearance.textSize !== 100) vars["--text-scale"] = String(appearance.textSize / 100);
   return vars;
 }
 
@@ -249,7 +258,6 @@ function rootData(appearance: Appearance): Record<string, string> {
     motion: appearance.reduceMotion ? "reduced" : "",
     ligatures: appearance.ligatures ? "on" : "",
     wrap: appearance.wrap ? "on" : "",
-    codeSize: appearance.codeSize > 0 ? "set" : "",
   };
 }
 
@@ -274,7 +282,7 @@ const MANAGED = [
   "--font-ui",
   "--font-features",
   "--font-code",
-  "--code-size",
+  "--text-scale",
 ];
 
 const listeners = new Set<() => void>();
@@ -287,7 +295,7 @@ export function applyAppearance(appearance: Appearance, mode: Mode): void {
   const data = rootData(appearance);
   Object.assign(root.dataset, data);
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(appearance));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...appearance, version: SAVED_VERSION }));
     localStorage.setItem(
       BOOT_KEY,
       JSON.stringify({ light: cssVars(appearance, "light"), dark: cssVars(appearance, "dark"), data }),
@@ -306,4 +314,9 @@ const subscribe = (changed: () => void): (() => void) => {
 /** How times are written, for whatever shows them. */
 export function useTimeStyle(): TimeStyle {
   return useSyncExternalStore(subscribe, () => loadAppearance().time);
+}
+
+/** The chosen text size as a factor, for layout measured in pixels. */
+export function useTextScale(): number {
+  return useSyncExternalStore(subscribe, () => loadAppearance().textSize / 100);
 }

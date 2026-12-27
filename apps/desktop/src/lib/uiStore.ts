@@ -31,6 +31,7 @@ interface UiState {
   setView: (view: string) => void;
   sidebarCollapsed: boolean;
   toggleSidebar: () => void;
+  setSidebarCollapsed: (collapsed: boolean) => void;
   /**
    * A subject handed to Live Tail by another view — e.g. "watch this push
    * consumer's deliver subject". Live Tail pre-fills its input from this and
@@ -78,6 +79,7 @@ export const useUiStore = create<UiState>((set) => ({
   setView: (view) => set({ view }),
   sidebarCollapsed: stored(SIDEBAR_KEY) === "true",
   toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
+  setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
   tailSubject: null,
   tailQueueGroup: null,
   openLiveTail: (subject, queueGroup) => set({ view: "livetail", tailSubject: subject, tailQueueGroup: queueGroup ?? null }),

@@ -218,7 +218,7 @@ describe("explainFetch", () => {
   });
 
   it("says when everything is delivered but unacked, or fully caught up", () => {
-    expect(explainFetch(consumer({ numPending: 0, numAckPending: 3 }), 10, 0)?.title).toMatch(/3 message\(s\) delivered and waiting/);
+    expect(explainFetch(consumer({ numPending: 0, numAckPending: 3 }), 10, 0)?.title).toMatch(/3 messages delivered and waiting/);
     expect(explainFetch(consumer({ numPending: 0, numAckPending: 0 }), 10, 0)?.title).toBe("Caught up");
   });
 

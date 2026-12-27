@@ -21,7 +21,6 @@ export class ErrorBoundary extends Component<{ what: string; children: ReactNode
     if (error === null) return this.props.children;
     return (
       <EmptyState
-        icon="alert"
         title={`${this.props.what} ran into a problem`}
         action={
           <div className="flex gap-2">

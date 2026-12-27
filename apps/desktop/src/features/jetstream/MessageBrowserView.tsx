@@ -9,7 +9,7 @@ import { useJsTarget } from "../../lib/uiStore";
 import { useAccess } from "../../lib/access";
 import { RequireConnection } from "../../components/RequireConnection";
 import { SplitPane } from "../../components/SplitPane";
-import { Badge, Button, EmptyState, Panel, SectionLabel, cx } from "../../components/ui";
+import { Badge, Button, EmptyState, Panel, cx } from "../../components/ui";
 import { Select } from "../../components/Select";
 import { ErrorNote } from "../../components/ErrorNote";
 import { useConfirm } from "../../components/ConfirmDialog";
@@ -115,29 +115,30 @@ function Browser({ connId }: { connId: string }): JSX.Element {
 
   return (
     <div className="grid h-full grid-rows-[auto_1fr] gap-4 overflow-hidden p-4">
-      <div className="flex items-center justify-between gap-3">
-        <SectionLabel>
-          Messages{stream ? ` — ${stream}` : ""}
-          {stream && lastSeq > 0 ? ` (seq ${firstSeq}–${lastSeq})` : ""}
-        </SectionLabel>
+      <div className="flex flex-wrap items-center gap-2">
+        <Select
+          className="max-w-[14em]"
+          recentKind="stream"
+          value={stream ?? ""}
+          onChange={(v) => {
+            streamChoice.pick(v);
+            resetTo(1);
+          }}
+          options={streamNames.map((n) => ({ value: n, label: n }))}
+          disabled={streamNames.length === 0}
+          placeholder="No streams"
+        />
+        {stream && lastSeq > 0 && (
+          <span className="text-xs text-muted">
+            Stored: #{firstSeq} to #{lastSeq}
+          </span>
+        )}
         {streamChoice.gone !== null && (
           <span role="status" className="text-xs text-warning">
             Stream “{streamChoice.gone}” no longer exists.
           </span>
         )}
-        <div className="flex items-center gap-2">
-          <Select
-            className="max-w-[220px]"
-            recentKind="stream"
-            value={stream ?? ""}
-            onChange={(v) => {
-              streamChoice.pick(v);
-              resetTo(1);
-            }}
-            options={streamNames.map((n) => ({ value: n, label: n }))}
-            disabled={streamNames.length === 0}
-            placeholder="No streams"
-          />
+        <div className="ml-auto flex items-center gap-2">
           <Button
             size="sm"
             variant="outline"
@@ -173,7 +174,7 @@ function Browser({ connId }: { connId: string }): JSX.Element {
       {streams.isError && <ErrorNote error={streams.error} />}
 
       {stream === null && !streams.isLoading ? (
-        <EmptyState icon="database" title="No streams">
+        <EmptyState title="No streams">
           This account has no JetStream streams to browse.
         </EmptyState>
       ) : (
@@ -191,7 +192,7 @@ function Browser({ connId }: { connId: string }): JSX.Element {
                 </Button>
                 <JumpToSeq disabled={stream === null} onJump={resetTo} />
               </div>
-              <span className="text-[11px] tabular-nums text-muted">
+              <span className="text-2xs tabular-nums text-muted">
                 {messages.length > 0
                   ? `seq ${messages[0]?.seq}–${lastOnPage}`
                   : page.isLoading
@@ -225,7 +226,7 @@ function Browser({ connId }: { connId: string }): JSX.Element {
                         m.seq === selected ? "bg-accent/10" : "hover:bg-surface-2",
                       )}
                     >
-                      <span className="w-16 shrink-0 tabular-nums text-muted">#{m.seq}</span>
+                      <span className="w-[5.5em] shrink-0 tabular-nums text-muted">#{m.seq}</span>
                       <span className="min-w-0 flex-1 truncate font-mono text-content">
                         {m.subject}
                       </span>
@@ -351,7 +352,7 @@ function MessageDetail({
               description: `On stream "${stream}". This cannot be undone.`,
               consequences: [
                 `The message on subject "${msg.subject}" will be permanently removed from the stream.`,
-                "It cannot be recovered — not even by pull/fetch consumers that haven't read it yet.",
+                "It can't be recovered, not even by pull consumers that haven't read it yet.",
               ],
               confirmLabel: "Delete message",
               confirmIcon: "trash",
@@ -364,7 +365,7 @@ function MessageDetail({
         </Button>
       </div>
 
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-2xs text-muted">
         <span className="tabular-nums">{fmtBytes(msg.size)}</span>
         <span>{times.dateTime(msg.timeRfc3339)}</span>
       </div>
