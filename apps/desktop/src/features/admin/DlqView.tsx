@@ -53,7 +53,8 @@ export function DlqView(): JSX.Element {
 function Dlq({ connId }: { connId: string }): JSX.Element {
   const times = useTimeFormat();
   const [rows, setRows] = useState<DlqRow[]>([]);
-  const [listening, setListening] = useState(false);
+  // It starts by itself, so it is never drawn as switched off first.
+  const [listening, setListening] = useState(true);
   const { writeBlocked } = useAccess(connId);
   const [error, setError] = useState<string | null>(null);
   // Per-row action state, keyed by row id: which action is in-flight, an inline
@@ -196,6 +197,8 @@ function Dlq({ connId }: { connId: string }): JSX.Element {
         setError(e instanceof Error ? e.message : String(e));
       }
     }
+    // Nothing got through, so nothing is being listened to.
+    if (run === runRef.current && subsRef.current.length === 0) setListening(false);
   };
 
   // Auto-start on mount; tear every subscription down on unmount.

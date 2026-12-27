@@ -199,6 +199,13 @@ describe("MetricsView", () => {
     expect(await screen.findByText(/does not report client-only counters/)).toBeInTheDocument();
   });
 
+  it("does not count zero clients before the client list has been read", async () => {
+    api.connz.mockReturnValue(new Promise(() => {}));
+    renderView(<MetricsView />);
+    expect(await screen.findByText("Reading clients…")).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/Clients \(0\)|No client connections/);
+  });
+
   it("explains what a metric means in its tooltip", async () => {
     serveVarz(varz());
     renderView(<MetricsView />);

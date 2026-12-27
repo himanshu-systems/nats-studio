@@ -53,9 +53,11 @@ All notable changes to this project are documented here. Format follows
   twice.
 - Closing the version dialog during a download no longer loses track of it.
   Opening it again offered to check once more and could start a second download.
-- Lists no longer say there are no streams, buckets, keys, objects, messages or
-  clients while they are still being read, or after reading them failed. They
-  say they are loading, or show the error.
+- Lists no longer say there is nothing there (no streams, consumers, buckets,
+  keys, objects, messages or clients, or nothing matching the filter) while they
+  are still being read, or after reading them failed. They say they are loading,
+  or show the error.
+- Dead Letters no longer says it is listening when it could not subscribe.
 
 ## [0.6.0] - 2026-12-25
 

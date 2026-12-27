@@ -288,7 +288,7 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
         {streamUp && <ProgressBar p={streamUp.p} label={`Uploading ${streamUp.name}`} />}
         {streamUpErr && <p className="text-xs text-danger">{streamUpErr}</p>}
 
-        {bucket === null && !buckets.isLoading && !buckets.isError ? (
+        {buckets.data && bucket === null ? (
           <EmptyState flush title="No Object-Store buckets">
             Create one with the form on the right.
           </EmptyState>
