@@ -31,6 +31,10 @@ updates:
       # Node's types follow the Node version the workflows run (22).
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # Tailwind 4 needs Safari 16.4 or newer, and the app still says it runs on
+      # macOS 10.13 and later. Moving also means rewriting the styling setup.
+      - dependency-name: "tailwindcss"
+        update-types: ["version-update:semver-major"]
     groups:
       # react and react-dom must be the same version, and their types follow:
       # one of them alone still builds, and the app then opens to a blank window.
