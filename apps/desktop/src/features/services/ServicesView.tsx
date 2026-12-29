@@ -122,7 +122,7 @@ function decodeJson<T>(payloadBase64: string): T | null {
 
 /** Format a nanosecond duration to the most sensible unit. */
 function fmtNs(ns: number): string {
-  if (!isFinite(ns) || ns <= 0) return "0";
+  if (!Number.isFinite(ns) || ns <= 0) return "0";
   if (ns >= 1e9) return `${(ns / 1e9).toFixed(2)} s`;
   if (ns >= 1e6) return `${(ns / 1e6).toFixed(2)} ms`;
   if (ns >= 1e3) return `${(ns / 1e3).toFixed(1)} µs`;

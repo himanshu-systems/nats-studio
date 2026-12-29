@@ -120,6 +120,18 @@ describe("Streams view", () => {
     expect(screen.getByText(/nats stream add --config ORDERS\.json/)).toBeInTheDocument();
   });
 
+  it("keeps the purge dialog open on a click in its padding, and closes it on the dimmed area", async () => {
+    const user = userEvent.setup();
+    renderView(<StreamsView />);
+    await user.click(await screen.findByRole("button", { name: "Purge" }));
+    const warning = screen.getByText(/Purged messages are gone for good/);
+    const panel = warning.parentElement!.parentElement!;
+    await user.click(panel);
+    expect(warning).toBeInTheDocument();
+    await user.click(panel.parentElement!);
+    expect(screen.queryByText(/Purged messages are gone for good/)).not.toBeInTheDocument();
+  });
+
   it("links to the stream's messages and consumers", async () => {
     const user = userEvent.setup();
     renderView(<StreamsView />);
