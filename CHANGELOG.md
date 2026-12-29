@@ -9,8 +9,9 @@ All notable changes to this project are documented here. Format follows
 ### Added
 
 - **Environment labels.** Mark a connection Development, Staging or Production.
-  Production is shown on every page, and deleting or purging anything there
-  asks you to type its name first.
+  Production is shown on every page. Deleting, purging, terminating, editing
+  a stream, replacing a stored object, or acknowledging on a work-queue or
+  interest stream asks you to type the name first.
 
 ### Fixed
 

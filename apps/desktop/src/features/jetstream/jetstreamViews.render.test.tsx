@@ -147,6 +147,23 @@ describe("Streams view", () => {
     expect(dialogPurge()).toBeEnabled();
   });
 
+  it("saves an edit to a production stream only after its name is typed", async () => {
+    api.updateStream.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    renderView(
+      <ProductionContext.Provider value>
+        <StreamsView />
+      </ProductionContext.Provider>,
+    );
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.type(screen.getByLabelText(/^Max messages/), "5");
+    await user.click(screen.getByRole("button", { name: "Save 1 change" }));
+    expect(api.updateStream).not.toHaveBeenCalled();
+    await user.type(screen.getByRole("textbox", { name: "Type AUDIT to continue" }), "AUDIT");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(api.updateStream).toHaveBeenCalledTimes(1));
+  });
+
   it("links to the stream's messages and consumers", async () => {
     const user = userEvent.setup();
     renderView(<StreamsView />);
@@ -320,6 +337,29 @@ describe("Consumer Lab", () => {
     await user.click(await screen.findByRole("button", { name: "Fetch" }));
     expect(await screen.findByText(/Delivery paused: 5 of 5 allowed messages are waiting for an ack/)).toBeInTheDocument();
     expect(screen.getByText(/15 more are queued/)).toBeInTheDocument();
+  });
+
+  it("asks for the name before acking on a production work queue", async () => {
+    const user = userEvent.setup();
+    const audit = stream("AUDIT");
+    api.listStreams.mockResolvedValue({ streams: [{ ...audit, config: { ...audit.config, retention: StreamRetention.WorkQueue } }] });
+    api.listConsumers.mockResolvedValue({ consumers: [consumer("puller", "AUDIT", { numPending: 1 })] });
+    api.fetchMessages.mockResolvedValue({
+      messages: [{ streamSeq: 1, numDelivered: 1, subject: "audit.x", payloadBase64: btoa("hi"), size: 2, ackSubject: "$JS.ACK.1", headers: [] }],
+    });
+    const publish = vi.spyOn((await import("@bindings")).ipc.pubsub, "publish").mockResolvedValue(undefined as never);
+    publish.mockClear();
+    renderView(
+      <ProductionContext.Provider value>
+        <ConsumerLabView />
+      </ProductionContext.Provider>,
+    );
+    await user.click(await screen.findByRole("button", { name: "Fetch" }));
+    await user.click(await screen.findByRole("button", { name: "Ack all (1)" }));
+    expect(publish).not.toHaveBeenCalled();
+    await user.type(screen.getByRole("textbox", { name: "Type AUDIT to continue" }), "AUDIT");
+    await user.click(screen.getByRole("button", { name: "Acknowledge" }));
+    await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
   });
 
   it("acks every fetched message at once", async () => {

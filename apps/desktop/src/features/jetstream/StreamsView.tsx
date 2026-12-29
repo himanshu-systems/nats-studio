@@ -483,6 +483,22 @@ function StreamForm(props: {
   const [maxMsgSize, setMaxMsgSize] = useState(sizeInput(init?.maxMessageSize));
   const [dupWindow, setDupWindow] = useState(durationInput(init?.duplicateWindowMs));
 
+  const confirm = useConfirm();
+  const production = useProduction();
+  // Lower limits delete stored messages as soon as they are saved.
+  const submit = async (config: StreamConfigDto): Promise<void> => {
+    if (isEdit && production) {
+      const ok = await confirm({
+        title: `Save changes to "${config.name}"?`,
+        description: "Lower limits delete the oldest messages at once.",
+        typeName: config.name,
+        confirmLabel: "Save changes",
+      });
+      if (!ok) return;
+    }
+    save.mutate(config);
+  };
+
   const save = useMutation({
     mutationFn: (config: StreamConfigDto) =>
       isEdit
@@ -546,7 +562,7 @@ function StreamForm(props: {
       className="space-y-4"
       onSubmit={(e) => {
         e.preventDefault();
-        if (valid) save.mutate(config);
+        if (valid) void submit(config);
       }}
     >
       <Field label="Name" error={nameError} hint={isEdit ? LOCKED_HINT : "Unique per account, e.g. ORDERS."}>
