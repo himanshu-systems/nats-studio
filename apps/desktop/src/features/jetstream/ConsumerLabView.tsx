@@ -442,7 +442,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
             onSelect={setSelected}
             onAct={(m, action) => {
               if (action === "nak" && outOfTries(m)) return;
-              if (!writeBlocked && !acted[m.streamSeq] && m.ackSubject && !ackingAll && actingSeq === null) act(m, action);
+              if (!writeBlocked && !acted[m.streamSeq] && m.ackSubject && !ackingAll && actingSeq === null) void act(m, action);
             }}
           />
           {stream && messages[selected] && (
