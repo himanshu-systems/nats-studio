@@ -22,13 +22,14 @@ vi.mock("../../components/RequireConnection", () => ({
 }));
 
 import { DlqView } from "./DlqView";
+import { ConfirmProvider } from "../../components/ConfirmDialog";
 
 const handlers: ((e: SubStreamEvent) => void)[] = [];
 const answer = (body: object) => ({ payloadBase64: btoa(JSON.stringify(body)), preview: "" });
 
 /** Show the view with one terminated message and press Redeliver on it. */
 async function redeliver(): Promise<void> {
-  render(<DlqView />);
+  render(<DlqView />, { wrapper: ConfirmProvider });
   await waitFor(() => expect(handlers).toHaveLength(2));
   const advisory = { stream: "JOBS", consumer: "picky", stream_seq: 1, deliveries: 1 };
   act(() =>
@@ -93,6 +94,7 @@ describe("Dead Letters", () => {
       <StrictMode>
         <DlqView />
       </StrictMode>,
+      { wrapper: ConfirmProvider },
     );
     await waitFor(() =>
       expect([...open.values()].map((sub) => sub.subject).sort()).toEqual([
@@ -117,7 +119,7 @@ describe("Dead Letters", () => {
 describe("starting to listen", () => {
   it("does not claim to be listening when nothing could be subscribed", async () => {
     api.subscribe.mockRejectedValue(new Error("permission denied"));
-    render(<DlqView />);
+    render(<DlqView />, { wrapper: ConfirmProvider });
     expect(await screen.findByText(/permission denied/)).toBeInTheDocument();
     expect(await screen.findByText(/, not listening/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Start" })).toBeInTheDocument();

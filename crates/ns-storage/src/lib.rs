@@ -66,6 +66,7 @@ mod tests {
                 inbox_prefix: None,
             },
             authority: None,
+            environment: None,
         }
     }
 

@@ -13,6 +13,8 @@ import { Subject } from "../../components/Subject";
 import { plural } from "../../lib/words";
 import { Icon } from "../../components/Icon";
 import { Select } from "../../components/Select";
+import { TypeToConfirm } from "../../components/TypeToConfirm";
+import { useProduction } from "../../lib/production";
 import { useConfirm } from "../../components/ConfirmDialog";
 import { errorMessage } from "../messaging/message";
 import { durationInput, fmtAge, fmtBytes, fmtCount, fmtDuration, parseCount, parseDuration, parseSize, sizeInput } from "./jsFormat";
@@ -124,6 +126,7 @@ function Streams({ connId }: { connId: string }): JSX.Element {
   const askDelete = (s: StreamInfoDto): void => {
     void confirm({
       title: `Delete stream "${s.config.name}"?`,
+      typeName: s.config.name,
       description: "This cannot be undone.",
       consequences: [
         `${plural(s.state.messages ?? 0, "stored message")} will be permanently deleted.`,
@@ -690,6 +693,8 @@ function PurgeModal({
   const [subject, setSubject] = useState("");
   const [keep, setKeep] = useState("");
   const [seq, setSeq] = useState("");
+  const [typed, setTyped] = useState("");
+  const production = useProduction();
 
   const purge = useMutation({
     mutationFn: () =>
@@ -778,6 +783,8 @@ function PurgeModal({
             />
           )}
 
+          {production && <TypeToConfirm name={name} value={typed} onChange={setTyped} />}
+
           {purge.isError && <p className="text-xs text-danger">{errorMessage(purge.error)}</p>}
 
           <div className="flex justify-end gap-2 pt-1">
@@ -789,7 +796,7 @@ function PurgeModal({
               size="sm"
               icon="trash"
               onClick={() => purge.mutate()}
-              disabled={purge.isPending}
+              disabled={(production && typed !== name) || purge.isPending}
             >
               {purge.isPending ? "Purging…" : "Purge"}
             </Button>

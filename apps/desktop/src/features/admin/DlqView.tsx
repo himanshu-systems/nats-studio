@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type JSX } from "react";
 import { ipc, PayloadEncoding, type SubStreamEvent } from "@bindings";
 import { useAccess } from "../../lib/access";
+import { useProduction } from "../../lib/production";
+import { useConfirm } from "../../components/ConfirmDialog";
 import { RequireConnection } from "../../components/RequireConnection";
 import { Badge, Button, EmptyState, cx } from "../../components/ui";
 import { plural } from "../../lib/words";
@@ -56,6 +58,8 @@ function Dlq({ connId }: { connId: string }): JSX.Element {
   // It starts by itself, so it is never drawn as switched off first.
   const [listening, setListening] = useState(true);
   const { writeBlocked } = useAccess(connId);
+  const confirm = useConfirm();
+  const production = useProduction();
   const [error, setError] = useState<string | null>(null);
   // Per-row action state, keyed by row id: which action is in-flight, an inline
   // result notice, and which row is awaiting a purge confirm.
@@ -125,6 +129,16 @@ function Dlq({ connId }: { connId: string }): JSX.Element {
 
   // Delete this dead letter from the stream, then drop its row.
   const purge = async (row: DlqRow): Promise<void> => {
+    if (production) {
+      const ok = await confirm({
+        title: `Delete message #${row.streamSeq}?`,
+        typeName: row.stream,
+        description: `On stream "${row.stream}". This cannot be undone.`,
+        confirmLabel: "Delete message",
+        confirmIcon: "trash",
+      });
+      if (!ok) return;
+    }
     setPending((p) => ({ ...p, [row.id]: "purge" }));
     setNotice(clearFrom(row.id));
     try {

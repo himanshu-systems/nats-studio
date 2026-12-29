@@ -30,6 +30,7 @@ vi.mock("../../components/RequireConnection", () => ({
 }));
 
 import { useUiStore } from "../../lib/uiStore";
+import { ProductionContext } from "../../lib/production";
 import { InFront } from "../../lib/inFront";
 import { ConfirmProvider } from "../../components/ConfirmDialog";
 import { StreamsView } from "./StreamsView";
@@ -130,6 +131,20 @@ describe("Streams view", () => {
     expect(warning).toBeInTheDocument();
     await user.click(panel.parentElement!);
     expect(screen.queryByText(/Purged messages are gone for good/)).not.toBeInTheDocument();
+  });
+
+  it("purges a production stream only after its name is typed", async () => {
+    const user = userEvent.setup();
+    renderView(
+      <ProductionContext.Provider value>
+        <StreamsView />
+      </ProductionContext.Provider>,
+    );
+    await user.click(await screen.findByRole("button", { name: "Purge" }));
+    const dialogPurge = () => screen.getAllByRole("button", { name: /^Purge/ }).at(-1)!;
+    expect(dialogPurge()).toBeDisabled();
+    await user.type(screen.getByRole("textbox", { name: "Type AUDIT to continue" }), "AUDIT");
+    expect(dialogPurge()).toBeEnabled();
   });
 
   it("links to the stream's messages and consumers", async () => {

@@ -1,8 +1,9 @@
 import { AUTHORITY_LABEL } from "../../lib/access";
+import { ENVIRONMENT_LABEL } from "../../lib/environment";
 import { useEffect, useMemo, useRef, useState, type ReactNode, type JSX } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { open } from "@tauri-apps/plugin-dialog";
-import { ConnectionStatus, IdentitySource, NatsStudioError, ipc, type ConnectionAuth, type ConnectionProfile, type ConnectionProfileInput, type ConnectionSummary, type ListProfilesResponse, type SessionIdentityDto, type TlsConfig, UserAuthority } from "@bindings";
+import { ConnectionStatus, IdentitySource, NatsStudioError, ipc, type ConnectionAuth, type ConnectionProfile, type ConnectionProfileInput, type ConnectionSummary, type ListProfilesResponse, type SessionIdentityDto, type TlsConfig, UserAuthority, Environment } from "@bindings";
 import { CONNECTIONS_KEY, PROFILES_KEY } from "../../lib/liveEvents";
 import { SplitPane } from "../../components/SplitPane";
 import { useActiveConnection } from "../../lib/activeConnection";
@@ -819,6 +820,7 @@ export function ProfileForm(props: {
   const [monitorUrl, setMonitorUrl] = useState(init?.monitorUrl ?? "");
   const [inboxPrefix, setInboxPrefix] = useState(init?.options.inboxPrefix ?? "");
   const [authority, setAuthority] = useState(init?.authority ?? UserAuthority.ReadWrite);
+  const [environment, setEnvironment] = useState<Environment | "">(init?.environment ?? "");
   const [authKind, setAuthKind] = useState<AuthKind>(initAuthKind);
   const [username, setUsername] = useState(init?.auth.kind === "userPassword" ? init.auth.data.username : "");
   const [password, setPassword] = useState("");
@@ -894,6 +896,7 @@ export function ProfileForm(props: {
     monitorUrl: monitorUrl.trim() || undefined,
     // Read and write is the default, stored as absent.
     authority: authority === UserAuthority.ReadWrite ? undefined : authority,
+    environment: environment || undefined,
     options: {
       ...(init?.options ?? { reconnectDelayMs: 2000, connectTimeoutMs: 5000, pingIntervalMs: 30000, noEcho: false }),
       inboxPrefix: inboxPrefix.trim() || undefined,
@@ -1043,6 +1046,23 @@ export function ProfileForm(props: {
               autoComplete="off"
             />
           </div>
+        )}
+      </FormSection>
+
+      <FormSection
+        title="Environment"
+        note="What this server is used for. Production is marked on every page, and asks you to type a name before anything is deleted or purged."
+      >
+        <Select
+          value={environment}
+          onChange={(v) => setEnvironment(v as Environment | "")}
+          options={[
+            { value: "", label: "Not set" },
+            ...Object.values(Environment).map((value) => ({ value, label: ENVIRONMENT_LABEL[value] })),
+          ]}
+        />
+        {environment === Environment.Production && authority === UserAuthority.ReadWrite && (
+          <p className="text-xs text-muted">To only look at production, also set Access below to Read-only.</p>
         )}
       </FormSection>
 

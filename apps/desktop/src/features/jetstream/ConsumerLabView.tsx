@@ -426,10 +426,11 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
               if (!writeBlocked && !acted[m.streamSeq] && m.ackSubject && !ackingAll && actingSeq === null) act(m, action);
             }}
           />
-          {messages[selected] && (
+          {stream && messages[selected] && (
             <MessageDetail
               key={`${messages[selected]!.streamSeq}-${selected}`}
               writeBlocked={writeBlocked}
+              stream={stream}
               lastTry={outOfTries(messages[selected]!)}
               workQueue={streams.data?.streams.find((s) => s.config.name === stream)?.config.retention === StreamRetention.WorkQueue}
               msg={messages[selected]!}
@@ -565,11 +566,13 @@ function MessageDetail({
   acting,
   writeBlocked,
   workQueue,
+  stream,
   lastTry,
   error,
   onAct,
 }: {
   workQueue?: boolean;
+  stream: string;
   lastTry?: boolean;
   msg: FetchedMessageDto;
   acted: AckAction | undefined;
@@ -619,6 +622,7 @@ function MessageDetail({
               onClick={() => {
                 void confirm({
                   title: `Terminate message #${msg.streamSeq}?`,
+                  typeName: stream,
                   description: `On subject "${msg.subject}".`,
                   consequences: [
                     // Acks are per consumer: only a work queue loses the message.

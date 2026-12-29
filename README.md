@@ -29,6 +29,7 @@ It’s built with **Rust + Tauri v2** (small, secure, no Electron) and **React +
 
 **Connections and overview**
 - Saved connection profiles with user/password, token, NKey or a `.creds` file, with TLS and mTLS. Secrets stay in the OS keychain.
+- Label a connection **Production**: it is marked on every page, and deleting or purging there needs the name typed.
 - Set a connection to **read-only** or **write-only** to guard against mistakes. Your server's permissions remain the real limit.
 - The overview shows who you are logged in as and what you may publish and subscribe to, with a live test against the server, plus server health and JetStream usage.
 

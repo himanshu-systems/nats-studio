@@ -149,6 +149,7 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
   const askDeleteBucket = (name: string): void => {
     void confirm({
       title: `Delete bucket "${name}"?`,
+      typeName: name,
       description: "The whole bucket, not just one object. This cannot be undone.",
       consequences: [
         objects.data ? `${plural(objectList.length, "object")} will be removed.` : "All its objects will be removed.",
@@ -551,6 +552,7 @@ function ObjectDetail({
             onClick={() => {
               void confirm({
                 title: `Delete object "${object.name}"?`,
+                typeName: object.name,
                 description: `In bucket "${bucket}". This cannot be undone.`,
                 consequences: [
                   `The stored ${formatBytes(object.size)} of data will be permanently deleted.`,

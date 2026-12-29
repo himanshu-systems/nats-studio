@@ -24,9 +24,9 @@ use ns_core::{
 };
 use ns_types::{
     ConnectionAuth, ConnectionProfile, ConnectionProfileInput, ConnectionStatus,
-    ConnectionStatusDto, ConnectionSummary, CredsAuth, EventPayload, JwtAuth, NKeyAuth,
-    PermissionViolationDto, ServerInfoDto, ServerInfoUpdatedDto, SessionIdentityDto, TlsConfig,
-    TokenAuth, UserAuthority, UserPasswordAuth,
+    ConnectionStatusDto, ConnectionSummary, CredsAuth, Environment, EventPayload, JwtAuth,
+    NKeyAuth, PermissionViolationDto, ServerInfoDto, ServerInfoUpdatedDto, SessionIdentityDto,
+    TlsConfig, TokenAuth, UserAuthority, UserPasswordAuth,
 };
 use tokio::sync::{broadcast, RwLock};
 
@@ -48,6 +48,7 @@ struct ConnectionHandle {
     last_error: Option<String>,
     rtt_ms: Option<u64>,
     authority: UserAuthority,
+    environment: Option<Environment>,
 }
 
 impl ConnectionHandle {
@@ -61,6 +62,7 @@ impl ConnectionHandle {
             rtt_ms: self.rtt_ms,
             last_error: self.last_error.clone(),
             authority: self.authority,
+            environment: self.environment,
         }
     }
 }
@@ -155,6 +157,7 @@ impl ConnectionService {
             monitor_url: input.monitor_url,
             options: input.options,
             authority: input.authority,
+            environment: input.environment,
         };
         self.repo.upsert(&profile).await?;
         Ok(profile)
@@ -177,6 +180,7 @@ impl ConnectionService {
         for handle in self.connections.write().await.values_mut() {
             if handle.profile_id == updated.id {
                 handle.authority = authority;
+                handle.environment = updated.environment;
             }
         }
         Ok(updated)
@@ -234,6 +238,7 @@ impl ConnectionService {
                 last_error: None,
                 rtt_ms: None,
                 authority: profile.authority.unwrap_or_default(),
+                environment: profile.environment,
             },
         );
         self.emit_status(&conn_id, ConnectionStatus::Connecting, None, None);
@@ -930,6 +935,7 @@ mod tests {
                 inbox_prefix: None,
             },
             authority: None,
+            environment: None,
         }
     }
 
@@ -988,6 +994,7 @@ mod tests {
         // Editing the profile changes the open connection too.
         let write_only = ConnectionProfile {
             authority: Some(UserAuthority::Write),
+            environment: None,
             ..profile.clone()
         };
         svc.update_profile(write_only).await.unwrap();
@@ -997,6 +1004,7 @@ mod tests {
         // Back to no limit.
         let unlimited = ConnectionProfile {
             authority: None,
+            environment: None,
             ..profile
         };
         svc.update_profile(unlimited).await.unwrap();
