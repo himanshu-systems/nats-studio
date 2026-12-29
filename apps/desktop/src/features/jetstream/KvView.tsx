@@ -94,6 +94,7 @@ function Kv({ connId }: { connId: string }): JSX.Element {
   const askDeleteBucket = (name: string): void => {
     void confirm({
       title: `Delete bucket "${name}"?`,
+      typeName: name,
       description: "The whole bucket, not just one key. This cannot be undone.",
       consequences: [
         keys.data ? `${plural(keyList.length, "key")} and all their history are removed.` : "All its keys and their history are removed.",
@@ -460,6 +461,7 @@ function KeyDetail({
           onClick={() => {
             void confirm({
               title: `Delete key "${keyName}"?`,
+              typeName: keyName,
               description: `In bucket "${bucket}".`,
               consequences: [
                 "Writes a delete marker: reads for this key return not-found from then on.",

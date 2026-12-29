@@ -176,6 +176,16 @@ export enum UserAuthority {
 	ReadWrite = "READ_WRITE",
 }
 
+/**
+ * What the server behind a connection is used for. The UI warns on, and asks
+ * more before deleting from, a production one.
+ */
+export enum Environment {
+	Development = "DEVELOPMENT",
+	Staging = "STAGING",
+	Production = "PRODUCTION",
+}
+
 /** A stored connection profile (has an `id`). */
 export interface ConnectionProfile {
 	id: string;
@@ -191,6 +201,8 @@ export interface ConnectionProfile {
 	options: ConnectionOptions;
 	/** Absent means [`UserAuthority::ReadWrite`]. */
 	authority?: UserAuthority;
+	/** Absent means the connection is not labelled. */
+	environment?: Environment;
 }
 
 /** A profile being created (no `id` yet). */
@@ -203,6 +215,8 @@ export interface ConnectionProfileInput {
 	options: ConnectionOptions;
 	/** Absent means [`UserAuthority::ReadWrite`]. */
 	authority?: UserAuthority;
+	/** Absent means the connection is not labelled. */
+	environment?: Environment;
 }
 
 export interface ConnectionRef {
@@ -252,6 +266,8 @@ export interface ConnectionSummary {
 	lastError?: string;
 	/** The access level this connection is held to, from its profile. */
 	authority: UserAuthority;
+	/** The label from its profile, if it has one. */
+	environment?: Environment;
 }
 
 /** The server's `/connz` connection listing. */

@@ -350,6 +350,7 @@ function MessageDetail({
           onClick={() => {
             void confirm({
               title: `Delete message #${msg.seq}?`,
+              typeName: stream,
               description: `On stream "${stream}". This cannot be undone.`,
               consequences: [
                 `The message on subject "${msg.subject}" will be permanently removed from the stream.`,

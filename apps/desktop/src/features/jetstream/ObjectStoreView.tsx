@@ -15,6 +15,7 @@ import { SplitPane } from "../../components/SplitPane";
 import { Badge, Button, EmptyState, Panel, SectionLabel, cx } from "../../components/ui";
 import { plural } from "../../lib/words";
 import { Select } from "../../components/Select";
+import { useProduction } from "../../lib/production";
 import { useConfirm } from "../../components/ConfirmDialog";
 import { errorMessage } from "../messaging/message";
 import { bucketNameError, parseTtlSeconds, TTL_ERROR } from "./bucketFields";
@@ -149,6 +150,7 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
   const askDeleteBucket = (name: string): void => {
     void confirm({
       title: `Delete bucket "${name}"?`,
+      typeName: name,
       description: "The whole bucket, not just one object. This cannot be undone.",
       consequences: [
         objects.data ? `${plural(objectList.length, "object")} will be removed.` : "All its objects will be removed.",
@@ -176,6 +178,17 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
     onSuccess: () => qc.invalidateQueries({ queryKey: objectsKey(connId, bucket ?? "") }),
   });
 
+  const production = useProduction();
+  const mayReplace = async (name: string): Promise<boolean> => {
+    if (!production || !objectList.some((o) => o.name === name)) return true;
+    return confirm({
+      title: `Replace object "${name}"?`,
+      description: "The stored file is overwritten. This cannot be undone.",
+      typeName: name,
+      confirmLabel: "Replace object",
+    });
+  };
+
   // Streaming upload: pick a real file path, stream it in Rust (no base64), show
   // a live progress bar. Sits alongside the small-file `upload` mutation above.
   const [streamUp, setStreamUp] = useState<{ name: string; p: ObjectProgress | null } | null>(
@@ -188,6 +201,7 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
     const picked = await open({ multiple: false, title: "Pick a file to upload" });
     if (typeof picked !== "string") return;
     const name = basename(picked);
+    if (!(await mayReplace(name))) return;
     setStreamUpErr(null);
     setStreamUp({ name, p: null });
     try {
@@ -228,7 +242,7 @@ function ObjectStore({ connId }: { connId: string }): JSX.Element {
               className="hidden"
               onChange={(e) => {
                 const file = e.target.files?.[0];
-                if (file) upload.mutate(file);
+                if (file) void mayReplace(file.name).then((ok) => ok && upload.mutate(file));
                 e.target.value = "";
               }}
             />
@@ -551,6 +565,7 @@ function ObjectDetail({
             onClick={() => {
               void confirm({
                 title: `Delete object "${object.name}"?`,
+                typeName: object.name,
                 description: `In bucket "${bucket}". This cannot be undone.`,
                 consequences: [
                   `The stored ${formatBytes(object.size)} of data will be permanently deleted.`,

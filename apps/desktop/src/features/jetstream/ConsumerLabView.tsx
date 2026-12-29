@@ -13,6 +13,8 @@ import { Subject } from "../../components/Subject";
 import { NumberInput } from "../../components/NumberInput";
 import { Select } from "../../components/Select";
 import { ErrorNote } from "../../components/ErrorNote";
+import { plural } from "../../lib/words";
+import { useProduction } from "../../lib/production";
 import { useConfirm } from "../../components/ConfirmDialog";
 import { PayloadView, PUBLISH_CONFIRM_MS } from "../messaging/message";
 import { explainFetch, fetchNote, fetchTakesMessages } from "./jsModel";
@@ -180,8 +182,24 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
       }),
   });
 
-  const act = (msg: FetchedMessageDto, action: AckAction): void => {
+  // Where the stream keeps messages only until they are acknowledged, an ack deletes.
+  const confirm = useConfirm();
+  const production = useProduction();
+  const retention = streams.data?.streams.find((s) => s.config.name === stream)?.config.retention;
+  const mayAck = async (count: number): Promise<boolean> => {
+    if (!production || !stream || retention === StreamRetention.Limits) return true;
+    return confirm({
+      title: `Acknowledge ${plural(count, "message")}?`,
+      description: "On this stream an acknowledged message can be deleted for good.",
+      typeName: stream,
+      confirmLabel: "Acknowledge",
+      confirmIcon: "check",
+    });
+  };
+
+  const act = async (msg: FetchedMessageDto, action: AckAction): Promise<void> => {
     if (!msg.ackSubject) return;
+    if (action === "ack" && !(await mayAck(1))) return;
     setActingSeq(msg.streamSeq);
     setActErrors((e) => {
       if (!(msg.streamSeq in e)) return e;
@@ -223,6 +241,7 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
   const unacted = messages.filter((m) => m.ackSubject && acted[m.streamSeq] === undefined);
   const [ackingAll, setAckingAll] = useState(false);
   const ackAll = async (): Promise<void> => {
+    if (!(await mayAck(unacted.length))) return;
     setAckingAll(true);
     try {
       for (const m of unacted) {
@@ -423,20 +442,21 @@ function ConsumerLab({ connId }: { connId: string }): JSX.Element {
             onSelect={setSelected}
             onAct={(m, action) => {
               if (action === "nak" && outOfTries(m)) return;
-              if (!writeBlocked && !acted[m.streamSeq] && m.ackSubject && !ackingAll && actingSeq === null) act(m, action);
+              if (!writeBlocked && !acted[m.streamSeq] && m.ackSubject && !ackingAll && actingSeq === null) void act(m, action);
             }}
           />
-          {messages[selected] && (
+          {stream && messages[selected] && (
             <MessageDetail
               key={`${messages[selected]!.streamSeq}-${selected}`}
               writeBlocked={writeBlocked}
+              stream={stream}
               lastTry={outOfTries(messages[selected]!)}
               workQueue={streams.data?.streams.find((s) => s.config.name === stream)?.config.retention === StreamRetention.WorkQueue}
               msg={messages[selected]!}
               acted={acted[messages[selected]!.streamSeq]}
               acting={actingSeq === messages[selected]!.streamSeq || ackingAll}
               error={actErrors[messages[selected]!.streamSeq]}
-              onAct={act}
+              onAct={(m, a) => void act(m, a)}
             />
           )}
         </div>
@@ -565,11 +585,13 @@ function MessageDetail({
   acting,
   writeBlocked,
   workQueue,
+  stream,
   lastTry,
   error,
   onAct,
 }: {
   workQueue?: boolean;
+  stream: string;
   lastTry?: boolean;
   msg: FetchedMessageDto;
   acted: AckAction | undefined;
@@ -619,6 +641,7 @@ function MessageDetail({
               onClick={() => {
                 void confirm({
                   title: `Terminate message #${msg.streamSeq}?`,
+                  typeName: stream,
                   description: `On subject "${msg.subject}".`,
                   consequences: [
                     // Acks are per consumer: only a work queue loses the message.

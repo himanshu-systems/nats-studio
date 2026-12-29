@@ -6,6 +6,17 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Environment labels.** Mark a connection Development, Staging or Production.
+  Production is shown on every page. Deleting, purging, terminating, editing
+  a stream, replacing a stored object, or acknowledging on a work-queue or
+  interest stream asks you to type the name first.
+
+### Fixed
+
+- The purge dialog no longer closes when its own padding is clicked.
+
 ## [0.6.1] - 2026-12-27
 
 - A quieter look for the app and the website, set in IBM Plex.

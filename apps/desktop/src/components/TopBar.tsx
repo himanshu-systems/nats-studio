@@ -1,6 +1,7 @@
 import { useCallback, useState, type JSX } from "react";
 import { ConnectionStatus, UserAuthority } from "@bindings";
 import { AUTHORITY_LABEL } from "../lib/access";
+import { ENVIRONMENT_LABEL, ENVIRONMENT_TONE } from "../lib/environment";
 import { useUiStore } from "../lib/uiStore";
 import { useActiveConnection } from "../lib/activeConnection";
 import { useTheme } from "../lib/theme";
@@ -121,6 +122,7 @@ function ConnectionSwitcher(): JSX.Element {
           <>
             <StatusDot status={active.status} />
             <span className="max-w-[11em] truncate font-medium text-content">{active.name}</span>
+            {active.environment && <Badge tone={ENVIRONMENT_TONE[active.environment]}>{ENVIRONMENT_LABEL[active.environment]}</Badge>}
             {active.authority !== UserAuthority.ReadWrite && <Badge tone="warning">{AUTHORITY_LABEL[active.authority]}</Badge>}
           </>
         ) : (

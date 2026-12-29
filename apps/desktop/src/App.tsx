@@ -1,3 +1,4 @@
+import { Environment } from "@bindings";
 import { useEffect, useState, type JSX } from "react";
 import { useUiStore } from "@/lib/uiStore";
 import { ConnectionScope, useActiveConnection } from "@/lib/activeConnection";
@@ -94,7 +95,7 @@ export default function App(): JSX.Element {
   useLiveEvents();
   useStartupUpdateCheck();
   const view = useUiStore((s) => s.view);
-  const { activeId, connections } = useActiveConnection();
+  const { active, activeId, connections } = useActiveConnection();
   const activeKey = instanceKey(view, activeId);
   const activeInstance: Instance = { view, connectionId: isScoped(view) ? activeId : null };
 
@@ -111,6 +112,11 @@ export default function App(): JSX.Element {
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar />
+        {active?.environment === Environment.Production && (
+          <p role="status" className="border-b border-danger/40 bg-danger/10 px-4 py-1 text-center text-xs text-content">
+            <strong className="text-danger">Production:</strong> you are working on “{active.name}”.
+          </p>
+        )}
         <main className="relative min-h-0 flex-1 overflow-hidden">
           {Object.entries(mounted).map(([key, instance]) => (
             <div

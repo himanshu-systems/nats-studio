@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type JSX } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ConnectionStatus, ipc, type ConnectionSummary } from "@bindings";
+import { ConnectionStatus, Environment, ipc, type ConnectionSummary } from "@bindings";
 import { CONNECTIONS_KEY } from "./liveEvents";
+import { ProductionContext } from "./production";
 
 interface ActiveConnectionValue {
   /** All live connections (any status). */
@@ -55,7 +56,11 @@ export function ActiveConnectionProvider({ children }: { children: ReactNode }):
     isConnected: active?.status === ConnectionStatus.Connected,
   };
 
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  return (
+    <Ctx.Provider value={value}>
+      <ProductionContext.Provider value={value.active?.environment === Environment.Production}>{children}</ProductionContext.Provider>
+    </Ctx.Provider>
+  );
 }
 
 /**
@@ -72,7 +77,11 @@ export function ConnectionScope({ connectionId, children }: { connectionId: stri
     activeId: connectionId,
     isConnected: active?.status === ConnectionStatus.Connected,
   };
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  return (
+    <Ctx.Provider value={value}>
+      <ProductionContext.Provider value={value.active?.environment === Environment.Production}>{children}</ProductionContext.Provider>
+    </Ctx.Provider>
+  );
 }
 
 export function useActiveConnection(): ActiveConnectionValue {

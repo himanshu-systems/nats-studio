@@ -118,6 +118,7 @@ function Consumers({ connId }: { connId: string }): JSX.Element {
   const askDelete = (stream: string, info: ConsumerInfoDto): void => {
     void confirm({
       title: `Delete consumer "${info.name}"?`,
+      typeName: info.name,
       description: `On stream "${stream}". This cannot be undone.`,
       consequences: [
         (info.numPending ?? 0) > 0

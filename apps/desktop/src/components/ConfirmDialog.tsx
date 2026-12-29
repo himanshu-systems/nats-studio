@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useState, type ReactNode, type JSX } from "react";
 import { createPortal } from "react-dom";
+import { useProduction } from "../lib/production";
 import { useEscape } from "../lib/useEscape";
+import { TypeToConfirm } from "./TypeToConfirm";
 import { Button } from "./ui";
 
 export interface ConfirmOptions {
@@ -19,6 +21,9 @@ export interface ConfirmOptions {
   cancelLabel?: string;
   /** Styles the confirm button as danger (red). Default `true`. */
   danger?: boolean;
+  /** Name of the server resource being destroyed. On a connection labelled
+   *  Production it has to be typed before the action is allowed. */
+  typeName?: string;
 }
 
 interface Pending {
@@ -37,7 +42,10 @@ const Ctx = createContext<((opts: ConfirmOptions) => Promise<boolean>) | null>(n
 export function ConfirmProvider({ children }: { children: ReactNode }): JSX.Element {
   const [pending, setPending] = useState<Pending | null>(null);
 
+  const [typed, setTyped] = useState("");
+
   const confirm = useCallback((opts: ConfirmOptions): Promise<boolean> => {
+    setTyped("");
     return new Promise((resolve) => setPending({ opts, resolve }));
   }, []);
 
@@ -45,6 +53,9 @@ export function ConfirmProvider({ children }: { children: ReactNode }): JSX.Elem
     pending?.resolve(ok);
     setPending(null);
   };
+
+  const required = pending?.opts.typeName;
+  const locked = required !== undefined && typed !== required;
 
   // Cancels the dialog only, not the panel it was opened from.
   useEscape(pending !== null, () => settle(false));
@@ -80,6 +91,18 @@ export function ConfirmProvider({ children }: { children: ReactNode }): JSX.Elem
                 </ul>
               )}
 
+              {required !== undefined && (
+                <form
+                  className="mx-5 mt-3"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!locked) settle(true);
+                  }}
+                >
+                  <TypeToConfirm name={required} value={typed} onChange={setTyped} />
+                </form>
+              )}
+
               <div className="flex justify-end gap-2 px-5 py-4">
                 <Button variant="outline" size="sm" onClick={() => settle(false)}>
                   {pending.opts.cancelLabel ?? "Cancel"}
@@ -89,6 +112,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }): JSX.Elem
                   size="sm"
                   icon={pending.opts.confirmIcon}
                   onClick={() => settle(true)}
+                  disabled={locked}
                 >
                   {pending.opts.confirmLabel}
                 </Button>
@@ -105,6 +129,12 @@ export function ConfirmProvider({ children }: { children: ReactNode }): JSX.Elem
  *  the user confirms, `false` on Cancel / Escape / backdrop click. */
 export function useConfirm(): (opts: ConfirmOptions) => Promise<boolean> {
   const ctx = useContext(Ctx);
+  // Read where the action is, so a page asks by its own connection's label.
+  const production = useProduction();
+  const ask = useCallback(
+    (opts: ConfirmOptions) => ctx!(production ? opts : { ...opts, typeName: undefined }),
+    [ctx, production],
+  );
   if (!ctx) throw new Error("useConfirm must be used within a ConfirmProvider");
-  return ctx;
+  return ask;
 }

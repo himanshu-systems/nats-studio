@@ -106,6 +106,17 @@ pub enum UserAuthority {
     ReadWrite,
 }
 
+/// What the server behind a connection is used for. The UI warns on, and asks
+/// more before deleting from, a production one.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum Environment {
+    Development,
+    Staging,
+    Production,
+}
+
 /// A stored connection profile (has an `id`).
 #[typeshare]
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -123,6 +134,9 @@ pub struct ConnectionProfile {
     /// Absent means [`UserAuthority::ReadWrite`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub authority: Option<UserAuthority>,
+    /// Absent means the connection is not labelled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment: Option<Environment>,
 }
 
 /// A profile being created (no `id` yet).
@@ -139,6 +153,9 @@ pub struct ConnectionProfileInput {
     /// Absent means [`UserAuthority::ReadWrite`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub authority: Option<UserAuthority>,
+    /// Absent means the connection is not labelled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment: Option<Environment>,
 }
 
 /// The lifecycle state of a live connection.
@@ -200,6 +217,9 @@ pub struct ConnectionSummary {
     pub last_error: Option<String>,
     /// The access level this connection is held to, from its profile.
     pub authority: UserAuthority,
+    /// The label from its profile, if it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment: Option<Environment>,
 }
 
 /// Who the server says a connection is, and what its permissions allow
