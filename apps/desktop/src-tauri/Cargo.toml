@@ -25,7 +25,7 @@ tauri-build = { version = "2", features = [] }
 tauri = { workspace = true }
 # generate_context!() expands to serde_json refs once plugin config is present.
 serde_json = { workspace = true }
-tokio = { workspace = true }
+tokio = { workspace = true, features = ["fs"] }
 anyhow = { workspace = true }
 tracing = { workspace = true }
 ns-types = { workspace = true }

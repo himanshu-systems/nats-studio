@@ -706,10 +706,11 @@ function PurgeModal({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-      onClick={onClose}
+      // Only a click on the dimmed area closes it, not one on the dialog's own padding.
+      onClick={(e) => e.target === e.currentTarget && onClose()}
     >
       <Panel className="w-full max-w-sm space-y-3 p-4">
-        <div onClick={(e) => e.stopPropagation()} className="space-y-3">
+        <div className="space-y-3">
           <div className="flex items-center justify-between">
             <SectionLabel>Purge “{name}”</SectionLabel>
             <button

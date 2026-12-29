@@ -41,7 +41,9 @@ pub struct AppState {
 /// Construct every adapter and assemble the service registry.
 pub async fn build_state<R: Runtime>(app: &AppHandle<R>, log_store: LogStore) -> Result<AppState> {
     let data_dir = app.path().app_data_dir().context("resolve app data dir")?;
-    std::fs::create_dir_all(&data_dir).context("create app data dir")?;
+    tokio::fs::create_dir_all(&data_dir)
+        .await
+        .context("create app data dir")?;
 
     let db = Db::open(data_dir.join("studio.db"))
         .await

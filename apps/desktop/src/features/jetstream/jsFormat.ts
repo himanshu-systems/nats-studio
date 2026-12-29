@@ -61,7 +61,7 @@ export function parseDuration(raw: string): number | undefined | null {
   const t = raw.trim().toLowerCase().replace(/\s+/g, "");
   if (t === "") return undefined;
   if (/^\d+(\.\d+)?$/.test(t)) return Math.round(Number(t) * 1000);
-  const re = /(\d+(?:\.\d+)?)(ms|d|h|m|s)/gy;
+  const re = /(\d+(?:\.\d+)?)(ms|d|h|m|s)/y;
   let total = 0;
   let consumed = 0;
   for (let m = re.exec(t); m; m = re.exec(t)) {
