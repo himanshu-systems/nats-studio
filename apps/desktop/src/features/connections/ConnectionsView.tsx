@@ -1097,20 +1097,29 @@ export function ProfileForm(props: {
               onChange={setCaCertPath}
               placeholder="ca.pem"
             />
-            <div className="grid grid-cols-2 gap-3">
-              <PathField
-                label={<TipLabel tip="Client certificate (PEM) for mutual TLS. Requires the matching key.">Client certificate</TipLabel>}
-                value={clientCertPath}
-                onChange={setClientCertPath}
-                placeholder="client-cert.pem"
-              />
-              <PathField
-                label={<TipLabel tip="Private key (PEM) for the client certificate.">Client key</TipLabel>}
-                value={clientKeyPath}
-                onChange={setClientKeyPath}
-                placeholder="client-key.pem"
-              />
-            </div>
+            <details className="group" open={Boolean(init?.tls?.clientCertPath || init?.tls?.clientKeyPath)}>
+              <summary className="flex cursor-pointer list-none items-center gap-1.5 text-xs font-medium text-content [&::-webkit-details-marker]:hidden">
+                <Icon name="chevron-right" size={14} className="text-muted transition-transform group-open:rotate-90" />
+                Mutual TLS (optional)
+                <span className="font-normal text-muted">only if the server asks for a client certificate</span>
+              </summary>
+              <div className="mt-3">
+                <div className="grid grid-cols-2 gap-3">
+                  <PathField
+                    label={<TipLabel tip="Client certificate (PEM) for mutual TLS. Requires the matching key.">Client certificate</TipLabel>}
+                    value={clientCertPath}
+                    onChange={setClientCertPath}
+                    placeholder="client-cert.pem"
+                  />
+                  <PathField
+                    label={<TipLabel tip="Private key (PEM) for the client certificate.">Client key</TipLabel>}
+                    value={clientKeyPath}
+                    onChange={setClientKeyPath}
+                    placeholder="client-key.pem"
+                  />
+                </div>
+              </div>
+            </details>
             <div className="space-y-1">
               <TipLabel tip="Override the hostname used for certificate verification (SNI). Leave blank to use the host from the server address.">
                 SNI (optional)

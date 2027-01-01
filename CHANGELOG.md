@@ -13,6 +13,11 @@ All notable changes to this project are documented here. Format follows
   a stream, replacing a stored object, or acknowledging on a work-queue or
   interest stream asks you to type the name first.
 
+### Changed
+
+- The client certificate and key fields sit under **Mutual TLS (optional)**, so
+  a normal TLS connection only asks for the CA certificate (#114).
+
 ### Fixed
 
 - The purge dialog no longer closes when its own padding is clicked.
