@@ -83,6 +83,18 @@ describe("ProfileForm — credentials auth", () => {
     });
   });
 
+  it("keeps the client certificate fields closed until they are asked for", async () => {
+    const user = userEvent.setup();
+    renderForm();
+    await user.click(screen.getByRole("checkbox", { name: "Enable TLS" }));
+
+    const key = screen.getByPlaceholderText("client-key.pem");
+    expect(key).not.toBeVisible();
+    expect(screen.getByPlaceholderText("ca.pem")).toBeVisible();
+    await user.click(screen.getByText("Mutual TLS (optional)"));
+    expect(key).toBeVisible();
+  });
+
   it("submits an NKey seed", async () => {
     const user = userEvent.setup();
     const { onSubmit } = renderForm();
