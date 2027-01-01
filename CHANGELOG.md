@@ -6,6 +6,14 @@ All notable changes to this project are documented here. Format follows
 
 ## [Unreleased]
 
+## [0.6.2] - 2027-01-01
+
+- Mark a connection as Production, and type a name before anything there is
+  deleted or purged.
+- A simpler TLS form: the client certificate fields are now optional and tucked
+  away.
+- A security update for the D-Bus library used on Linux.
+
 ### Added
 
 - **Environment labels.** Mark a connection Development, Staging or Production.
@@ -21,6 +29,10 @@ All notable changes to this project are documented here. Format follows
 ### Fixed
 
 - The purge dialog no longer closes when its own padding is clicked.
+
+### Security
+
+- Updated `zbus` for RUSTSEC-2026-0740 and RUSTSEC-2026-0752.
 
 ## [0.6.1] - 2026-12-27
 
@@ -625,7 +637,8 @@ First public release.
 - Cross-platform installers (Windows `.msi`/`.exe`, macOS `.dmg`, Linux
   `.AppImage`/`.deb`) built per-OS in CI.
 
-[Unreleased]: https://github.com/himanshu-systems/nats-studio/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/himanshu-systems/nats-studio/compare/v0.6.2...HEAD
+[0.6.2]: https://github.com/himanshu-systems/nats-studio/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/himanshu-systems/nats-studio/compare/v0.5.0...v0.6.1
 [0.6.0]: https://github.com/himanshu-systems/nats-studio/compare/v0.5.0...a28a33a
 [0.5.0]: https://github.com/himanshu-systems/nats-studio/compare/v0.4.0...v0.5.0
