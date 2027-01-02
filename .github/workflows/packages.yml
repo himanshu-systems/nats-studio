@@ -42,6 +42,13 @@ jobs:
       - run: winget validate --manifest deploy/winget
       - run: winget settings --enable LocalManifestFiles
         timeout-minutes: 3
+      # Installing from local files counts as untrusted, so Windows asks "run
+      # this file?" and no one is here to answer. Only on this throwaway machine.
+      - name: Let the test machine run the downloaded installer without asking
+        run: |
+          $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Associations"
+          New-Item -Path $key -Force | Out-Null
+          Set-ItemProperty -Path $key -Name LowRiskFileTypes -Value ".exe"
       # winget can wait for ever on a machine with no one at it: run it apart,
       # give it ten minutes, and show its own log either way.
       - name: winget install
