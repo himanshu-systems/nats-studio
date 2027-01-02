@@ -1,0 +1,71 @@
+name: Packages
+
+# Installs the Homebrew cask and the winget manifests on real machines.
+on:
+  push:
+    paths: [Casks/**, deploy/winget/**, .github/workflows/packages.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  homebrew:
+    name: Homebrew install (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      CASK: himanshu-systems/nats-studio/nats-studio
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Tap this checkout
+        run: |
+          brew tap himanshu-systems/nats-studio "$GITHUB_WORKSPACE"
+          brew trust --cask "$CASK"
+      - run: brew style "$CASK"
+      - run: brew audit --cask "$CASK"
+      - run: brew install --cask "$CASK"
+      - run: test -x "/Applications/NATS Studio.app/Contents/MacOS/"*
+
+  winget:
+    name: winget install (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - run: winget validate --manifest deploy/winget
+      - run: winget settings --enable LocalManifestFiles
+        timeout-minutes: 3
+      # Installing from local files counts as untrusted, so Windows asks "run
+      # this file?" and no one is here to answer. Only on this throwaway machine.
+      - name: Let the test machine run the downloaded installer without asking
+        run: |
+          $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Associations"
+          New-Item -Path $key -Force | Out-Null
+          Set-ItemProperty -Path $key -Name LowRiskFileTypes -Value ".exe"
+      # winget can wait for ever on a machine with no one at it: run it apart,
+      # give it ten minutes, and show its own log either way.
+      - name: winget install
+        timeout-minutes: 15
+        run: |
+          $log = "$env:RUNNER_TEMP\winget.log"
+          $p = Start-Process winget -PassThru -NoNewWindow -RedirectStandardOutput $log -ArgumentList `
+            "install --manifest deploy\winget --silent --accept-package-agreements --accept-source-agreements --disable-interactivity --verbose-logs"
+          $done = $p.WaitForExit(600000)
+          if (-not $done) { Get-Process | Where-Object Name -match "winget|setup|NATS|webview|msiexec" | Format-Table Name, Id, MainWindowTitle }
+          Get-Content $log
+          Get-ChildItem "$env:LOCALAPPDATA\Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState\DiagOutputDir\*.log" -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime | Select-Object -Last 1 | Get-Content -Tail 60
+          if (-not $done) { $p.Kill($true); throw "winget did not finish" }
+          if ($p.ExitCode -ne 0) { throw "winget exited with $($p.ExitCode)" }
+      - name: Installed as the manifest says (so winget can upgrade it)
+        run: |
+          $app = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\NATS Studio"
+          $app | Format-List DisplayName, Publisher, DisplayVersion, InstallLocation
+          if ($app.Publisher -ne "natsstudio" -or $app.DisplayName -ne "NATS Studio") { throw "registry entry differs from the manifest" }
