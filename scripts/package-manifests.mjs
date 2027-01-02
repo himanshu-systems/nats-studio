@@ -70,6 +70,7 @@ end
 );
 
 const manifest = (type, body) => `# yaml-language-server: $schema=https://aka.ms/winget-manifest.${type}.${SCHEMA}.schema.json
+
 PackageIdentifier: ${ID}
 PackageVersion: ${version}
 ${body}ManifestType: ${type}
