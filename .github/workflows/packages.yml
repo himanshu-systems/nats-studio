@@ -17,6 +17,7 @@ jobs:
       matrix:
         os: [macos-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     env:
       CASK: himanshu-systems/nats-studio/nats-studio
     steps:
@@ -35,12 +36,27 @@ jobs:
   winget:
     name: winget install (Windows)
     runs-on: windows-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       - run: winget validate --manifest deploy/winget
-      - run: |
-          winget settings --enable LocalManifestFiles
-          winget install --manifest deploy/winget --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+      - run: winget settings --enable LocalManifestFiles
+        timeout-minutes: 3
+      # winget can wait for ever on a machine with no one at it: run it apart,
+      # give it ten minutes, and show its own log either way.
+      - name: winget install
+        timeout-minutes: 15
+        run: |
+          $log = "$env:RUNNER_TEMP\winget.log"
+          $p = Start-Process winget -PassThru -NoNewWindow -RedirectStandardOutput $log -ArgumentList `
+            "install --manifest deploy\winget --silent --accept-package-agreements --accept-source-agreements --disable-interactivity --verbose-logs"
+          $done = $p.WaitForExit(600000)
+          if (-not $done) { Get-Process | Where-Object Name -match "winget|setup|NATS|webview|msiexec" | Format-Table Name, Id, MainWindowTitle }
+          Get-Content $log
+          Get-ChildItem "$env:LOCALAPPDATA\Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState\DiagOutputDir\*.log" -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime | Select-Object -Last 1 | Get-Content -Tail 60
+          if (-not $done) { $p.Kill($true); throw "winget did not finish" }
+          if ($p.ExitCode -ne 0) { throw "winget exited with $($p.ExitCode)" }
       - name: Installed as the manifest says (so winget can upgrade it)
         run: |
           $app = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\NATS Studio"
