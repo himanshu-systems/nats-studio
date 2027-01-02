@@ -4,7 +4,8 @@ import { writeFileSync } from "node:fs";
 
 const REPO = "himanshu-systems/nats-studio";
 const ID = "HimanshuSystems.NATSStudio";
-const SCHEMA = "1.12.0";
+// Not the newest: an older winget rejects a schema it does not know.
+const SCHEMA = "1.10.0";
 
 const version = process.argv[2];
 if (!/^\d+\.\d+\.\d+$/.test(version ?? "")) throw new Error("usage: package-manifests.mjs <version>, e.g. 0.6.2");

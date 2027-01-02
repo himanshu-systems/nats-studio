@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.12.0.schema.json
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.10.0.schema.json
 
 PackageIdentifier: HimanshuSystems.NATSStudio
 PackageVersion: 0.6.2
@@ -15,4 +15,4 @@ Installers:
   InstallerUrl: https://github.com/himanshu-systems/nats-studio/releases/download/v0.6.2/NATS.Studio_0.6.2_x64-setup.exe
   InstallerSha256: 37B74944217181D89B18F9460DE753493793892FC8502DAEBBBB5F9BC1C70163
 ManifestType: installer
-ManifestVersion: 1.12.0
+ManifestVersion: 1.10.0
