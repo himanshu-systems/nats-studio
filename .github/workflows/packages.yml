@@ -1,0 +1,48 @@
+name: Packages
+
+# Installs the Homebrew cask and the winget manifests on real machines.
+on:
+  push:
+    paths: [Casks/**, deploy/winget/**, .github/workflows/packages.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  homebrew:
+    name: Homebrew install (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    env:
+      CASK: himanshu-systems/nats-studio/nats-studio
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Tap this checkout
+        run: |
+          brew tap himanshu-systems/nats-studio "$GITHUB_WORKSPACE"
+          brew trust --cask "$CASK"
+      - run: brew style "$CASK"
+      - run: brew audit --cask "$CASK"
+      - run: brew install --cask "$CASK"
+      - run: test -x "/Applications/NATS Studio.app/Contents/MacOS/"*
+
+  winget:
+    name: winget install (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: winget validate --manifest deploy/winget
+      - run: |
+          winget settings --enable LocalManifestFiles
+          winget install --manifest deploy/winget --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+      - name: Installed as the manifest says (so winget can upgrade it)
+        run: |
+          $app = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\NATS Studio"
+          $app | Format-List DisplayName, Publisher, DisplayVersion, InstallLocation
+          if ($app.Publisher -ne "natsstudio" -or $app.DisplayName -ne "NATS Studio") { throw "registry entry differs from the manifest" }

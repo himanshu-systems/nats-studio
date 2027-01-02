@@ -88,6 +88,14 @@ Get the latest installer from the [**Releases**](https://github.com/himanshu-sys
 
 There is no ARM build for Windows or Linux yet.
 
+### Homebrew (macOS)
+
+```bash
+brew tap himanshu-systems/nats-studio https://github.com/himanshu-systems/nats-studio
+brew trust --cask himanshu-systems/nats-studio/nats-studio
+brew install --cask himanshu-systems/nats-studio/nats-studio
+```
+
 The builds are not code-signed yet, so your computer may warn you on first launch:
 - **Windows:** choose **More info**, then **Run anyway**.
 - **macOS:** open the app once, then go to **System Settings → Privacy & Security** and choose **Open Anyway**. If macOS says the app is damaged, run `xattr -cr "/Applications/NATS Studio.app"`.

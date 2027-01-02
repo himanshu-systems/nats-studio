@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.12.0.schema.json
+PackageIdentifier: HimanshuSystems.NATSStudio
+PackageVersion: 0.6.2
+PackageLocale: en-US
+Publisher: Himanshu Systems
+PublisherUrl: https://github.com/himanshu-systems
+PublisherSupportUrl: https://github.com/himanshu-systems/nats-studio/issues
+PackageName: NATS Studio
+PackageUrl: https://nats.studio
+License: MIT
+LicenseUrl: https://github.com/himanshu-systems/nats-studio/blob/v0.6.2/LICENSE
+ShortDescription: Desktop GUI for NATS and JetStream.
+Description: >-
+  An independent, open-source desktop app to connect to NATS, publish and
+  subscribe, and manage JetStream streams, consumers, Key-Value and Object Store.
+Moniker: nats-studio
+Tags:
+- jetstream
+- messaging
+- nats
+- pubsub
+ReleaseNotesUrl: https://github.com/himanshu-systems/nats-studio/releases/tag/v0.6.2
+ManifestType: defaultLocale
+ManifestVersion: 1.12.0
