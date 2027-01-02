@@ -28,3 +28,5 @@ Cargo.lock  text eol=lf
 *.woff2 binary
 *.ttf   binary
 *.wasm  binary
+# winget reads the header line of these; Windows checkouts must not add CR to it.
+deploy/winget/*.yaml text eol=lf

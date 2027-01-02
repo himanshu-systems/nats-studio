@@ -18,6 +18,7 @@ cask "nats-studio" do
   end
 
   auto_updates true
+  depends_on :macos
 
   app "NATS Studio.app"
 
